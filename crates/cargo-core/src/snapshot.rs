@@ -15,7 +15,6 @@ use std::{
     process::Command,
 };
 
-const RULES: &str = "core.agent.v1/L1+L2/07.4.0";
 fn output(mut cmd: Command, args: &[&str]) -> Result<String> {
     let out = cmd.args(args).output().map_err(|_| Fault("TOOLCHAIN"))?;
     if !out.status.success() {
@@ -86,7 +85,7 @@ impl Toolchain {
         }
         let exe = hash_file(&env::current_exe().map_err(|_| Fault("SELF"))?)?;
         Ok(Self(
-            json!({"rules":if o.legacy {RULES} else {concat!("core.agent.v1/L1+L2/", env!("CARGO_PKG_VERSION"))},"binary":exe,"compiler":digest(&version),"cargo":digest(cargo),
+            json!({"rules":o.rules.name(),"engine":env!("CARGO_PKG_VERSION"),"binary":exe,"compiler":digest(&version),"cargo":digest(cargo),
             "host":host,"cfg":digest(cfg),"flags":digest(json!(flags).to_string()),"select":o.selection()}),
         ))
     }

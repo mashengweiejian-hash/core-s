@@ -89,7 +89,7 @@ fn check(p: &Project, o: &Options, s: &Snapshot, d: &Value, op: &Value) -> Optio
         q.units.values().cloned().collect(),
         &src,
         &Value::Null,
-        true,
+        trial.rules,
         &mut r,
     );
     Some(

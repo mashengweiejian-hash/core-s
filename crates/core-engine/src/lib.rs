@@ -4,6 +4,8 @@ mod index;
 mod operations;
 mod proof;
 mod resolve;
+mod rules;
+pub use rules::Rules;
 mod symbols;
 mod walk;
 pub use proof::Analysis;
@@ -86,7 +88,7 @@ struct Scope {
 }
 #[derive(Default)]
 struct Index {
-    next: bool,
+    rules: Rules,
     actions: BTreeMap<String, String>,
     private_modules: BTreeSet<String>,
     scopes: BTreeMap<String, Scope>,
@@ -106,11 +108,11 @@ pub fn check(
     units: Vec<Unit>,
     sources: &BTreeMap<PathBuf, String>,
     prior: &Value,
-    next: bool,
+    rules: Rules,
     report: &mut Report,
 ) -> Analysis {
     let mut index = Index {
-        next,
+        rules,
         ..Index::default()
     };
     for unit in units {

@@ -1,0 +1,400 @@
+[
+ {
+  "case": "Y3",
+  "expected": [
+   {
+    "symbol": "business::restore",
+    "call_path": "crate::restore",
+    "arguments": [
+     "t",
+     "log"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Done"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn restore(mut t:Token, log:&mut Book){t.phase=Stage::Done; log.n=23;}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token,log:&mut Book,reason:u8){if reason==6{log.n=23;return;} restore(t,log);}\n",
+  "kind": "before_return",
+  "hidden": []
+ },
+ {
+  "case": "Z1",
+  "expected": [
+   {
+    "symbol": "business::restore",
+    "call_path": "crate::restore",
+    "arguments": [
+     "t",
+     "log"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Done"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn restore(mut t:Token, log:&mut Book){t.phase=Stage::Done; log.n=23;}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token,log:&mut Book,reason:u8){if reason==9{log.n=23;return;} restore(t,log);}\n",
+  "kind": "before_return",
+  "hidden": []
+ },
+ {
+  "case": "simple",
+  "expected": [
+   {
+    "symbol": "business::finish",
+    "call_path": "crate::finish",
+    "arguments": [
+     "t"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Done"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "alternatives",
+  "expected": [
+   {
+    "symbol": "business::finish",
+    "call_path": "crate::finish",
+    "arguments": [
+     "t"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Done"
+     }
+    ]
+   },
+   {
+    "symbol": "business::retire",
+    "call_path": "crate::retire",
+    "arguments": [
+     "t"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Done"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn retire(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "moved",
+  "expected": [
+   {
+    "symbol": "business::finish",
+    "call_path": "crate::finish",
+    "arguments": [
+     "other"
+    ],
+    "consumes": [
+     "other"
+    ],
+    "establishes": [
+     {
+      "resource": "other",
+      "terminal": "Done"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){let other=t;}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "alias",
+  "expected": [
+   {
+    "symbol": "business::finish",
+    "call_path": "crate::finish",
+    "arguments": [
+     "t"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Done"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\nuse crate::finish as done;#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "shadow",
+  "expected": [
+   {
+    "symbol": "business::finish",
+    "call_path": "crate::finish",
+    "arguments": [
+     "t"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Done"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){let finish=1u8;}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "owners",
+  "expected": [
+   {
+    "symbol": "business::finish",
+    "call_path": "crate::finish",
+    "arguments": [
+     "t"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Done"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token,u:Token){finish(u);}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "exit",
+  "expected": [
+   {
+    "symbol": "business::finish",
+    "call_path": "crate::finish",
+    "arguments": [
+     "t"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Done"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token,b:bool){if b{return;}finish(t);}\n",
+  "kind": "before_return",
+  "hidden": []
+ },
+ {
+  "case": "module",
+  "expected": [
+   {
+    "symbol": "business::m::finish",
+    "call_path": "crate::m::finish",
+    "arguments": [
+     "t"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Done"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\npub mod m{use crate::Token;use crate::Stage;#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n}#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "scalar",
+  "expected": [
+   {
+    "symbol": "business::finish",
+    "call_path": "crate::finish",
+    "arguments": [
+     "t",
+     "v"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Done"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token,n:u8){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token,v:u8){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "terminal",
+  "expected": [
+   {
+    "symbol": "business::finish",
+    "call_path": "crate::finish",
+    "arguments": [
+     "t"
+    ],
+    "consumes": [
+     "t"
+    ],
+    "establishes": [
+     {
+      "resource": "t",
+      "terminal": "Closed"
+     }
+    ]
+   }
+  ],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Closed; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "private",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\nfn secret(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": [
+   "secret"
+  ]
+ },
+ {
+  "case": "restricted",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub(crate) fn restricted(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": [
+   "restricted"
+  ]
+ },
+ {
+  "case": "ancestor",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\nmod secret {use crate::Token;use crate::Stage;#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n}#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": [
+   "secret",
+   "finish"
+  ]
+ },
+ {
+  "case": "missing",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn restore(mut t:Token, log:&mut Book){t.phase=Stage::Done; log.n=23;}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "ambiguous",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn restore(mut t:Token, log:&mut Book){t.phase=Stage::Done; log.n=23;}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token,a:&mut Book,b:&mut Book){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "effect",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "partial",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token,b:bool){if b{return;} t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token,b:bool){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "no-promise",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "other-type",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Other{phase:Stage}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Other){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "cycle",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ run(t); }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "split",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token,b:bool){ if b{t.phase=Stage::Done;}else{t.phase=Stage::Closed;} }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token,b:bool){}\n",
+  "kind": "block_end",
+  "hidden": []
+ },
+ {
+  "case": "invisible-binding",
+  "expected": [],
+  "source": "pub enum Stage{Open,Done,Closed}\n#[core_contracts::contract(resource(state=phase,initial=Open,terminal(Done,Closed)))]\npub struct Token{phase:Stage}\npub struct Book{pub n:u8}\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn finish(mut t:Token){ t.phase=Stage::Done; }\n#[core_contracts::contract(no_alloc,no_panic,must_consume(t))]\npub fn run(t:Token){let t=0u8;}\n",
+  "kind": "block_end",
+  "hidden": []
+ }
+]

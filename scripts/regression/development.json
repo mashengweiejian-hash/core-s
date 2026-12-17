@@ -1,0 +1,386 @@
+[
+ {
+  "family": "fields",
+  "case": "direct0",
+  "expected": "PASS",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Top,b:&mut Top){if a.x.n<255{let _=a.x.n+1;}}"
+ },
+ {
+  "family": "fields",
+  "case": "direct1",
+  "expected": "PANIC",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Top,b:&mut Top){if a.x.n<255{a.x.n=255;let _=a.x.n+1;}}"
+ },
+ {
+  "family": "fields",
+  "case": "siblings0",
+  "expected": "PASS",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Top,b:&mut Top){if a.x.n<255{a.y.n=255;let _=a.x.n+1;}}"
+ },
+ {
+  "family": "fields",
+  "case": "siblings1",
+  "expected": "PANIC",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Top,b:&mut Top){if a.x.n<255{a.y.n=255;let _=a.y.n+1;}}"
+ },
+ {
+  "family": "fields",
+  "case": "version0",
+  "expected": "PASS",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Top,b:&mut Top){if a.x.n<255{let saved=a.x.n; a.x.n=255;let _=saved+1;}}"
+ },
+ {
+  "family": "fields",
+  "case": "version1",
+  "expected": "PANIC",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Top,b:&mut Top){if a.x.n<255{let saved=a.x.n; a.x.n=255;let _=a.x.n+1;}}"
+ },
+ {
+  "family": "fields",
+  "case": "objects0",
+  "expected": "PASS",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Top,b:&mut Top){if a.x.n<255{b.x.n=255;let _=a.x.n+1;}}"
+ },
+ {
+  "family": "fields",
+  "case": "objects1",
+  "expected": "PANIC",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Top,b:&mut Top){if a.x.n<255{b.x.n=255;let _=b.x.n+1;}}"
+ },
+ {
+  "family": "fields",
+  "case": "parent0",
+  "expected": "PASS",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Top,b:&mut Top){if a.x.n<255{a.x=Leaf{n:4,ok:true};let _=a.x.n+1;}}"
+ },
+ {
+  "family": "fields",
+  "case": "parent1",
+  "expected": "PANIC",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Top,b:&mut Top){if a.x.n<255{a.x=Leaf{n:255,ok:true};let _=a.x.n+1;}}"
+ },
+ {
+  "family": "fields",
+  "case": "deep0",
+  "expected": "PASS",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf} pub struct Outer{pub t:Top} fn mark(a:&mut Outer){a.t.x.ok=true;}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Outer){mark(a); if !a.t.x.ok{panic!()}}"
+ },
+ {
+  "family": "fields",
+  "case": "deep1",
+  "expected": "PANIC",
+  "source": "pub struct Leaf{pub n:u8,pub ok:bool} pub struct Top{pub x:Leaf,pub y:Leaf} pub struct Outer{pub t:Top} fn mark(a:&mut Outer){a.t.x.ok=true;}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:&mut Outer){mark(a); if a.t.x.ok{panic!()}}"
+ },
+ {
+  "family": "sums",
+  "case": "eager0",
+  "expected": "PASS",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Option<u8>){let _=a.ok_or(0);}"
+ },
+ {
+  "family": "sums",
+  "case": "eager1",
+  "expected": "PANIC",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Option<u8>){let _=a.ok_or(boom());}"
+ },
+ {
+  "family": "sums",
+  "case": "lazy0",
+  "expected": "PASS",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Option<u8>){let _=a.ok_or_else(||0);}"
+ },
+ {
+  "family": "sums",
+  "case": "lazy1",
+  "expected": "PANIC",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Option<u8>){let _=a.ok_or_else(||boom());}"
+ },
+ {
+  "family": "sums",
+  "case": "mapper0",
+  "expected": "PASS",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Option<u8>){let _=a.map(|x|x);}"
+ },
+ {
+  "family": "sums",
+  "case": "mapper1",
+  "expected": "PANIC",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Option<u8>){let _=a.map(|x|x+1);}"
+ },
+ {
+  "family": "sums",
+  "case": "error0",
+  "expected": "PASS",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Result<u8,u8>){let _=a.map_err(|x|x);}"
+ },
+ {
+  "family": "sums",
+  "case": "error1",
+  "expected": "PANIC",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Result<u8,u8>){let _=a.map_err(|x|x+1);}"
+ },
+ {
+  "family": "sums",
+  "case": "bind0",
+  "expected": "PASS",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Result<u8,u8>){let _=a.and_then(|x|Ok(x));}"
+ },
+ {
+  "family": "sums",
+  "case": "bind1",
+  "expected": "PANIC",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Result<u8,u8>){let _=a.and_then(|x|Ok(x+1));}"
+ },
+ {
+  "family": "sums",
+  "case": "default0",
+  "expected": "PASS",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Option<u8>){let _=a.map(identity).unwrap_or(0);}"
+ },
+ {
+  "family": "sums",
+  "case": "default1",
+  "expected": "PANIC",
+  "source": "fn boom()->u8{panic!()} fn identity(v:u8)->u8{v}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(a:Option<u8>){let _=a.map(identity).unwrap_or(boom());}"
+ },
+ {
+  "family": "loops",
+  "case": "range0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){for i in 0..s.len(){let _=s[i];}}"
+ },
+ {
+  "family": "loops",
+  "case": "range1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){for i in 0..s.len(){let _=s[i+1];}}"
+ },
+ {
+  "family": "loops",
+  "case": "offset0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8],n:usize){if n<=s.len(){for i in 1..n{let _=s[i];}}}"
+ },
+ {
+  "family": "loops",
+  "case": "offset1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8],n:usize){for i in 1..n{let _=s[i];}}"
+ },
+ {
+  "family": "loops",
+  "case": "skip0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){for i in 0..s.len(){if i==0{continue;}let _=s[i-1];}}"
+ },
+ {
+  "family": "loops",
+  "case": "skip1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){for i in 0..s.len(){if i>0{continue;}let _=s[i-1];}}"
+ },
+ {
+  "family": "loops",
+  "case": "break0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){for i in 0..s.len(){if i==0{break;}let _=s[i];}}"
+ },
+ {
+  "family": "loops",
+  "case": "break1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){for i in 0..s.len(){if i>0{break;}let _=s[s.len()];}}"
+ },
+ {
+  "family": "loops",
+  "case": "iter0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){for x in s.iter(){if *x==255{return;}let _=*x+1;}}"
+ },
+ {
+  "family": "loops",
+  "case": "iter1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){for x in s.iter(){let _=*x+1;}}"
+ },
+ {
+  "family": "loops",
+  "case": "array0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8;4]){for i in 0..4{let _=s[i];}}"
+ },
+ {
+  "family": "loops",
+  "case": "array1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8;4]){for i in 0..5{let _=s[i];}}"
+ },
+ {
+  "family": "std",
+  "case": "count0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(n:u32){if n.count_ones()>32{panic!()}}"
+ },
+ {
+  "family": "std",
+  "case": "count1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(n:u32){if n.count_ones()>31{panic!()}}"
+ },
+ {
+  "family": "std",
+  "case": "zeros0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(n:u8){if n.leading_zeros()>8{panic!()}}"
+ },
+ {
+  "family": "std",
+  "case": "zeros1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(n:u8){if n.leading_zeros()>7{panic!()}}"
+ },
+ {
+  "family": "std",
+  "case": "mul0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(n:u8){let _=n.checked_mul(1).unwrap();}"
+ },
+ {
+  "family": "std",
+  "case": "mul1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(n:u8){let _=n.checked_mul(2).unwrap();}"
+ },
+ {
+  "family": "std",
+  "case": "div0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(n:u32,d:u32){if d!=0{let _=n.checked_div(d).unwrap();}}"
+ },
+ {
+  "family": "std",
+  "case": "div1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(n:u32,d:u32){let _=n.checked_div(d).unwrap();}"
+ },
+ {
+  "family": "std",
+  "case": "last0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){if !s.is_empty(){let _=s.last().unwrap();}}"
+ },
+ {
+  "family": "std",
+  "case": "last1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){let _=s.last().unwrap();}"
+ },
+ {
+  "family": "std",
+  "case": "copied0",
+  "expected": "PASS",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){let _=s.first().copied().unwrap_or(0);}"
+ },
+ {
+  "family": "std",
+  "case": "copied1",
+  "expected": "PANIC",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn run(s:&[u8]){let _=s.first().copied().unwrap();}"
+ },
+ {
+  "family": "fields",
+  "case": "outside_fields0",
+  "expected": "UNKNOWN",
+  "source": "pub struct A{b:B} struct B{c:C} struct C{d:D} struct D{e:u8}\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(a:&mut A){let _=a.b.c.d.e;}"
+ },
+ {
+  "family": "fields",
+  "case": "outside_fields1",
+  "expected": "UNKNOWN",
+  "source": "pub struct A{b:&'static u8}\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(a:&mut A){let _=a.b;}"
+ },
+ {
+  "family": "fields",
+  "case": "outside_fields2",
+  "expected": "UNKNOWN",
+  "source": "pub struct A{b:u8}\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(a:&mut A){let x=a; x.b=1;}"
+ },
+ {
+  "family": "fields",
+  "case": "outside_fields3",
+  "expected": "UNKNOWN",
+  "source": "pub struct A{b:[u8;2]}\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(a:&mut A){let _=a.b[1];}"
+ },
+ {
+  "family": "sums",
+  "case": "outside_sums0",
+  "expected": "UNKNOWN",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(a:Option<u8>){let _=a.map(|x|{let _=&a;x});}"
+ },
+ {
+  "family": "sums",
+  "case": "outside_sums1",
+  "expected": "UNKNOWN",
+  "source": "pub struct B{n:u8}\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(a:Option<u8>,b:&mut B){let _=a.map(|x|{b.n=x;x});}"
+ },
+ {
+  "family": "sums",
+  "case": "outside_sums2",
+  "expected": "UNKNOWN",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(a:Option<u8>){let _=a.filter(|x|*x>1);}"
+ },
+ {
+  "family": "sums",
+  "case": "outside_sums3",
+  "expected": "UNKNOWN",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(a:Option<u8>){let _=a.map::<u8,_>(|x|x);}"
+ },
+ {
+  "family": "loops",
+  "case": "outside_loops0",
+  "expected": "UNKNOWN",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(n:usize){for _ in 0..=n{}}"
+ },
+ {
+  "family": "loops",
+  "case": "outside_loops1",
+  "expected": "UNKNOWN",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(s:&[u8]){for _ in s.iter().rev(){}}"
+ },
+ {
+  "family": "loops",
+  "case": "outside_loops2",
+  "expected": "UNKNOWN",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(s:&[u8]){for _ in s.chunks(2){}}"
+ },
+ {
+  "family": "loops",
+  "case": "outside_loops3",
+  "expected": "UNKNOWN",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(n:usize){while n>0{break;}}"
+ },
+ {
+  "family": "std",
+  "case": "outside_std0",
+  "expected": "UNKNOWN",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(n:i32){let _=n.checked_div(-1);}"
+ },
+ {
+  "family": "std",
+  "case": "outside_std1",
+  "expected": "UNKNOWN",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(s:&[u8]){let _=s.split_first();}"
+ },
+ {
+  "family": "std",
+  "case": "outside_std2",
+  "expected": "UNKNOWN",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(n:u32){let _=n.rotate_left(1);}"
+ },
+ {
+  "family": "std",
+  "case": "outside_std3",
+  "expected": "UNKNOWN",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]pub fn run(n:u8){let _=n.reverse_bits();}"
+ }
+]

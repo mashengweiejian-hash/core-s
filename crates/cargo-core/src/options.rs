@@ -16,7 +16,7 @@ pub struct Options {
     pub release: bool,
     pub cold: bool,
     pub stats: bool,
-    pub legacy: bool,
+    pub rules: core_engine::Rules,
     pub preview_target: Option<std::path::PathBuf>,
     pub allowed: std::collections::BTreeSet<String>,
     pub seed: Option<u64>,
@@ -54,11 +54,7 @@ impl Options {
             match arg.as_str() {
                 "--rules" if !rules => {
                     rules = true;
-                    o.legacy = match value()?.as_str() {
-                        "v0.1" => true,
-                        "v0.2" => false,
-                        _ => return Err(Fault("BAD_RULES")),
-                    };
+                    o.rules = core_engine::Rules::parse(&value()?).ok_or(Fault("BAD_RULES"))?;
                 }
                 "--json" if !json => json = true,
                 "--workspace" if !workspace && o.package.is_none() => workspace = true,
@@ -99,7 +95,7 @@ impl Options {
         Ok(o)
     }
     pub fn selection(&self) -> serde_json::Value {
-        json!({"rules":if self.legacy{"v0.1"}else{"v0.2"},"package":self.package,"target":self.target,"features":self.features,
+        json!({"rules":self.rules.name(),"package":self.package,"target":self.target,"features":self.features,
             "profile":if self.release{"release"}else{"dev"}})
     }
 }

@@ -48,9 +48,9 @@ impl Machine<'_> {
             let term = format!("{key}.{name}");
             let value = if let Some(n) = Num::named(width, &term) {
                 Val::Int(n)
-            } else if self.program.next && width == "bool" {
+            } else if self.program.rules.supports_v2() && width == "bool" {
                 Val::Bool(self.flag(&term)?)
-            } else if self.program.next {
+            } else if self.program.rules.supports_v2() {
                 let child = syn::parse_str(width)
                     .ok()
                     .and_then(|p| self.program.resolve(module, &p).ok())
@@ -81,7 +81,9 @@ impl Machine<'_> {
                     names.reverse();
                     return Some((id, names.join(".")));
                 }
-                Expr::Field(n) if self.program.next && names.len() < 3 => current = n,
+                Expr::Field(n) if self.program.rules.supports_v2() && names.len() < 3 => {
+                    current = n
+                }
                 _ => return None,
             }
         }

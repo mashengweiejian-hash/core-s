@@ -140,7 +140,7 @@ impl Index {
                         }
                     } else {
                         report.issue(code, why, root, location, &path);
-                        if code == "MUST_EXIT" && self.next {
+                        if code == "MUST_EXIT" && self.rules.supports_v2() {
                             report.diagnostics.last_mut().unwrap()["_witness"] =
                                 m.s.witness.unwrap_or_default();
                         }

@@ -125,7 +125,10 @@ impl Index {
                 if plain(attr) || attr.path().is_ident("cfg") {
                     continue;
                 }
-                if self.next && core_spec::is_entry(attr) && self.units[krate].contract_macro {
+                if self.rules.supports_v2()
+                    && core_spec::is_entry(attr)
+                    && self.units[krate].contract_macro
+                {
                     if let Item::Fn(f) = &item {
                         if let Ok(id) = attr
                             .meta
@@ -285,7 +288,7 @@ impl Index {
                                 };
                                 Some((
                                     f.ident.as_ref()?.to_string(),
-                                    if self.next {
+                                    if self.rules.supports_v2() {
                                         ty.path.to_token_stream().to_string()
                                     } else {
                                         ty.path.get_ident()?.to_string()

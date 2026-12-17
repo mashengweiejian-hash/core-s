@@ -1,0 +1,114 @@
+[
+ {
+  "case": "pulse0",
+  "family": "fields",
+  "source": "pub struct Gauge{pub head:u16} pub struct Rail{pub left:Gauge,pub right:Gauge}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(r:&mut Rail){if r.left.head>=65530{return;} let prev=r.left.head; r.left.head=r.right.head;let _=prev+5;}",
+  "expected": "PASS",
+  "inputs": "&mut Rail{left:Gauge{head:1},right:Gauge{head:65535}}"
+ },
+ {
+  "case": "pulse1",
+  "family": "fields",
+  "source": "pub struct Gauge{pub head:u16} pub struct Rail{pub left:Gauge,pub right:Gauge}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(r:&mut Rail){if r.left.head>=65530{return;} let prev=r.left.head; r.left.head=r.right.head;let _=r.left.head+5;}",
+  "expected": "PANIC",
+  "inputs": "&mut Rail{left:Gauge{head:1},right:Gauge{head:65535}}"
+ },
+ {
+  "case": "twins0",
+  "family": "fields",
+  "source": "pub struct Gauge{pub head:u16} pub struct Rail{pub left:Gauge,pub right:Gauge}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(p:&mut Rail,q:&mut Rail){p.right.head=0;if p.right.head!=0{panic!()}}",
+  "expected": "PASS",
+  "inputs": "&mut Rail{left:Gauge{head:1},right:Gauge{head:65535}},&mut Rail{left:Gauge{head:1},right:Gauge{head:65535}}"
+ },
+ {
+  "case": "twins1",
+  "family": "fields",
+  "source": "pub struct Gauge{pub head:u16} pub struct Rail{pub left:Gauge,pub right:Gauge}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(p:&mut Rail,q:&mut Rail){p.right.head=0;if q.right.head!=0{panic!()}}",
+  "expected": "PANIC",
+  "inputs": "&mut Rail{left:Gauge{head:1},right:Gauge{head:65535}},&mut Rail{left:Gauge{head:1},right:Gauge{head:65535}}"
+ },
+ {
+  "case": "deferred0",
+  "family": "sums",
+  "source": "fn bomb()->u16{panic!()}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(p:Option<u16>){if p.is_some(){ let _=p.ok_or_else(||bomb()); }}",
+  "expected": "PASS",
+  "inputs": "Some(42)"
+ },
+ {
+  "case": "deferred1",
+  "family": "sums",
+  "source": "fn bomb()->u16{panic!()}\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(p:Option<u16>){if p.is_some(){ let _=p.ok_or(bomb()); }}",
+  "expected": "PANIC",
+  "inputs": "Some(42)"
+ },
+ {
+  "case": "fallback0",
+  "family": "sums",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(p:Result<u16,u16>){let _=p.map_err(|n|n.saturating_add(7));}",
+  "expected": "PASS",
+  "inputs": "Err(65534)"
+ },
+ {
+  "case": "fallback1",
+  "family": "sums",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(p:Result<u16,u16>){let _=p.map_err(|n|n+7);}",
+  "expected": "PANIC",
+  "inputs": "Err(65534)"
+ },
+ {
+  "case": "segment0",
+  "family": "loops",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(block:&[u8],a:usize,b:usize){if b<=block.len(){for i in a..b {let _=block[i];}}}",
+  "expected": "PASS",
+  "inputs": "&[1,2,3],3,5"
+ },
+ {
+  "case": "segment1",
+  "family": "loops",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(block:&[u8],a:usize,b:usize){if a<=block.len(){for i in a..b {let _=block[i];}}}",
+  "expected": "PANIC",
+  "inputs": "&[1,2,3],3,5"
+ },
+ {
+  "case": "bytes0",
+  "family": "loops",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(block:&[u8]){for &v in block{if v<4{continue;}let _=v-4;}}",
+  "expected": "PASS",
+  "inputs": "&[3,201]"
+ },
+ {
+  "case": "bytes1",
+  "family": "loops",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(block:&[u8]){for &v in block{if v<3{continue;}let _=v-4;}}",
+  "expected": "PANIC",
+  "inputs": "&[3,201]"
+ },
+ {
+  "case": "packing0",
+  "family": "std",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(v:u16){if v<=21845{let _=v.checked_mul(3).unwrap();}}",
+  "expected": "PASS",
+  "inputs": "21846"
+ },
+ {
+  "case": "packing1",
+  "family": "std",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(v:u16){if v<=21846{let _=v.checked_mul(3).unwrap();}}",
+  "expected": "PANIC",
+  "inputs": "21846"
+ },
+ {
+  "case": "suffix0",
+  "family": "std",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(tail:&[u8]){let _=tail.last().copied().unwrap_or(9);}",
+  "expected": "PASS",
+  "inputs": "&[]"
+ },
+ {
+  "case": "suffix1",
+  "family": "std",
+  "source": "\n#[core_contracts::contract(no_alloc,no_panic)]\npub fn inspect(tail:&[u8]){let _=tail.last().copied().unwrap();}",
+  "expected": "PANIC",
+  "inputs": "&[]"
+ }
+]

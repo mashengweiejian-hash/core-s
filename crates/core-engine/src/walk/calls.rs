@@ -27,7 +27,7 @@ impl Machine<'_> {
                 return self.record_input(f, &r.elem, key)
             }
             Type::Reference(r) if r.mutability.is_none() => {
-                if self.program.next {
+                if self.program.rules.supports_v2() {
                     if let Type::Array(a) = r.elem.as_ref() {
                         if let (Type::Path(t), Expr::Lit(l)) = (&*a.elem, &a.len) {
                             if let syn::Lit::Int(i) = &l.lit {
@@ -203,7 +203,10 @@ impl Machine<'_> {
         }
         if root {
             self.finish_root(end)?;
-            if self.program.next && !self.s.projected && self.s.records.iter().any(|r| r.nested()) {
+            if self.program.rules.supports_v2()
+                && !self.s.projected
+                && self.s.records.iter().any(|r| r.nested())
+            {
                 return unknown(end, "RECORD_FIELD");
             }
         }

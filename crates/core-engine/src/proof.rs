@@ -129,7 +129,7 @@ impl Index {
         }
         for issues in pass.failed.values() {
             for mut issue in issues.iter().cloned() {
-                if self.next && issue["code"] == "MUST_EXIT" {
+                if self.rules.supports_v2() && issue["code"] == "MUST_EXIT" {
                     self.suggest(&mut issue, &pass.proofs, &pass.failed);
                 }
                 r.diagnostics.push(issue);

@@ -75,11 +75,17 @@ impl Machine<'_> {
             Expr::Struct(s) => self.construct(f, s),
             Expr::Paren(p) => self.eval(f, &p.expr),
             Expr::Block(b) if b.label.is_none() => self.block(f, &b.block),
-            Expr::ForLoop(l) if self.program.next && l.label.is_none() => self.range_loop(f, l),
-            Expr::Break(b) if self.program.next && b.label.is_none() && b.expr.is_none() => {
+            Expr::ForLoop(l) if self.program.rules.supports_v2() && l.label.is_none() => {
+                self.range_loop(f, l)
+            }
+            Expr::Break(b)
+                if self.program.rules.supports_v2() && b.label.is_none() && b.expr.is_none() =>
+            {
                 Err(Signal::Break)
             }
-            Expr::Continue(c) if self.program.next && c.label.is_none() => Err(Signal::Continue),
+            Expr::Continue(c) if self.program.rules.supports_v2() && c.label.is_none() => {
+                Err(Signal::Continue)
+            }
             Expr::If(i) => self.branch(f, i),
             Expr::Match(m) => self.switch(f, m),
             Expr::Assign(a) => self.assign(f, a),
@@ -131,7 +137,10 @@ impl Machine<'_> {
                     Ok(Val::Int(Num::constant(-k).typed(i.suffix())))
                 }
                 UnOp::Not(_) => Ok(Val::Bool(!self.boolean(f, &u.expr)?)),
-                UnOp::Deref(_) if self.program.next && matches!(u.expr.as_ref(), Expr::Path(_)) => {
+                UnOp::Deref(_)
+                    if self.program.rules.supports_v2()
+                        && matches!(u.expr.as_ref(), Expr::Path(_)) =>
+                {
                     match self.eval(f, &u.expr)? {
                         Val::Int(n) => Ok(Val::Int(n)),
                         _ => unknown(u.span(), "DEREFERENCE"),
@@ -214,7 +223,7 @@ impl Machine<'_> {
         let name = m.method.to_string();
         let receiver = self.eval(f, &m.receiver)?;
         let at = m.span();
-        if self.program.next
+        if self.program.rules.supports_v2()
             && m.args.len() == 1
             && matches!(
                 name.as_str(),
@@ -224,7 +233,7 @@ impl Machine<'_> {
             return self.combine(f, m, receiver);
         }
         match (receiver, name.as_str(), m.args.len()) {
-            (Val::Slice(key), "last", 0) if self.program.next => {
+            (Val::Slice(key), "last", 0) if self.program.rules.supports_v2() => {
                 let len = Num::len(&key);
                 if self.compare(&len, &Num::constant(0), at)? == Equal {
                     Ok(Val::sum("None", Val::Unit))
@@ -237,13 +246,17 @@ impl Machine<'_> {
                     Ok(Val::sum("Some", Val::Int(Num::byte(&key, &i, &self.s))))
                 }
             }
-            (Val::Sum(k, v), "copied", 0) if self.program.next && matches!(k, "Some" | "None") => {
+            (Val::Sum(k, v), "copied", 0)
+                if self.program.rules.supports_v2() && matches!(k, "Some" | "None") =>
+            {
                 Ok(Val::Sum(k, v))
             }
-            (Val::Int(n), "count_ones" | "leading_zeros", 0) if self.program.next => {
+            (Val::Int(n), "count_ones" | "leading_zeros", 0)
+                if self.program.rules.supports_v2() =>
+            {
                 self.bits(n, &name, at)
             }
-            (Val::Int(n), "checked_mul" | "checked_div", 1) if self.program.next => {
+            (Val::Int(n), "checked_mul" | "checked_div", 1) if self.program.rules.supports_v2() => {
                 let Val::Int(arg) = self.eval(f, &m.args[0])? else {
                     return unknown(at, "INTEGER_ARGUMENT");
                 };
@@ -269,7 +282,9 @@ impl Machine<'_> {
             }
             (Val::Sum(tag, value), "unwrap_or", 1) => {
                 let alt = self.eval(f, &m.args[0])?;
-                if alt.id().is_some() || (self.program.next && matches!(alt, Val::Record(_))) {
+                if alt.id().is_some()
+                    || (self.program.rules.supports_v2() && matches!(alt, Val::Record(_)))
+                {
                     return unknown(at, "RESOURCE_CONTAINER");
                 }
                 if matches!(tag, "Some" | "Ok") {

@@ -1,0 +1,192 @@
+[
+ {
+  "case": "LaserPass0",
+  "kind": "block_end",
+  "source": "pub enum Beam{Lit,Quenched}\n#[core_contracts::contract(resource(state=mark,initial=Lit,terminal(Quenched)))]\npub struct LaserPass{mark:Beam}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(beam))]\npub fn run(beam:LaserPass){}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(item))]\npub fn quench(mut item:LaserPass){item.mark=Beam::Quenched;}\n",
+  "expected": [
+   {
+    "symbol": "business::quench",
+    "call_path": "crate::quench",
+    "consumes": [
+     "beam"
+    ],
+    "arguments": [
+     "beam"
+    ],
+    "establishes": [
+     {
+      "resource": "beam",
+      "terminal": "Quenched"
+     }
+    ]
+   }
+  ],
+  "hidden": []
+ },
+ {
+  "case": "LaserPass1",
+  "kind": "block_end",
+  "source": "pub enum Beam{Lit,Quenched}\n#[core_contracts::contract(resource(state=mark,initial=Lit,terminal(Quenched)))]\npub struct LaserPass{mark:Beam}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(beam))]\npub fn run(beam:LaserPass){}\npub mod station{use crate::LaserPass;use crate::Beam;#[core_contracts::contract(no_panic,no_alloc,must_consume(item))]\npub fn quench(mut item:LaserPass){item.mark=Beam::Quenched;}\n}",
+  "expected": [
+   {
+    "symbol": "business::station::quench",
+    "call_path": "crate::station::quench",
+    "consumes": [
+     "beam"
+    ],
+    "arguments": [
+     "beam"
+    ],
+    "establishes": [
+     {
+      "resource": "beam",
+      "terminal": "Quenched"
+     }
+    ]
+   }
+  ],
+  "hidden": []
+ },
+ {
+  "case": "LaserPass2",
+  "kind": "before_return",
+  "source": "pub enum Beam{Lit,Quenched}\n#[core_contracts::contract(resource(state=mark,initial=Lit,terminal(Quenched)))]\npub struct LaserPass{mark:Beam}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(beam))]\npub fn run(beam:LaserPass,abort:bool){if abort{return;} quench(beam);}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(item))]\npub fn quench(mut item:LaserPass){item.mark=Beam::Quenched;}\n",
+  "expected": [
+   {
+    "symbol": "business::quench",
+    "call_path": "crate::quench",
+    "consumes": [
+     "beam"
+    ],
+    "arguments": [
+     "beam"
+    ],
+    "establishes": [
+     {
+      "resource": "beam",
+      "terminal": "Quenched"
+     }
+    ]
+   }
+  ],
+  "hidden": []
+ },
+ {
+  "case": "LaserPass3",
+  "kind": "block_end",
+  "source": "pub enum Beam{Lit,Quenched}\n#[core_contracts::contract(resource(state=mark,initial=Lit,terminal(Quenched)))]\npub struct LaserPass{mark:Beam}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(beam))]\npub fn run(beam:LaserPass){}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(item))]\nfn unseen_private(mut item:LaserPass){item.mark=Beam::Quenched;}\n",
+  "expected": [],
+  "hidden": [
+   "unseen_private"
+  ]
+ },
+ {
+  "case": "LaserPass4",
+  "kind": "block_end",
+  "source": "pub enum Beam{Lit,Quenched}\n#[core_contracts::contract(resource(state=mark,initial=Lit,terminal(Quenched)))]\npub struct LaserPass{mark:Beam}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(beam))]\npub fn run(beam:LaserPass){}\n#[core_contracts::contract(no_alloc,must_consume(item))]\npub fn quench(mut item:LaserPass){item.mark=Beam::Quenched;}\n",
+  "expected": [],
+  "hidden": []
+ },
+ {
+  "case": "LaserPass5",
+  "kind": "block_end",
+  "source": "pub enum Beam{Lit,Quenched}\n#[core_contracts::contract(resource(state=mark,initial=Lit,terminal(Quenched)))]\npub struct LaserPass{mark:Beam}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(beam))]\npub fn run(beam:LaserPass){}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(item))]\npub fn quench(mut item:LaserPass,slot:u16){item.mark=Beam::Quenched;}\n",
+  "expected": [],
+  "hidden": []
+ },
+ {
+  "case": "DraftSheet0",
+  "kind": "block_end",
+  "source": "pub enum Press{Ink,Printed}\n#[core_contracts::contract(resource(state=mark,initial=Ink,terminal(Printed)))]\npub struct DraftSheet{mark:Press}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(page))]\npub fn run(page:DraftSheet){}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(item))]\npub fn stamp(mut item:DraftSheet){item.mark=Press::Printed;}\n",
+  "expected": [
+   {
+    "symbol": "business::stamp",
+    "call_path": "crate::stamp",
+    "consumes": [
+     "page"
+    ],
+    "arguments": [
+     "page"
+    ],
+    "establishes": [
+     {
+      "resource": "page",
+      "terminal": "Printed"
+     }
+    ]
+   }
+  ],
+  "hidden": []
+ },
+ {
+  "case": "DraftSheet1",
+  "kind": "block_end",
+  "source": "pub enum Press{Ink,Printed}\n#[core_contracts::contract(resource(state=mark,initial=Ink,terminal(Printed)))]\npub struct DraftSheet{mark:Press}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(page))]\npub fn run(page:DraftSheet){}\npub mod station{use crate::DraftSheet;use crate::Press;#[core_contracts::contract(no_panic,no_alloc,must_consume(item))]\npub fn stamp(mut item:DraftSheet){item.mark=Press::Printed;}\n}",
+  "expected": [
+   {
+    "symbol": "business::station::stamp",
+    "call_path": "crate::station::stamp",
+    "consumes": [
+     "page"
+    ],
+    "arguments": [
+     "page"
+    ],
+    "establishes": [
+     {
+      "resource": "page",
+      "terminal": "Printed"
+     }
+    ]
+   }
+  ],
+  "hidden": []
+ },
+ {
+  "case": "DraftSheet2",
+  "kind": "block_end",
+  "source": "pub enum Press{Ink,Printed}\n#[core_contracts::contract(resource(state=mark,initial=Ink,terminal(Printed)))]\npub struct DraftSheet{mark:Press}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(page))]\npub fn run(page:DraftSheet){let copy_desk=page;}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(item))]\npub fn stamp(mut item:DraftSheet){item.mark=Press::Printed;}\n",
+  "expected": [
+   {
+    "symbol": "business::stamp",
+    "call_path": "crate::stamp",
+    "consumes": [
+     "copy_desk"
+    ],
+    "arguments": [
+     "copy_desk"
+    ],
+    "establishes": [
+     {
+      "resource": "copy_desk",
+      "terminal": "Printed"
+     }
+    ]
+   }
+  ],
+  "hidden": []
+ },
+ {
+  "case": "DraftSheet3",
+  "kind": "block_end",
+  "source": "pub enum Press{Ink,Printed}\n#[core_contracts::contract(resource(state=mark,initial=Ink,terminal(Printed)))]\npub struct DraftSheet{mark:Press}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(page))]\npub fn run(page:DraftSheet){}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(item))]\nfn unseen_private(mut item:DraftSheet){item.mark=Press::Printed;}\n",
+  "expected": [],
+  "hidden": [
+   "unseen_private"
+  ]
+ },
+ {
+  "case": "DraftSheet4",
+  "kind": "block_end",
+  "source": "pub enum Press{Ink,Printed}\n#[core_contracts::contract(resource(state=mark,initial=Ink,terminal(Printed)))]\npub struct DraftSheet{mark:Press}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(page))]\npub fn run(page:DraftSheet){}\n#[core_contracts::contract(no_alloc,must_consume(item))]\npub fn stamp(mut item:DraftSheet){item.mark=Press::Printed;}\n",
+  "expected": [],
+  "hidden": []
+ },
+ {
+  "case": "DraftSheet5",
+  "kind": "block_end",
+  "source": "pub enum Press{Ink,Printed}\n#[core_contracts::contract(resource(state=mark,initial=Ink,terminal(Printed)))]\npub struct DraftSheet{mark:Press}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(page))]\npub fn run(page:DraftSheet,one:u16,two:u16){}\n#[core_contracts::contract(no_panic,no_alloc,must_consume(item))]\npub fn stamp(mut item:DraftSheet,slot:u16){item.mark=Press::Printed;}\n",
+  "expected": [],
+  "hidden": []
+ }
+]

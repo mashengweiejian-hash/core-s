@@ -84,7 +84,7 @@ impl Machine<'_> {
         ))
     }
     pub(super) fn assign(&mut self, f: &Function, a: &syn::ExprAssign) -> Run {
-        if self.program.next {
+        if self.program.rules.supports_v2() {
             if let (Expr::Field(field), Expr::Struct(s)) = (&*a.left, &*a.right) {
                 if let Some((id, name)) = self.projection(field) {
                     return self.replace_branch(f, id, &name, s);
@@ -155,7 +155,7 @@ impl Machine<'_> {
         self.discharge(id, at, "UNPAID_AT_DROP")
     }
     pub(super) fn cleanup(&mut self, base: usize, at: Span) -> Run<()> {
-        let view = if self.program.next && !self.s.objects.is_empty() {
+        let view = if self.program.rules.supports_v2() && !self.s.objects.is_empty() {
             self.s.locals[self.s.owner_floor..].to_vec()
         } else {
             vec![]
@@ -163,7 +163,7 @@ impl Machine<'_> {
         while self.s.locals.len() > base {
             let (_, v) = self.s.locals.pop().unwrap();
             if let Val::Own(id) = v {
-                if self.program.next && !self.s.objects[id].finished {
+                if self.program.rules.supports_v2() && !self.s.objects[id].finished {
                     self.s.witness = self.capture(id, at, &view);
                 }
             }

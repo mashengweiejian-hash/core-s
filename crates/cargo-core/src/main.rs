@@ -59,11 +59,11 @@ impl Session {
                 p.units.values().cloned().collect(),
                 &s.sources,
                 &prior["database"],
-                !o.legacy,
+                o.rules,
                 r,
             );
         }
-        if !o.legacy {
+        if o.rules.supports_v2() {
             preview::verify(&p, o, &s, r, &mut self.analysis.stats);
         }
         let end = build::metadata(o).map_err(|_| Error::Blocked("STALE"))?;
@@ -138,7 +138,7 @@ fn main() -> ExitCode {
     let argv = args.strip_prefix(&["core".to_owned()]).unwrap_or(&args);
     if argv.len() == 1 && matches!(argv[0].as_str(), "--version" | "-V") {
         println!(
-            "cargo-core {} (rules v0.2, v0.1)",
+            "cargo-core {} (rules v0.2 default, v0.1, v0.3 opt-in)",
             env!("CARGO_PKG_VERSION")
         );
         return ExitCode::SUCCESS;

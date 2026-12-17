@@ -1,0 +1,1324 @@
+{
+ "arithmetic": [
+  {
+   "file": "series.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u16, y: u16, z: u16) {\n    if x > 60000 || y > 60000 {\n        return;\n    }\n    let a = x + 31;\n    let b = 7 + y;\n    if a < b && b <= z && z <= a {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "equality.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(n: u32) {\n    if n > u32::MAX - 9 {\n        return;\n    }\n    let v = n + 9;\n    let u = v - 9;\n    if u != n {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "gap.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u16, y: u16) {\n    if x <= y {\n        let _ = y - x;\n    }\n}\n"
+  },
+  {
+   "file": "checked-const.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "const STEP: u32 = 173;\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u32) {\n    if let Some(r) = x.checked_add(STEP) {\n        if r <= x {\n            panic!();\n        }\n    }\n}\n"
+  },
+  {
+   "file": "let-else.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: i16) {\n    let Some(y) = x.checked_sub(-17) else {\n        return;\n    };\n    if y <= x {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "checked-failure.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u8) {\n    if let Some(y) = x.checked_add(42) {\n        if y < x {\n            panic!();\n        }\n    } else if x <= 213 {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "sat-lower.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: i8) {\n    let y = x.saturating_sub(23);\n    if y > x {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "sat-edge.rs",
+   "expect": "PANIC",
+   "reason": "EXPLICIT_PANIC",
+   "trace": "saturate",
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u8) {\n    let y = x.saturating_add(6);\n    if y <= x {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "wrap-edge.rs",
+   "expect": "PANIC",
+   "reason": "EXPLICIT_PANIC",
+   "trace": "wrap",
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: i8) {\n    let y = x.wrapping_sub(30);\n    if y > x {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "wrap-guard.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: i8) {\n    if x >= -98 {\n        let y = x.wrapping_sub(30);\n        if y >= x {\n            panic!();\n        }\n    }\n}\n"
+  },
+  {
+   "file": "wrap-roundtrip.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u64) {\n    let y = x.wrapping_sub(1000);\n    let z = y.wrapping_add(1000);\n    if z != x {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "signed-min.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: i64) {\n    let y = x.saturating_add(i64::MIN);\n    if y > x {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "plain-underflow.rs",
+   "expect": "PANIC",
+   "reason": "OVERFLOW",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u32) {\n    let _ = x - 5;\n}\n"
+  },
+  {
+   "file": "guarded-sub.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u32) {\n    if x > 10 {\n        let y = x - 8;\n        if y >= x {\n            panic!();\n        }\n    }\n}\n"
+  },
+  {
+   "file": "guarded-add.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u64) {\n    let k = 93u64;\n    if x <= u64::MAX - k {\n        let y = k + x;\n        if y <= x {\n            panic!();\n        }\n    }\n}\n"
+  },
+  {
+   "file": "negative-shift.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: i8) {\n    if x >= -120 {\n        let y = x + (-8);\n        if y >= x {\n            panic!();\n        }\n    }\n}\n"
+  },
+  {
+   "file": "reassign-source.rs",
+   "expect": "PANIC",
+   "reason": "EXPLICIT_PANIC",
+   "trace": "write",
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(mut a: u32, b: u32) {\n    if let Some(z) = a.checked_add(9) {\n        a = b;\n        if z <= a {\n            panic!();\n        }\n    }\n}\n"
+  },
+  {
+   "file": "reassign-derived.rs",
+   "expect": "PANIC",
+   "reason": "EXPLICIT_PANIC",
+   "trace": "write",
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(a: u8) {\n    if let Some(mut y) = a.checked_add(3) {\n        y = 0;\n        if y <= a {\n            panic!();\n        }\n    }\n}\n"
+  },
+  {
+   "file": "reassign-copy.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(mut a: u32, b: u32) {\n    let saved = a;\n    if let Some(z) = a.checked_add(9) {\n        a = b;\n        if z <= saved {\n            panic!();\n        }\n        let _ = a;\n    }\n}\n"
+  },
+  {
+   "file": "compound.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(mut a: u8) {\n    if a > 244 {\n        return;\n    }\n    let snap = a;\n    a += 9;\n    a -= 8;\n    if a <= snap {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "compound-bad.rs",
+   "expect": "PANIC",
+   "reason": "EXPLICIT_PANIC",
+   "trace": "write",
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(mut a: u16) {\n    let snap = a;\n    if a < 200 {\n        a += 5;\n        if a == snap + 5 {\n            panic!();\n        }\n    }\n}\n"
+  },
+  {
+   "file": "shadow.rs",
+   "expect": "PANIC",
+   "reason": "EXPLICIT_PANIC",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u16) {\n    if let Some(z) = x.checked_add(100) {\n        let x = 65535;\n        if z <= x {\n            panic!();\n        }\n    }\n}\n"
+  },
+  {
+   "file": "plain-relation.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u32, y: u32) {\n    if x >= y {\n        return;\n    }\n    let a = x + 1;\n    if a > y {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "call.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "fn plus(n: u16) -> Option<u16> {\n    n.checked_add(99)\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u16) {\n    if let Some(y) = plus(x) {\n        if y <= x {\n            panic!();\n        }\n    }\n}\n"
+  },
+  {
+   "file": "parameter-k.rs",
+   "expect": "UNKNOWN",
+   "reason": "NON_CONSTANT_OFFSET",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u8, k: u8) {\n    let _ = x.checked_add(k);\n}\n"
+  },
+  {
+   "file": "guarded-parameter-k.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u8, k: u8) {\n    if k == 7 {\n        if let Some(y) = x.checked_add(k) {\n            if y <= x {\n                panic!();\n            }\n        }\n    }\n}\n"
+  },
+  {
+   "file": "nonlinear.rs",
+   "expect": "UNKNOWN",
+   "reason": "DERIVED_COMPARISON",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(x: u16, y: u16) {\n    let z = x.saturating_mul(2);\n    if z > y {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "dbm-limit.rs",
+   "expect": "UNKNOWN",
+   "reason": "DIFFERENCE_LIMIT",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn test(mut n: u64) {\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    n = n.wrapping_add(0);\n    let _ = n;\n}\n"
+  }
+ ],
+ "controls": [
+  {
+   "file": "try-param-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, x: Result<(), u8>) -> Result<(), u8> {\n    g.state = Status::Released;\n    x?;\n    Ok(())\n}\n"
+  },
+  {
+   "file": "try-param-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": "Err",
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, x: Result<(), u8>) -> Result<(), u8> {\n    g.state = Status::Pending;\n    x?;\n    g.state = Status::Released;\n    Ok(())\n}\n"
+  },
+  {
+   "file": "try-helper-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nfn next(b: bool) -> Result<(), u8> {\n    if b {\n        return Err(3);\n    }\n    Ok(())\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(b: bool) -> Result<(), u8> {\n    let mut g = Guard {\n        state: Status::Live,\n    };\n    g.state = Status::Released;\n    next(b)?;\n    Ok(())\n}\n"
+  },
+  {
+   "file": "try-helper-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": "Err",
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nfn next(b: bool) -> Result<(), u8> {\n    if b {\n        return Err(3);\n    }\n    Ok(())\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(b: bool) -> Result<(), u8> {\n    let mut g = Guard {\n        state: Status::Live,\n    };\n    next(b)?;\n    g.state = Status::Released;\n    Ok(())\n}\n"
+  },
+  {
+   "file": "match-result-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, x: Result<(), u8>) {\n    match x {\n        Ok(()) => {\n            g.state = Status::Released;\n        }\n        Err(_) => {\n            g.state = Status::Released;\n        }\n    }\n}\n"
+  },
+  {
+   "file": "match-result-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": "arm 1",
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, x: Result<(), u8>) {\n    match x {\n        Ok(()) => {\n            g.state = Status::Released;\n        }\n        Err(_) => {}\n    }\n}\n"
+  },
+  {
+   "file": "match-enum-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\npub enum Choice {\n    A,\n    B,\n    C,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, x: Choice) {\n    match x {\n        Choice::A => {\n            g.state = Status::Released;\n        }\n        _ => {\n            g.state = Status::Released;\n        }\n    }\n}\n"
+  },
+  {
+   "file": "match-enum-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\npub enum Choice {\n    A,\n    B,\n    C,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, x: Choice) {\n    match x {\n        Choice::A => {\n            g.state = Status::Released;\n        }\n        _ => {}\n    }\n}\n"
+  },
+  {
+   "file": "identity-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(must_consume(g), must_consume(h))]\npub fn run(g: Guard, mut h: Guard) {\n    let mut moved = g;\n    moved.state = Status::Released;\n    h.state = Status::Released;\n}\n"
+  },
+  {
+   "file": "identity-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": "#1",
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(must_consume(g), must_consume(h))]\npub fn run(g: Guard, mut h: Guard) {\n    let mut moved = g;\n    moved.state = Status::Released;\n}\n"
+  },
+  {
+   "file": "scope-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: bool) {\n    {\n        let mut g = Guard {\n            state: Status::Live,\n        };\n        g.state = Status::Released;\n    }\n    if x {\n        return;\n    }\n}\n"
+  },
+  {
+   "file": "scope-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: bool) {\n    {\n        let mut g = Guard {\n            state: Status::Live,\n        };\n        if x {\n            g.state = Status::Released;\n        }\n    }\n}\n"
+  },
+  {
+   "file": "delegate-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nfn release(mut x: Guard) {\n    x.state = Status::Released;\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(g: Guard, ok: bool) {\n    let owned = g;\n    release(owned);\n}\n"
+  },
+  {
+   "file": "delegate-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nfn release(mut x: Guard) {\n    x.state = Status::Released;\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(g: Guard, ok: bool) {\n    if ok {\n        release(g);\n    }\n}\n"
+  },
+  {
+   "file": "reference-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nfn release(x: &mut Guard) {\n    x.state = Status::Released;\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, ok: bool) {\n    release(&mut g);\n}\n"
+  },
+  {
+   "file": "reference-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nfn release(x: &mut Guard) {\n    x.state = Status::Released;\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, ok: bool) {\n    if ok {\n        release(&mut g);\n    }\n}\n"
+  },
+  {
+   "file": "repeat-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard) {\n    g.state = Status::Released;\n}\n"
+  },
+  {
+   "file": "repeat-bad.rs",
+   "expect": "MUST_REPEAT",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard) {\n    g.state = Status::Released;\n    g.state = Status::Released;\n}\n"
+  },
+  {
+   "file": "short-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nfn close(x: &mut Guard) -> bool {\n    x.state = Status::Released;\n    true\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, b: bool) {\n    let _ = close(&mut g) && b;\n}\n"
+  },
+  {
+   "file": "short-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": "short-circuit",
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nfn close(x: &mut Guard) -> bool {\n    x.state = Status::Released;\n    true\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, b: bool) {\n    let _ = b && close(&mut g);\n}\n"
+  },
+  {
+   "file": "escape-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, b: bool) {\n    g.state = Status::Released;\n}\n"
+  },
+  {
+   "file": "escape-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, b: bool) {\n    if b {\n        return;\n    }\n    g.state = Status::Released;\n}\n"
+  },
+  {
+   "file": "live-return.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_ARGUMENT",
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(g: Guard) -> Guard {\n    g\n}\n"
+  },
+  {
+   "file": "initial.rs",
+   "expect": "MUST_INITIAL",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run() {\n    let g = Guard {\n        state: Status::Released,\n    };\n}\n"
+  },
+  {
+   "file": "destructor-guarded.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nimpl Drop for Guard {\n    fn drop(&mut self) {\n        match self.state {\n            Status::Live => self.state = Status::Released,\n            _ => {}\n        }\n    }\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run() {\n    {\n        let mut g = Guard {\n            state: Status::Live,\n        };\n    }\n}\n"
+  },
+  {
+   "file": "destructor-dead.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nimpl Drop for Guard {\n    fn drop(&mut self) {\n        if false {\n            self.state = Status::Released;\n        }\n    }\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run() {\n    {\n        let mut g = Guard {\n            state: Status::Live,\n        };\n    }\n}\n"
+  },
+  {
+   "file": "destructor-alloc.rs",
+   "expect": "ALLOC",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nimpl Drop for Guard {\n    fn drop(&mut self) {\n        let _ = Box::new(1);\n        self.state = Status::Released;\n    }\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run() {\n    {\n        let mut g = Guard {\n            state: Status::Live,\n        };\n    }\n}\n"
+  },
+  {
+   "file": "destructor-panic.rs",
+   "expect": "PANIC",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nimpl Drop for Guard {\n    fn drop(&mut self) {\n        panic!();\n    }\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run() {\n    {\n        let mut g = Guard {\n            state: Status::Live,\n        };\n    }\n}\n"
+  },
+  {
+   "file": "drop-on-try.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nimpl Drop for Guard {\n    fn drop(&mut self) {\n        self.state = Status::Released;\n    }\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(g: Guard, x: Result<(), u8>) -> Result<(), u8> {\n    x?;\n    Ok(())\n}\n"
+  },
+  {
+   "file": "drop-rewrite.rs",
+   "expect": "MUST_REPEAT",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nimpl Drop for Guard {\n    fn drop(&mut self) {\n        self.state = Status::Released;\n    }\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard) {\n    g.state = Status::Released;\n}\n"
+  },
+  {
+   "file": "outstanding-panic.rs",
+   "expect": "PANIC",
+   "reason": "UNWRAP",
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(must_consume(g))]\npub fn run(mut g: Guard, x: Option<u8>) {\n    x.unwrap();\n    g.state = Status::Released;\n}\n"
+  },
+  {
+   "file": "release-before-try.rs",
+   "expect": "MUST_REPEAT",
+   "reason": null,
+   "trace": "Ok",
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, x: Result<(), u8>) -> Result<(), u8> {\n    g.state = Status::Released;\n    x?;\n    g.state = Status::Released;\n    Ok(())\n}\n"
+  },
+  {
+   "file": "empty-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    if !x.is_empty() {\n        let _ = x[0];\n    }\n}\n"
+  },
+  {
+   "file": "empty-bad.rs",
+   "expect": "PANIC",
+   "reason": "OUT_OF_BOUNDS",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    if x.is_empty() {\n        let _ = x[0];\n    }\n}\n"
+  },
+  {
+   "file": "length-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    if x.len() > 3 {\n        let _ = x[3];\n    }\n}\n"
+  },
+  {
+   "file": "length-bad.rs",
+   "expect": "PANIC",
+   "reason": "OUT_OF_BOUNDS",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    if x.len() >= 3 {\n        let _ = x[3];\n    }\n}\n"
+  },
+  {
+   "file": "index-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8], i: usize) {\n    if i < x.len() {\n        let _ = x[i];\n    }\n}\n"
+  },
+  {
+   "file": "index-bad.rs",
+   "expect": "PANIC",
+   "reason": "OUT_OF_BOUNDS",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8], i: usize) {\n    if i <= x.len() {\n        let _ = x[i];\n    }\n}\n"
+  },
+  {
+   "file": "guard-or-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    let _ = x.is_empty() || x[0] == 0;\n}\n"
+  },
+  {
+   "file": "guard-or-bad.rs",
+   "expect": "PANIC",
+   "reason": "OUT_OF_BOUNDS",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    let _ = !x.is_empty() || x[0] == 0;\n}\n"
+  },
+  {
+   "file": "divisor-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: u32, d: u32) {\n    if d == 0 {\n        return;\n    }\n    let _ = x / d;\n}\n"
+  },
+  {
+   "file": "divisor-bad.rs",
+   "expect": "PANIC",
+   "reason": "DIVIDE_BY_ZERO",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: u32, d: u32) {\n    let _ = x / d;\n}\n"
+  },
+  {
+   "file": "overflow-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(n: u8) {\n    if n < u8::MAX {\n        let _ = n + 1;\n    }\n}\n"
+  },
+  {
+   "file": "overflow-bad.rs",
+   "expect": "PANIC",
+   "reason": "OVERFLOW",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(n: u8) {\n    let _ = n + 1;\n}\n"
+  },
+  {
+   "file": "checked-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(n: u8) {\n    let _ = n.checked_add(1).unwrap_or(0);\n}\n"
+  },
+  {
+   "file": "checked-bad.rs",
+   "expect": "PANIC",
+   "reason": "UNWRAP",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(n: u8) {\n    let _ = n.checked_add(1).unwrap();\n}\n"
+  },
+  {
+   "file": "unwrap-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: Option<u8>) {\n    if x.is_some() {\n        x.unwrap();\n    }\n}\n"
+  },
+  {
+   "file": "unwrap-bad.rs",
+   "expect": "PANIC",
+   "reason": "UNWRAP",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: Option<u8>) {\n    x.unwrap();\n}\n"
+  },
+  {
+   "file": "unwrap-result-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: Result<u8, u8>) {\n    if x.is_ok() {\n        x.unwrap();\n    }\n}\n"
+  },
+  {
+   "file": "unwrap-result-bad.rs",
+   "expect": "PANIC",
+   "reason": "UNWRAP",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: Result<u8, u8>) {\n    x.unwrap();\n}\n"
+  },
+  {
+   "file": "signed-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: i32, d: i32) {\n    let _ = x.saturating_mul(d);\n}\n"
+  },
+  {
+   "file": "signed-bad.rs",
+   "expect": "PANIC",
+   "reason": "SIGNED_DIV_OVERFLOW",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: i32, d: i32) {\n    if d != 0 {\n        let _ = x / d;\n    }\n}\n"
+  },
+  {
+   "file": "first-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    if x.len() != 0 {\n        let _ = x.first().unwrap();\n    }\n}\n"
+  },
+  {
+   "file": "first-bad.rs",
+   "expect": "PANIC",
+   "reason": "UNWRAP",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    let _ = x.first().unwrap();\n}\n"
+  },
+  {
+   "file": "unknown-std.rs",
+   "expect": "UNKNOWN",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(n: u32) {\n    let _ = n.count_ones();\n}\n"
+  },
+  {
+   "file": "loop.rs",
+   "expect": "UNKNOWN",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(n: usize) {\n    for _ in 0..n {}\n}\n"
+  },
+  {
+   "file": "alias.rs",
+   "expect": "UNKNOWN",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard) {\n    let r = &mut g;\n    r.state = Status::Released;\n}\n"
+  },
+  {
+   "file": "cfg-cleanup.rs",
+   "expect": "UNKNOWN",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard) {\n    #[cfg(any())]\n    {\n        g.state = Status::Released;\n    }\n}\n"
+  },
+  {
+   "file": "error-conversion.rs",
+   "expect": "UNKNOWN",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: Result<(), u8>) -> Result<(), u16> {\n    x?;\n    Ok(())\n}\n"
+  },
+  {
+   "file": "forget.rs",
+   "expect": "UNKNOWN",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(g: Guard) {\n    std::mem::forget(g);\n}\n"
+  },
+  {
+   "file": "recursive.rs",
+   "expect": "UNKNOWN",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(b: bool) {\n    if b {\n        run(false);\n    }\n}\n"
+  },
+  {
+   "file": "invalid-model.rs",
+   "expect": "CONTRACT",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Lost)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run() {}\n"
+  },
+  {
+   "file": "deep-alloc-False.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(b: bool) {\n    layer(b)\n}\nfn layer(b: bool) {\n    end(b)\n}\nfn end(b: bool) {\n    if b && !b {\n        let _ = Box::new(42);\n    }\n}\n"
+  },
+  {
+   "file": "deep-alloc-True.rs",
+   "expect": "ALLOC",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(b: bool) {\n    layer(b)\n}\nfn layer(b: bool) {\n    end(b)\n}\nfn end(b: bool) {\n    if b {\n        let _ = Box::new(42);\n    }\n}\n"
+  },
+  {
+   "file": "same-byte-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    if !x.is_empty() && x[0] == 0 && x[0] != 0 {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "same-byte-bad.rs",
+   "expect": "PANIC",
+   "reason": "EXPLICIT_PANIC",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    if !x.is_empty() && x[0] == 0 && x[0] == 0 {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "two-bytes-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    if x.len() > 1 && x[0] == 0 && x[0] != 0 {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "two-bytes-bad.rs",
+   "expect": "PANIC",
+   "reason": "EXPLICIT_PANIC",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: &[u8]) {\n    if x.len() > 1 && x[0] == 0 && x[1] != 0 {\n        panic!();\n    }\n}\n"
+  },
+  {
+   "file": "drop-on-question.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": "Err",
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\nimpl Drop for Guard {\n    fn drop(&mut self) {\n        if false {\n            self.state = Status::Released;\n        }\n    }\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run(x: Result<(), u8>) -> Result<(), u8> {\n    let mut g = Guard {\n        state: Status::Live,\n    };\n    x?;\n    g.state = Status::Released;\n    Ok(())\n}\n"
+  },
+  {
+   "file": "drop-order.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": "#1:Live expected",
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn run() {\n    let mut g = Guard {\n        state: Status::Live,\n    };\n    let h = Guard {\n        state: Status::Live,\n    };\n}\n"
+  },
+  {
+   "file": "reopen.rs",
+   "expect": "MUST_REPEAT",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard) {\n    g.state = Status::Released;\n    g.state = Status::Live;\n}\n"
+  },
+  {
+   "file": "early-success.rs",
+   "expect": "MUST_EXIT",
+   "reason": null,
+   "trace": "Ok",
+   "source": "pub enum Status {\n    Live,\n    Pending,\n    Released,\n}\n#[core_contracts::contract(resource(state=state, initial=Live, terminal(Released)))]\npub struct Guard {\n    state: Status,\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(g))]\npub fn run(mut g: Guard, b: bool) -> Result<(), u8> {\n    if b {\n        return Ok(());\n    }\n    g.state = Status::Released;\n    Err(7)\n}\n"
+  }
+ ],
+ "history": [
+  {
+   "pair": "cancel-branch",
+   "file": "S6-cancel-branch-ok.rs",
+   "origin": "S6-cancel-branch-ok.json",
+   "historical_sha256": "d8b7947978f27abecceb10be071475d78091f9e79e6c1b0dcfa95c372dcb3287",
+   "historical_body": "let mut p=t.work.take().ok_or(8u8)?; if t.q.change {drop(t.state.slot.take()); t.retired+=1; if t.q.cancel {if t.q.park {t.refund=Some(p);} else {t.refund=Some(p);} return Err(0)} } p.units=t.q.amount; t.state.slot=Some(p); t.staged=true; Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn save_ticket(has_work: bool, change: bool, cancel: bool, park: bool) -> Result<(), u8> {\n    if !has_work {\n        return Err(8);\n    }\n    let mut p = Claim { phase: Phase::Held };\n    if change {\n        let mut slot = Claim { phase: Phase::Held };\n        slot.phase = Phase::Done;\n        let mut retire = Claim { phase: Phase::Held };\n        retire.phase = Phase::Done;\n        if cancel {\n            if park {\n                p.phase = Phase::Done;\n            } else {\n                p.phase = Phase::Done;\n            }\n            return Err(0);\n        }\n    }\n    p.phase = Phase::Done;\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "cancel-branch",
+   "file": "S6-cancel-branch-bad.rs",
+   "origin": "S6-cancel-branch-bad.json",
+   "historical_sha256": "f7b422aa44958d427bb3bf65c443f98394832097f9ebc7657d0d7eb588581293",
+   "historical_body": "let mut p=t.work.take().ok_or(8u8)?; if t.q.change {drop(t.state.slot.take()); t.retired+=1; if t.q.cancel {if t.q.park {t.refund=Some(p);} return Err(0)} } p.units=t.q.amount; t.state.slot=Some(p); t.staged=true; Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn save_ticket(has_work: bool, change: bool, cancel: bool, park: bool) -> Result<(), u8> {\n    if !has_work {\n        return Err(8);\n    }\n    let mut p = Claim { phase: Phase::Held };\n    if change {\n        let mut slot = Claim { phase: Phase::Held };\n        slot.phase = Phase::Done;\n        let mut retire = Claim { phase: Phase::Held };\n        retire.phase = Phase::Done;\n        if cancel {\n            if park {\n                p.phase = Phase::Done;\n            }\n            return Err(0);\n        }\n    }\n    p.phase = Phase::Done;\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "cancel",
+   "file": "S6-cancel-ok.rs",
+   "origin": "S6-cancel-ok.json",
+   "historical_sha256": "c20bd79811fc96d0504bf990151082a469f8d627b09fb9aa76b00b48690238ff",
+   "historical_body": "let mut p=t.work.take().ok_or(8u8)?; if t.q.change {drop(t.state.slot.take()); t.retired+=1; if t.q.cancel {if t.q.cancel {t.refund=Some(p);} return Err(0)} } p.units=t.q.amount; t.state.slot=Some(p); t.staged=true; Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn save_ticket(has_work: bool, change: bool, cancel: bool, park: bool) -> Result<(), u8> {\n    if !has_work {\n        return Err(8);\n    }\n    let mut p = Claim { phase: Phase::Held };\n    if change {\n        let mut slot = Claim { phase: Phase::Held };\n        slot.phase = Phase::Done;\n        let mut retire = Claim { phase: Phase::Held };\n        retire.phase = Phase::Done;\n        if cancel {\n            if cancel {\n                p.phase = Phase::Done;\n            }\n            return Err(0);\n        }\n    }\n    p.phase = Phase::Done;\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "cancel",
+   "file": "S6-cancel-bad.rs",
+   "origin": "S6-cancel-bad.json",
+   "historical_sha256": "1e5a9b31994615563f7e0e6147fc76c61edababaa7776a4761493ec1178081a5",
+   "historical_body": "let mut p=t.work.take().ok_or(8u8)?; if t.q.change {drop(t.state.slot.take()); t.retired+=1; if t.q.cancel {if !t.q.cancel {t.refund=Some(p);} return Err(0)} } p.units=t.q.amount; t.state.slot=Some(p); t.staged=true; Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn save_ticket(has_work: bool, change: bool, cancel: bool, park: bool) -> Result<(), u8> {\n    if !has_work {\n        return Err(8);\n    }\n    let mut p = Claim { phase: Phase::Held };\n    if change {\n        let mut slot = Claim { phase: Phase::Held };\n        slot.phase = Phase::Done;\n        let mut retire = Claim { phase: Phase::Held };\n        retire.phase = Phase::Done;\n        if cancel {\n            if !cancel {\n                p.phase = Phase::Done;\n            }\n            return Err(0);\n        }\n    }\n    p.phase = Phase::Done;\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "cold-charge",
+   "file": "S6-cold-charge-ok.rs",
+   "origin": "S6-cold-charge-ok.json",
+   "historical_sha256": "78f74d9795b9982811fff5784c3e0ffe56086f74cc93eca5fb14e42e1c28dd2f",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if t.cold {} else {p.acknowledge();} } drop(p); } Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if cold {\n            } else {\n                p.phase = Phase::Done;\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "cold-charge",
+   "file": "S6-cold-charge-bad.rs",
+   "origin": "S6-cold-charge-bad.json",
+   "historical_sha256": "4ad7c8ad2371d543d6e729b0e22ffd4525f84d750354599110194ceb457a7f67",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; p.acknowledge(); } drop(p); } Ok(())",
+   "expect": "MUST_REPEAT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            p.phase = Phase::Done;\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "commit-once",
+   "file": "S6-commit-once-ok.rs",
+   "origin": "S6-commit-once-ok.json",
+   "historical_sha256": "58d8ccfa59d365123f3b61529257f714b53de5c4e316f68a47974799cd949b3e",
+   "historical_body": "let p=t.state.slot.take().ok_or(8u8)?; t.state.last=p.id; t.state.recovered=t.q.batch && t.replaying; if t.replaying {t.settled+=1;} else {t.settled+=1;} Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn settle_ticket(has_slot: bool, batch: bool, replaying: bool) -> Result<(), u8> {\n    if !has_slot {\n        return Err(8);\n    }\n    let mut settlement = Claim { phase: Phase::Held };\n    let _recovered = batch && replaying;\n    if replaying {\n        settlement.phase = Phase::Done;\n    } else {\n        settlement.phase = Phase::Done;\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "commit-once",
+   "file": "S6-commit-once-bad.rs",
+   "origin": "S6-commit-once-bad.json",
+   "historical_sha256": "88864652e8324ca6d1cd46cf33ef897f0afb854d8fe3405acead79479f942a93",
+   "historical_body": "let p=t.state.slot.take().ok_or(8u8)?; t.state.last=p.id; t.state.recovered=t.q.batch && t.replaying; if !t.replaying {t.settled+=1;} Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn settle_ticket(has_slot: bool, batch: bool, replaying: bool) -> Result<(), u8> {\n    if !has_slot {\n        return Err(8);\n    }\n    let mut settlement = Claim { phase: Phase::Held };\n    let _recovered = batch && replaying;\n    if !replaying {\n        settlement.phase = Phase::Done;\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "early",
+   "file": "S6-early-ok.rs",
+   "origin": "S6-early-ok.json",
+   "historical_sha256": "7063c0cbc20e9e56811d1ef9d85f9211a0c8abd8ca6081f0481623d245cc9df1",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !t.cold {if !t.q.valid2 {p.acknowledge(); return Ok(())} p.acknowledge();} } drop(p); } Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !cold {\n                if !valid2 {\n                    p.phase = Phase::Done;\n                    return Ok(());\n                }\n                p.phase = Phase::Done;\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "early",
+   "file": "S6-early-bad.rs",
+   "origin": "S6-early-bad.json",
+   "historical_sha256": "7f53546eb01b8948dd99e5ececad03a1b440fb2e030dc7d9270b2bab86922471",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !t.cold {if !t.q.valid2 {return Ok(())} p.acknowledge();} } drop(p); } Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !cold {\n                if !valid2 {\n                    return Ok(());\n                }\n                p.phase = Phase::Done;\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "else",
+   "file": "S6-else-ok.rs",
+   "origin": "S6-else-ok.json",
+   "historical_sha256": "90158757734eb18fc9e054b664c5408766ca8abb81eabe02ac7bd9569f716cae",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !t.cold {if false {} else {p.acknowledge();}} } drop(p); } Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !cold {\n                if false {\n                } else {\n                    p.phase = Phase::Done;\n                }\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "else",
+   "file": "S6-else-bad.rs",
+   "origin": "S6-else-bad.json",
+   "historical_sha256": "b7a8b2a1a5fc764528d3707dd25f2b2b94322effa716d39aa8244d1168040a21",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !t.cold {if true {} else {p.acknowledge();}} } drop(p); } Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !cold {\n                if true {\n                } else {\n                    p.phase = Phase::Done;\n                }\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "error",
+   "file": "S6-error-ok.rs",
+   "origin": "S6-error-ok.json",
+   "historical_sha256": "67b4f8504557caeca08808b307a5468afb068fc717dd4c52fd40ea8fa671d532",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !t.cold {p.acknowledge(); if false {return Err(5)}} } drop(p); } Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !cold {\n                p.phase = Phase::Done;\n                if false {\n                    return Err(5);\n                }\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "error",
+   "file": "S6-error-bad.rs",
+   "origin": "S6-error-bad.json",
+   "historical_sha256": "75e73fa90bedccf486e0ce0ee91d08a5651f376837d7336d50776e8863beb756",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !t.cold {if !t.q.valid2 {return Err(5)} p.acknowledge();} } drop(p); } Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !cold {\n                if !valid2 {\n                    return Err(5);\n                }\n                p.phase = Phase::Done;\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "join",
+   "file": "S6-join-ok.rs",
+   "origin": "S6-join-ok.json",
+   "historical_sha256": "5fb4e9690f869a578cadeed7a94171391f3e1d02dc4e699b592f2c109fee1be8",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !t.cold {if t.q.valid2 {} p.acknowledge();} } drop(p); } Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !cold {\n                if valid2 {}\n                p.phase = Phase::Done;\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "join",
+   "file": "S6-join-bad.rs",
+   "origin": "S6-join-bad.json",
+   "historical_sha256": "700f812065ebab158a80373d14dc2c9c196730c18cb76e28c6c83a7b029f7ff4",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !t.cold {if t.q.valid2 {} if !t.q.valid2 {p.acknowledge();}} } drop(p); } Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !cold {\n                if valid2 {}\n                if !valid2 {\n                    p.phase = Phase::Done;\n                }\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "literal",
+   "file": "S6-literal-ok.rs",
+   "origin": "S6-literal-ok.json",
+   "historical_sha256": "0bd1c517b8e4cada16ba9d80d6f7f49b627b08b915861214c667e98ad4f65df1",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if true { if !t.cold {p.acknowledge();} } } drop(p); } Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if true {\n                if !cold {\n                    p.phase = Phase::Done;\n                }\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "literal",
+   "file": "S6-literal-bad.rs",
+   "origin": "S6-literal-bad.json",
+   "historical_sha256": "6440b0b9657f6301274d2b31ed327de8f95a6433d293d4ee545efd5698d53840",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if false { if !t.cold {p.acknowledge();} } } drop(p); } Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if false {\n                if !cold {\n                    p.phase = Phase::Done;\n                }\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "negation",
+   "file": "S6-negation-ok.rs",
+   "origin": "S6-negation-ok.json",
+   "historical_sha256": "b4328d576101a6020d67a2d5a4f7f6bc1af9b71cb800d0d36f54175c8e6d04e2",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !(t.cold || false) {p.acknowledge();} } drop(p); } Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !(cold || false) {\n                p.phase = Phase::Done;\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "negation",
+   "file": "S6-negation-bad.rs",
+   "origin": "S6-negation-bad.json",
+   "historical_sha256": "38416b9b628f47c237bc49512a13b71c2417dad2a0c62bf9f0b47b85b727b81c",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !(!t.cold || false) {p.acknowledge();} } drop(p); } Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !(!cold || false) {\n                p.phase = Phase::Done;\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "repay-exit",
+   "file": "S6-repay-exit-ok.rs",
+   "origin": "S6-repay-exit-ok.json",
+   "historical_sha256": "0abc0dc930df0f246dbf00117d7461131fda499d239d4c80fad67e7a6d9ccb73",
+   "historical_body": "if !t.replaying && !t.staged { if t.q.change { if t.state.slot.is_none() || t.q.cap==0 {if !t.q.change {return Err(11)} t.refund=t.work.take(); return Err(11)} } else if t.state.slot.is_some() {return Err(5)} } Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn check_slot(\n    replaying: bool,\n    staged: bool,\n    change: bool,\n    has_slot: bool,\n    empty: bool,\n) -> Result<(), u8> {\n    if !replaying && !staged {\n        if change {\n            if !has_slot || empty {\n                let mut refund = Claim { phase: Phase::Held };\n                if !change {\n                    return Err(11);\n                }\n                refund.phase = Phase::Done;\n                return Err(11);\n            }\n        } else if has_slot {\n            return Err(5);\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "repay-exit",
+   "file": "S6-repay-exit-bad.rs",
+   "origin": "S6-repay-exit-bad.json",
+   "historical_sha256": "40b67572dba5e500e081205142f261025e55599789c3c349abadf2d6a76e11f6",
+   "historical_body": "if !t.replaying && !t.staged { if t.q.change { if t.state.slot.is_none() || t.q.cap==0 {if t.q.change {return Err(11)} t.refund=t.work.take(); return Err(11)} } else if t.state.slot.is_some() {return Err(5)} } Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn check_slot(\n    replaying: bool,\n    staged: bool,\n    change: bool,\n    has_slot: bool,\n    empty: bool,\n) -> Result<(), u8> {\n    if !replaying && !staged {\n        if change {\n            if !has_slot || empty {\n                let mut refund = Claim { phase: Phase::Held };\n                if change {\n                    return Err(11);\n                }\n                refund.phase = Phase::Done;\n                return Err(11);\n            }\n        } else if has_slot {\n            return Err(5);\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "repay",
+   "file": "S6-repay-ok.rs",
+   "origin": "S6-repay-ok.json",
+   "historical_sha256": "43216e47acda7b75f164a2c46343eaf906070569891d6ca2b81954fef4e5a366",
+   "historical_body": "if !t.replaying && !t.staged { if t.q.change { if t.state.slot.is_none() || t.q.cap==0 {if true {t.refund=t.work.take();} return Err(11)} } else if t.state.slot.is_some() {return Err(5)} } Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn check_slot(\n    replaying: bool,\n    staged: bool,\n    change: bool,\n    has_slot: bool,\n    empty: bool,\n) -> Result<(), u8> {\n    if !replaying && !staged {\n        if change {\n            if !has_slot || empty {\n                let mut refund = Claim { phase: Phase::Held };\n                if true {\n                    refund.phase = Phase::Done;\n                }\n                return Err(11);\n            }\n        } else if has_slot {\n            return Err(5);\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "repay",
+   "file": "S6-repay-bad.rs",
+   "origin": "S6-repay-bad.json",
+   "historical_sha256": "13eebd2a708947f8ff3e0fbac22483ffcd172933089cb5b889ba2d962b50cb9c",
+   "historical_body": "if !t.replaying && !t.staged { if t.q.change { if t.state.slot.is_none() || t.q.cap==0 {if false {t.refund=t.work.take();} return Err(11)} } else if t.state.slot.is_some() {return Err(5)} } Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn check_slot(\n    replaying: bool,\n    staged: bool,\n    change: bool,\n    has_slot: bool,\n    empty: bool,\n) -> Result<(), u8> {\n    if !replaying && !staged {\n        if change {\n            if !has_slot || empty {\n                let mut refund = Claim { phase: Phase::Held };\n                if false {\n                    refund.phase = Phase::Done;\n                }\n                return Err(11);\n            }\n        } else if has_slot {\n            return Err(5);\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "retirement-branch",
+   "file": "S6-retirement-branch-ok.rs",
+   "origin": "S6-retirement-branch-ok.json",
+   "historical_sha256": "fb5f4fca17720790432b637438d7e5bd9df5f18cf16eb8a40f9b4a33867a7758",
+   "historical_body": "if t.q.put { if let Some(mut old)=t.state.slot.take() {t.retired+=1; if old.billed {t.audits+=1; if !t.cold {if t.q.audit {old.acknowledge();} else {old.acknowledge();}}} drop(old);} t.state.slot=t.work.take();} Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn swap_slot(\n    put: bool,\n    has_slot: bool,\n    billed: bool,\n    cold: bool,\n    audit: bool,\n) -> Result<(), u8> {\n    if put {\n        if has_slot {\n            let mut retirement = Claim { phase: Phase::Held };\n            retirement.phase = Phase::Done;\n            if billed {\n                let mut old = Claim { phase: Phase::Held };\n                if cold {\n                    old.phase = Phase::Waived;\n                }\n                if !cold {\n                    if audit {\n                        old.phase = Phase::Done;\n                    } else {\n                        old.phase = Phase::Done;\n                    }\n                }\n            }\n        }\n        let mut store = Claim { phase: Phase::Held };\n        store.phase = Phase::Done;\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "retirement-branch",
+   "file": "S6-retirement-branch-bad.rs",
+   "origin": "S6-retirement-branch-bad.json",
+   "historical_sha256": "91bf63fd55c7dadbd9ac5679b586df7e8b8f97a20f3c53640835c107bd1a3067",
+   "historical_body": "if t.q.put { if let Some(mut old)=t.state.slot.take() {t.retired+=1; if old.billed {t.audits+=1; if !t.cold {if t.q.audit {old.acknowledge();}}} drop(old);} t.state.slot=t.work.take();} Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn swap_slot(\n    put: bool,\n    has_slot: bool,\n    billed: bool,\n    cold: bool,\n    audit: bool,\n) -> Result<(), u8> {\n    if put {\n        if has_slot {\n            let mut retirement = Claim { phase: Phase::Held };\n            retirement.phase = Phase::Done;\n            if billed {\n                let mut old = Claim { phase: Phase::Held };\n                if cold {\n                    old.phase = Phase::Waived;\n                }\n                if !cold {\n                    if audit {\n                        old.phase = Phase::Done;\n                    }\n                }\n            }\n        }\n        let mut store = Claim { phase: Phase::Held };\n        store.phase = Phase::Done;\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "retirement",
+   "file": "S6-retirement-ok.rs",
+   "origin": "S6-retirement-ok.json",
+   "historical_sha256": "0c6940cd804fd7d1dd7fd38306b8cdb258acaa737cedcd44ee278cba3b67b51c",
+   "historical_body": "if t.q.put { if let Some(mut old)=t.state.slot.take() {t.retired+=1; if old.billed {t.audits+=1; if !t.cold {if t.q.put {old.acknowledge();}}} drop(old);} t.state.slot=t.work.take();} Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn swap_slot(\n    put: bool,\n    has_slot: bool,\n    billed: bool,\n    cold: bool,\n    audit: bool,\n) -> Result<(), u8> {\n    if put {\n        if has_slot {\n            let mut retirement = Claim { phase: Phase::Held };\n            retirement.phase = Phase::Done;\n            if billed {\n                let mut old = Claim { phase: Phase::Held };\n                if cold {\n                    old.phase = Phase::Waived;\n                }\n                if !cold {\n                    if put {\n                        old.phase = Phase::Done;\n                    }\n                }\n            }\n        }\n        let mut store = Claim { phase: Phase::Held };\n        store.phase = Phase::Done;\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "retirement",
+   "file": "S6-retirement-bad.rs",
+   "origin": "S6-retirement-bad.json",
+   "historical_sha256": "f8201ca9b8ed750e871a15729b917b8a5fc2bf98529a2d33a0901c6b83d6ccd8",
+   "historical_body": "if t.q.put { if let Some(mut old)=t.state.slot.take() {t.retired+=1; if old.billed {t.audits+=1; if !t.cold {if !t.q.put {old.acknowledge();}}} drop(old);} t.state.slot=t.work.take();} Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn swap_slot(\n    put: bool,\n    has_slot: bool,\n    billed: bool,\n    cold: bool,\n    audit: bool,\n) -> Result<(), u8> {\n    if put {\n        if has_slot {\n            let mut retirement = Claim { phase: Phase::Held };\n            retirement.phase = Phase::Done;\n            if billed {\n                let mut old = Claim { phase: Phase::Held };\n                if cold {\n                    old.phase = Phase::Waived;\n                }\n                if !cold {\n                    if !put {\n                        old.phase = Phase::Done;\n                    }\n                }\n            }\n        }\n        let mut store = Claim { phase: Phase::Held };\n        store.phase = Phase::Done;\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "slot-clear",
+   "file": "S6-slot-clear-ok.rs",
+   "origin": "S6-slot-clear-ok.json",
+   "historical_sha256": "96a9d5da0ed54379521d3c708bcff8d2bd178299f126140e9b73a23bdd1c25c9",
+   "historical_body": "let mut p=t.work.take().ok_or(8u8)?; if t.q.change {if t.q.change {drop(t.state.slot.take());} t.retired+=1; if t.q.cancel {t.refund=Some(p); return Err(0)} } p.units=t.q.amount; t.state.slot=Some(p); t.staged=true; Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn save_ticket(has_work: bool, change: bool, cancel: bool, park: bool) -> Result<(), u8> {\n    if !has_work {\n        return Err(8);\n    }\n    let mut p = Claim { phase: Phase::Held };\n    if change {\n        let mut slot = Claim { phase: Phase::Held };\n        if change {\n            slot.phase = Phase::Done;\n        }\n        let mut retire = Claim { phase: Phase::Held };\n        retire.phase = Phase::Done;\n        if cancel {\n            p.phase = Phase::Done;\n            return Err(0);\n        }\n    }\n    p.phase = Phase::Done;\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "slot-clear",
+   "file": "S6-slot-clear-bad.rs",
+   "origin": "S6-slot-clear-bad.json",
+   "historical_sha256": "5ca92ecaecb74828894b1ff008305628775aa0faa835df712ad75573e63594ee",
+   "historical_body": "let mut p=t.work.take().ok_or(8u8)?; if t.q.change {if false {drop(t.state.slot.take());} t.retired+=1; if t.q.cancel {t.refund=Some(p); return Err(0)} } p.units=t.q.amount; t.state.slot=Some(p); t.staged=true; Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn save_ticket(has_work: bool, change: bool, cancel: bool, park: bool) -> Result<(), u8> {\n    if !has_work {\n        return Err(8);\n    }\n    let mut p = Claim { phase: Phase::Held };\n    if change {\n        let mut slot = Claim { phase: Phase::Held };\n        if false {\n            slot.phase = Phase::Done;\n        }\n        let mut retire = Claim { phase: Phase::Held };\n        retire.phase = Phase::Done;\n        if cancel {\n            p.phase = Phase::Done;\n            return Err(0);\n        }\n    }\n    p.phase = Phase::Done;\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "split",
+   "file": "S6-split-ok.rs",
+   "origin": "S6-split-ok.json",
+   "historical_sha256": "aafbcbdfda6ba7c62c9f8c1fe57dc135869b7641449497b8ccea8a6f08763793",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !t.cold {if t.q.valid2 {p.acknowledge();} else {p.acknowledge();}} } drop(p); } Ok(())",
+   "expect": "PASS",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !cold {\n                if valid2 {\n                    p.phase = Phase::Done;\n                } else {\n                    p.phase = Phase::Done;\n                }\n            }\n        }\n    }\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "split",
+   "file": "S6-split-bad.rs",
+   "origin": "S6-split-bad.json",
+   "historical_sha256": "cf31d500cc226ce75910768e434478d43cce8c44d29351bb266e429d1eb48532",
+   "historical_body": "if let Some(mut p)=t.work.take() { if p.billed { t.audits+=1; if !t.cold {if t.q.valid2 {p.acknowledge();}} } drop(p); } Ok(())",
+   "expect": "MUST_EXIT",
+   "source": "pub enum Phase {\n    Held,\n    Done,\n    Waived,\n}\n#[core_contracts::contract(resource(state=phase, initial=Held, terminal(Done, Waived)))]\npub struct Claim {\n    phase: Phase,\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn return_owned(has_work: bool, billed: bool, cold: bool, valid2: bool) -> Result<(), u8> {\n    if has_work {\n        if billed {\n            let mut p = Claim { phase: Phase::Held };\n            if cold {\n                p.phase = Phase::Waived;\n            }\n            if !cold {\n                if valid2 {\n                    p.phase = Phase::Done;\n                }\n            }\n        }\n    }\n    Ok(())\n}\n"
+  }
+ ],
+ "blind-a": [
+  {
+   "pair": "inspect",
+   "file": "inspect-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum FdState {\n    Open,\n    Reading,\n    Closed,\n    Invalidated,\n}\n#[core_contracts::contract(resource(state = life, initial = Open, terminal(Closed, Invalidated)))]\npub struct Cursor {\n    life: FdState,\n    pub number: u32,\n}\n\n#[core_contracts::contract(no_alloc, no_panic, must_consume(stream))]\npub fn inspect(mut stream: Cursor, page: &[u8], offset: usize) -> Result<u8, u8> {\n    stream.life = FdState::Reading;\n    if offset >= page.len() {\n        stream.life = FdState::Invalidated;\n        return Err(2);\n    }\n    let byte = page[offset];\n    stream.life = FdState::Closed;\n    Ok(byte)\n}\n"
+  },
+  {
+   "pair": "inspect",
+   "file": "inspect-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "Err",
+   "source": "pub enum FdState {\n    Open,\n    Reading,\n    Closed,\n    Invalidated,\n}\n#[core_contracts::contract(resource(state = life, initial = Open, terminal(Closed, Invalidated)))]\npub struct Cursor {\n    life: FdState,\n    pub number: u32,\n}\n\n#[core_contracts::contract(no_alloc, no_panic, must_consume(stream))]\npub fn inspect(mut stream: Cursor, page: &[u8], offset: usize) -> Result<u8, u8> {\n    stream.life = FdState::Reading;\n    if offset >= page.len() {\n        if offset > page.len() {\n            stream.life = FdState::Invalidated;\n        }\n        return Err(2);\n    }\n    let byte = page[offset];\n    stream.life = FdState::Closed;\n    Ok(byte)\n}\n"
+  },
+  {
+   "pair": "read-ahead",
+   "file": "read-ahead-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum FdState {\n    Open,\n    Reading,\n    Closed,\n    Invalidated,\n}\n#[core_contracts::contract(resource(state = life, initial = Open, terminal(Closed, Invalidated)))]\npub struct Cursor {\n    life: FdState,\n    pub number: u32,\n}\n\nimpl Drop for Cursor {\n    fn drop(&mut self) {\n        match self.life {\n            FdState::Open => self.life = FdState::Closed,\n            FdState::Reading => {\n                self.life = FdState::Invalidated;\n            }\n            _ => {}\n        }\n    }\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn read_ahead(fd: u32, request: Result<u8, u8>) -> Result<u8, u8> {\n    let mut reader = Cursor {\n        life: FdState::Open,\n        number: fd,\n    };\n    reader.life = FdState::Reading;\n    let byte = request?;\n    reader.life = FdState::Closed;\n    Ok(byte)\n}\n"
+  },
+  {
+   "pair": "read-ahead",
+   "file": "read-ahead-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "Err",
+   "source": "pub enum FdState {\n    Open,\n    Reading,\n    Closed,\n    Invalidated,\n}\n#[core_contracts::contract(resource(state = life, initial = Open, terminal(Closed, Invalidated)))]\npub struct Cursor {\n    life: FdState,\n    pub number: u32,\n}\n\nimpl Drop for Cursor {\n    fn drop(&mut self) {\n        match self.life {\n            FdState::Open => self.life = FdState::Closed,\n            FdState::Reading => {}\n            _ => {}\n        }\n    }\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn read_ahead(fd: u32, request: Result<u8, u8>) -> Result<u8, u8> {\n    let mut reader = Cursor {\n        life: FdState::Open,\n        number: fd,\n    };\n    reader.life = FdState::Reading;\n    let byte = request?;\n    reader.life = FdState::Closed;\n    Ok(byte)\n}\n"
+  },
+  {
+   "pair": "drain",
+   "file": "drain-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum FdState {\n    Open,\n    Reading,\n    Closed,\n    Invalidated,\n}\n#[core_contracts::contract(resource(state = life, initial = Open, terminal(Closed, Invalidated)))]\npub struct Cursor {\n    life: FdState,\n    pub number: u32,\n}\n\npub enum Event {\n    Complete,\n    Shutdown,\n    RetryLater,\n}\nfn seal(mut input: Cursor) {\n    input.life = FdState::Closed;\n}\nfn detach(mut input: Cursor) {\n    input.life = FdState::Invalidated;\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(reader))]\npub fn drain(reader: Cursor, event: Event) -> bool {\n    let active = reader;\n    match event {\n        Event::Complete => {\n            seal(active);\n            true\n        }\n        Event::Shutdown => {\n            detach(active);\n            false\n        }\n        Event::RetryLater => {\n            seal(active);\n            false\n        }\n    }\n}\n"
+  },
+  {
+   "pair": "drain",
+   "file": "drain-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "RetryLater",
+   "source": "pub enum FdState {\n    Open,\n    Reading,\n    Closed,\n    Invalidated,\n}\n#[core_contracts::contract(resource(state = life, initial = Open, terminal(Closed, Invalidated)))]\npub struct Cursor {\n    life: FdState,\n    pub number: u32,\n}\n\npub enum Event {\n    Complete,\n    Shutdown,\n    RetryLater,\n}\nfn seal(mut input: Cursor) {\n    input.life = FdState::Closed;\n}\nfn detach(mut input: Cursor) {\n    input.life = FdState::Invalidated;\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(reader))]\npub fn drain(reader: Cursor, event: Event) -> bool {\n    let active = reader;\n    match event {\n        Event::Complete => {\n            seal(active);\n            true\n        }\n        Event::Shutdown => {\n            detach(active);\n            false\n        }\n        Event::RetryLater => false,\n    }\n}\n"
+  },
+  {
+   "pair": "handoff",
+   "file": "handoff-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum FdState {\n    Open,\n    Reading,\n    Closed,\n    Invalidated,\n}\n#[core_contracts::contract(resource(state = life, initial = Open, terminal(Closed, Invalidated)))]\npub struct Cursor {\n    life: FdState,\n    pub number: u32,\n}\n\nfn close(out: &mut Cursor) -> bool {\n    out.life = FdState::Closed;\n    true\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(src), must_consume(dst))]\npub fn handoff(mut src: Cursor, mut dst: Cursor, aborted: bool) -> bool {\n    src.life = FdState::Closed;\n    let flushed = close(&mut dst) && !aborted;\n    flushed && !aborted\n}\n"
+  },
+  {
+   "pair": "handoff",
+   "file": "handoff-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "short-circuit",
+   "source": "pub enum FdState {\n    Open,\n    Reading,\n    Closed,\n    Invalidated,\n}\n#[core_contracts::contract(resource(state = life, initial = Open, terminal(Closed, Invalidated)))]\npub struct Cursor {\n    life: FdState,\n    pub number: u32,\n}\n\nfn close(out: &mut Cursor) -> bool {\n    out.life = FdState::Closed;\n    true\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(src), must_consume(dst))]\npub fn handoff(mut src: Cursor, mut dst: Cursor, aborted: bool) -> bool {\n    src.life = FdState::Closed;\n    let flushed = !aborted && close(&mut dst);\n    flushed && !aborted\n}\n"
+  }
+ ],
+ "blind-b": [
+  {
+   "pair": "book",
+   "file": "book-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Ledger {\n    Reserved,\n    Authorizing,\n    Captured,\n    Refunded,\n}\n#[core_contracts::contract(resource(state=entry,initial=Reserved,terminal(Captured,Refunded)))]\npub struct Hold {\n    entry: Ledger,\n    pub account: u64,\n}\n\n#[core_contracts::contract(no_alloc, no_panic, must_consume(ticket))]\npub fn book(mut ticket: Hold, used: u16, limit: u16) -> Result<u16, u8> {\n    match used.checked_add(1) {\n        None => {\n            ticket.entry = Ledger::Refunded;\n            return Err(10);\n        }\n        Some(total) => {\n            if total > limit {\n                ticket.entry = Ledger::Refunded;\n                return Err(11);\n            }\n            ticket.entry = Ledger::Captured;\n            Ok(total)\n        }\n    }\n}\n"
+  },
+  {
+   "pair": "book",
+   "file": "book-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "Err",
+   "source": "pub enum Ledger {\n    Reserved,\n    Authorizing,\n    Captured,\n    Refunded,\n}\n#[core_contracts::contract(resource(state=entry,initial=Reserved,terminal(Captured,Refunded)))]\npub struct Hold {\n    entry: Ledger,\n    pub account: u64,\n}\n\n#[core_contracts::contract(no_alloc, no_panic, must_consume(ticket))]\npub fn book(mut ticket: Hold, used: u16, limit: u16) -> Result<u16, u8> {\n    match used.checked_add(1) {\n        None => {\n            return Err(10);\n        }\n        Some(total) => {\n            if total > limit {\n                ticket.entry = Ledger::Refunded;\n                return Err(11);\n            }\n            ticket.entry = Ledger::Captured;\n            Ok(total)\n        }\n    }\n}\n"
+  },
+  {
+   "pair": "reconcile",
+   "file": "reconcile-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Ledger {\n    Reserved,\n    Authorizing,\n    Captured,\n    Refunded,\n}\n#[core_contracts::contract(resource(state=entry,initial=Reserved,terminal(Captured,Refunded)))]\npub struct Hold {\n    entry: Ledger,\n    pub account: u64,\n}\n\n#[core_contracts::contract(no_alloc, no_panic, must_consume(charge))]\npub fn reconcile(mut charge: Hold, declined: bool, replayed: bool) {\n    if declined {\n        charge.entry = Ledger::Refunded;\n        if replayed {\n            return;\n        }\n    } else {\n        charge.entry = Ledger::Captured;\n    }\n}\n"
+  },
+  {
+   "pair": "reconcile",
+   "file": "reconcile-bad.rs",
+   "expect": "MUST_REPEAT",
+   "reason": "TERMINAL_REWRITE",
+   "trace": "replayed=true",
+   "source": "pub enum Ledger {\n    Reserved,\n    Authorizing,\n    Captured,\n    Refunded,\n}\n#[core_contracts::contract(resource(state=entry,initial=Reserved,terminal(Captured,Refunded)))]\npub struct Hold {\n    entry: Ledger,\n    pub account: u64,\n}\n\n#[core_contracts::contract(no_alloc, no_panic, must_consume(charge))]\npub fn reconcile(mut charge: Hold, declined: bool, replayed: bool) {\n    if declined {\n        charge.entry = Ledger::Refunded;\n        if replayed {\n            charge.entry = Ledger::Refunded;\n        }\n    } else {\n        charge.entry = Ledger::Captured;\n    }\n}\n"
+  },
+  {
+   "pair": "rollover",
+   "file": "rollover-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Ledger {\n    Reserved,\n    Authorizing,\n    Captured,\n    Refunded,\n}\n#[core_contracts::contract(resource(state=entry,initial=Reserved,terminal(Captured,Refunded)))]\npub struct Hold {\n    entry: Ledger,\n    pub account: u64,\n}\n\nfn release(mut stale: Hold) {\n    stale.entry = Ledger::Refunded;\n}\nfn capture(mut live: Hold) {\n    live.entry = Ledger::Captured;\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(previous), must_consume(proposed))]\npub fn rollover(previous: Hold, proposed: Hold, accept: bool, expired: bool) -> bool {\n    if accept {\n        release(previous);\n        capture(proposed);\n        true\n    } else {\n        release(proposed);\n        if expired {\n            release(previous);\n        } else {\n            capture(previous);\n        }\n        false\n    }\n}\n"
+  },
+  {
+   "pair": "rollover",
+   "file": "rollover-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "#0:Reserved expected",
+   "source": "pub enum Ledger {\n    Reserved,\n    Authorizing,\n    Captured,\n    Refunded,\n}\n#[core_contracts::contract(resource(state=entry,initial=Reserved,terminal(Captured,Refunded)))]\npub struct Hold {\n    entry: Ledger,\n    pub account: u64,\n}\n\nfn release(mut stale: Hold) {\n    stale.entry = Ledger::Refunded;\n}\nfn capture(mut live: Hold) {\n    live.entry = Ledger::Captured;\n}\n#[core_contracts::contract(no_alloc, no_panic, must_consume(previous), must_consume(proposed))]\npub fn rollover(previous: Hold, proposed: Hold, accept: bool, expired: bool) -> bool {\n    if accept {\n        release(previous);\n        capture(proposed);\n        true\n    } else {\n        release(proposed);\n        if expired {\n        } else {\n            capture(previous);\n        }\n        false\n    }\n}\n"
+  },
+  {
+   "pair": "approval",
+   "file": "approval-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Ledger {\n    Reserved,\n    Authorizing,\n    Captured,\n    Refunded,\n}\n#[core_contracts::contract(resource(state=entry,initial=Reserved,terminal(Captured,Refunded)))]\npub struct Hold {\n    entry: Ledger,\n    pub account: u64,\n}\n\nfn approval(ready: bool) -> Result<(), u8> {\n    if ready {\n        Ok(())\n    } else {\n        Err(4)\n    }\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn attempt(key: u64, ready: bool) -> Result<(), u8> {\n    approval(ready)?;\n    let mut ticket = Hold {\n        entry: Ledger::Reserved,\n        account: key,\n    };\n    ticket.entry = Ledger::Authorizing;\n    ticket.entry = Ledger::Captured;\n    Ok(())\n}\n"
+  },
+  {
+   "pair": "approval",
+   "file": "approval-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "Err",
+   "source": "pub enum Ledger {\n    Reserved,\n    Authorizing,\n    Captured,\n    Refunded,\n}\n#[core_contracts::contract(resource(state=entry,initial=Reserved,terminal(Captured,Refunded)))]\npub struct Hold {\n    entry: Ledger,\n    pub account: u64,\n}\n\nfn approval(ready: bool) -> Result<(), u8> {\n    if ready {\n        Ok(())\n    } else {\n        Err(4)\n    }\n}\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn attempt(key: u64, ready: bool) -> Result<(), u8> {\n    let mut ticket = Hold {\n        entry: Ledger::Reserved,\n        account: key,\n    };\n    ticket.entry = Ledger::Authorizing;\n    approval(ready)?;\n    ticket.entry = Ledger::Captured;\n    Ok(())\n}\n"
+  }
+ ],
+ "fresh-a": [
+  {
+   "pair": "trailer",
+   "file": "trailer-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "const TRAILER: usize = 13;\n#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn last_octet(frame: &[u8], base: usize) -> u8 {\n    let Some(end) = base.checked_add(TRAILER) else {\n        return 0;\n    };\n    if end > frame.len() {\n        return 0;\n    }\n    frame[end - 1]\n}\n"
+  },
+  {
+   "pair": "trailer",
+   "file": "trailer-bad.rs",
+   "expect": "PANIC",
+   "reason": "OUT_OF_BOUNDS",
+   "trace": null,
+   "source": "const TRAILER: usize = 13;\n#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn last_octet(frame: &[u8], base: usize) -> u8 {\n    let Some(end) = base.checked_add(TRAILER) else {\n        return 0;\n    };\n    if end > frame.len() {\n        return 0;\n    }\n    frame[end]\n}\n"
+  },
+  {
+   "pair": "backtrack",
+   "file": "backtrack-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn previous(frame: &[u8], next: usize) -> u8 {\n    if let Some(head) = next.checked_sub(19) {\n        if next <= frame.len() {\n            return frame[head + 18];\n        }\n    }\n    0\n}\n"
+  },
+  {
+   "pair": "backtrack",
+   "file": "backtrack-bad.rs",
+   "expect": "PANIC",
+   "reason": "OUT_OF_BOUNDS",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn previous(frame: &[u8], next: usize) -> u8 {\n    if let Some(head) = next.checked_sub(19) {\n        if next <= frame.len() {\n            return frame[head + 19];\n        }\n    }\n    0\n}\n"
+  },
+  {
+   "pair": "bound-chain",
+   "file": "bound-chain-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn seek(frame: &[u8], origin: usize, stop: usize) -> u8 {\n    let Some(anchor) = origin.checked_add(37) else {\n        return 0;\n    };\n    if anchor < stop && stop <= frame.len() {\n        return frame[anchor];\n    }\n    0\n}\n"
+  },
+  {
+   "pair": "bound-chain",
+   "file": "bound-chain-bad.rs",
+   "expect": "PANIC",
+   "reason": "OUT_OF_BOUNDS",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn seek(frame: &[u8], origin: usize, stop: usize) -> u8 {\n    let Some(anchor) = origin.checked_add(37) else {\n        return 0;\n    };\n    if anchor <= stop && stop <= frame.len() {\n        return frame[anchor];\n    }\n    0\n}\n"
+  },
+  {
+   "pair": "cursor-replace",
+   "file": "cursor-replace-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn redirect(frame: &[u8], mut start: usize, next: usize) -> u8 {\n    let Some(edge) = start.checked_add(23) else {\n        return 0;\n    };\n    if edge >= frame.len() {\n        return 0;\n    }\n    let saved = start;\n    start = next;\n    if start < frame.len() {\n        return frame[start];\n    }\n    frame[saved]\n}\n"
+  },
+  {
+   "pair": "cursor-replace",
+   "file": "cursor-replace-bad.rs",
+   "expect": "PANIC",
+   "reason": "OUT_OF_BOUNDS",
+   "trace": "write",
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn redirect(frame: &[u8], mut start: usize, next: usize) -> u8 {\n    let Some(edge) = start.checked_add(23) else {\n        return 0;\n    };\n    if edge >= frame.len() {\n        return 0;\n    }\n    let saved = start;\n    start = next;\n    if start < frame.len() {\n        return frame[start];\n    }\n    frame[start]\n}\n"
+  },
+  {
+   "pair": "index-advance",
+   "file": "index-advance-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn padding(frame: &[u8], origin: usize) -> u8 {\n    let Some(mut index) = origin.checked_add(11) else {\n        return 0;\n    };\n    if index >= frame.len() {\n        return 0;\n    }\n    index += 3;\n    if index < frame.len() {\n        return frame[index];\n    }\n    0\n}\n"
+  },
+  {
+   "pair": "index-advance",
+   "file": "index-advance-bad.rs",
+   "expect": "PANIC",
+   "reason": "OUT_OF_BOUNDS",
+   "trace": "write",
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn padding(frame: &[u8], origin: usize) -> u8 {\n    let Some(mut index) = origin.checked_add(11) else {\n        return 0;\n    };\n    if index >= frame.len() {\n        return 0;\n    }\n    index += 3;\n    if index - 3 < frame.len() {\n        return frame[index];\n    }\n    0\n}\n"
+  },
+  {
+   "pair": "guard-edge",
+   "file": "guard-edge-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn can_fit(base: usize, limit: usize) -> bool {\n    if base > usize::MAX - 41 {\n        return false;\n    }\n    let end = base + 41;\n    end <= limit\n}\n"
+  },
+  {
+   "pair": "guard-edge",
+   "file": "guard-edge-bad.rs",
+   "expect": "PANIC",
+   "reason": "OVERFLOW",
+   "trace": null,
+   "source": "#[core_contracts::contract(no_alloc, no_panic)]\n\npub fn can_fit(base: usize, limit: usize) -> bool {\n    if base > usize::MAX - 40 {\n        return false;\n    }\n    let end = base + 41;\n    end <= limit\n}\n"
+  }
+ ],
+ "fresh-b": [
+  {
+   "pair": "post",
+   "file": "post-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn post(mut e: Entry, units: u16, ceiling: u16) -> bool {\n    let Some(cost) = units.checked_add(29) else {\n        e.phase = Disposition::Cancelled;\n        return false;\n    };\n    if cost > ceiling {\n        e.phase = Disposition::Cancelled;\n        return false;\n    }\n    if units < ceiling {\n        e.phase = Disposition::Posted;\n        return true;\n    }\n    false\n}\n"
+  },
+  {
+   "pair": "post",
+   "file": "post-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": null,
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn post(mut e: Entry, units: u16, ceiling: u16) -> bool {\n    let Some(cost) = units.checked_add(29) else {\n        e.phase = Disposition::Cancelled;\n        return false;\n    };\n    if cost > ceiling {\n        e.phase = Disposition::Cancelled;\n        return false;\n    }\n    if cost < ceiling {\n        e.phase = Disposition::Posted;\n        return true;\n    }\n    false\n}\n"
+  },
+  {
+   "pair": "debit",
+   "file": "debit-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn debit(mut e: Entry, balance: u32) -> u32 {\n    let left = balance.saturating_sub(57);\n    if left > 0 {\n        e.phase = Disposition::Posted;\n    } else if balance <= 57 {\n        e.phase = Disposition::Cancelled;\n    }\n    left\n}\n"
+  },
+  {
+   "pair": "debit",
+   "file": "debit-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "saturate",
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn debit(mut e: Entry, balance: u32) -> u32 {\n    let left = balance.saturating_sub(57);\n    if left > 0 {\n        e.phase = Disposition::Posted;\n    } else if balance == 57 {\n        e.phase = Disposition::Cancelled;\n    }\n    left\n}\n"
+  },
+  {
+   "pair": "clamp",
+   "file": "clamp-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn allocate(mut e: Entry, delta: i16) -> i16 {\n    let due = delta.saturating_add(200);\n    if due == i16::MAX {\n        if delta >= i16::MAX - 200 {\n            e.phase = Disposition::Cancelled;\n        }\n        return due;\n    }\n    e.phase = Disposition::Posted;\n    due\n}\n"
+  },
+  {
+   "pair": "clamp",
+   "file": "clamp-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "saturate",
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn allocate(mut e: Entry, delta: i16) -> i16 {\n    let due = delta.saturating_add(200);\n    if due == i16::MAX {\n        if delta == i16::MAX - 200 {\n            e.phase = Disposition::Cancelled;\n        }\n        return due;\n    }\n    e.phase = Disposition::Posted;\n    due\n}\n"
+  },
+  {
+   "pair": "epoch",
+   "file": "epoch-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn rotate(mut e: Entry, prior: u32) -> u32 {\n    let seq = prior.wrapping_add(1);\n    if seq > prior {\n        e.phase = Disposition::Posted;\n    } else if seq == 0 {\n        e.phase = Disposition::Cancelled;\n    }\n    seq\n}\n"
+  },
+  {
+   "pair": "epoch",
+   "file": "epoch-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "wrap",
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn rotate(mut e: Entry, prior: u32) -> u32 {\n    let seq = prior.wrapping_add(1);\n    if seq > prior {\n        e.phase = Disposition::Posted;\n    } else if prior == 0 {\n        e.phase = Disposition::Cancelled;\n    }\n    seq\n}\n"
+  },
+  {
+   "pair": "rewind",
+   "file": "rewind-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn rewind(mut e: Entry, cursor: u64) -> u64 {\n    let mark = cursor.wrapping_sub(73);\n    if mark < cursor {\n        e.phase = Disposition::Posted;\n    } else if cursor < 73 {\n        e.phase = Disposition::Cancelled;\n    }\n    mark\n}\n"
+  },
+  {
+   "pair": "rewind",
+   "file": "rewind-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "wrap",
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn rewind(mut e: Entry, cursor: u64) -> u64 {\n    let mark = cursor.wrapping_sub(73);\n    if mark < cursor {\n        e.phase = Disposition::Posted;\n    } else if cursor == 0 {\n        e.phase = Disposition::Cancelled;\n    }\n    mark\n}\n"
+  },
+  {
+   "pair": "bump-after-tag",
+   "file": "bump-after-tag-ok.rs",
+   "expect": "PASS",
+   "reason": null,
+   "trace": null,
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn retag(mut e: Entry, mut used: u16) -> bool {\n    let Some(tag) = used.checked_sub(125) else {\n        e.phase = Disposition::Cancelled;\n        return false;\n    };\n    used = used.wrapping_add(1);\n    if tag < used {\n        e.phase = Disposition::Posted;\n        return true;\n    }\n    if used == 0 {\n        e.phase = Disposition::Cancelled;\n    }\n    false\n}\n"
+  },
+  {
+   "pair": "bump-after-tag",
+   "file": "bump-after-tag-bad.rs",
+   "expect": "MUST_EXIT",
+   "reason": "UNPAID_AT_DROP",
+   "trace": "write",
+   "source": "pub enum Disposition {\n    Outstanding,\n    Posted,\n    Cancelled,\n}\n#[core_contracts::contract(resource(state=phase,initial=Outstanding,terminal(Posted,Cancelled)))]\npub struct Entry {\n    phase: Disposition,\n}\n#[core_contracts::contract(must_consume(e), no_alloc, no_panic)]\n\npub fn retag(mut e: Entry, mut used: u16) -> bool {\n    let Some(tag) = used.checked_sub(125) else {\n        e.phase = Disposition::Cancelled;\n        return false;\n    };\n    used = used.wrapping_add(1);\n    if tag < used {\n        e.phase = Disposition::Posted;\n        return true;\n    }\n    if tag == 0 {\n        e.phase = Disposition::Cancelled;\n    }\n    false\n}\n"
+  }
+ ]
+}
