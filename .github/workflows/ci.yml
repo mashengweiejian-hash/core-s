@@ -45,8 +45,4 @@ jobs:
         run: "$PY -B scripts/ci.py demos"
       - name: Unix G2 history and independent cold checks
         if: runner.os != 'Windows'
-        run: |
-          set -euo pipefail
-          for rules in v0.1 v0.2 v0.3; do
-            "$PY" -B scripts/regress.py --rules "$rules"
-          done
+        run: "$PY -B scripts/ci.py history"

@@ -37,7 +37,8 @@ def stage(folder, name):
 
 
 class Trial:
-    def __init__(self, folder, name):
+    def __init__(self, folder, name, rules=None):
+        self.rules = rules
         self.name = name
         self.work = stage(folder, name)
         path, self.symbol = EXAMPLES[name]
@@ -54,7 +55,8 @@ class Trial:
         return p.stdout
 
     def core(self, *args, rc=0):
-        return json.loads(self.cargo("core", *args, "--json", rc=rc))
+        selected = ["--rules", self.rules] if self.rules and "--rules" not in args else []
+        return json.loads(self.cargo("core", *args, *selected, "--json", rc=rc))
 
     def verify(self, rc=0):
         return self.core("verify", self.symbol, "--seed", "7", rc=rc)
@@ -109,7 +111,8 @@ class Trial:
         ce = defect["l2"]["counterexample"]
         case_id = defect["l2"]["ce_id"]
         if self.name == "starter":
-            cross = self.core("replay", case_id, "--rules", "v0.3", rc=2)
+            other = "v0.2" if self.rules == "v0.3" else "v0.3"
+            cross = self.core("replay", case_id, "--rules", other, rc=2)
             require(cross["l2"]["reason"] == "REPLAY_BINDING_CHANGED", "cross-rules replay")
         minimum = ce["minimal"]
         require(ce["shrink"]["confirmed"] and ce["shrink"]["shortlex_minimum"], "minimality")
@@ -134,17 +137,28 @@ class Trial:
             require(verified["status"] == "BOUNDED_PASS", symbol)
             totals[symbol] = verified["l2"]["attempts"]
         self.cargo("test", "--workspace", "--frozen")
-        print(self.name, "replay BOUNDED_PASS", "roots", check["coverage"]["roots"],
+        roots, inputs, steps = {
+            "starter": (1, {"meter::spend": 340}, 1),
+            "queue-demo": (8, dict.fromkeys(("queue::cancel", "queue::claim", "queue::ack",
+                                              "queue::expire"), 6430), 2),
+            "file-link": (6, {"transfer::admit": 340}, 1),
+            "credit": (8, dict.fromkeys(("wallet::post", "wallet::reserve", "wallet::commit",
+                                          "wallet::cancel"), 5475), 1),
+        }[self.name]
+        require(check["coverage"] == dict(roots=roots, checked=roots, unknown=0), "coverage drift")
+        require(totals == inputs and len(minimum["sequence"]) == steps, "domain/shrink drift")
+        print(self.rules or "default", self.name, "replay BOUNDED_PASS", "roots", check["coverage"]["roots"],
               "attempts", totals, "minimal steps", len(minimum["sequence"]), flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", choices=EXAMPLES, nargs="?", help="omit to run all four projects")
+    parser.add_argument("--rules", choices=("v0.2", "v0.3"))
     args = parser.parse_args()
     for name in ([args.name] if args.name else EXAMPLES):
         with tempfile.TemporaryDirectory(prefix="core-demo-") as tmp:
-            Trial(Path(tmp).resolve(), name).exercise()
+            Trial(Path(tmp).resolve(), name, args.rules).exercise()
 
 
 if __name__ == "__main__":

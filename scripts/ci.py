@@ -1,5 +1,6 @@
 """Run the same release checks with native paths on all GitHub runners."""
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
 import sys
@@ -49,9 +50,18 @@ def demos():
         lint_test(cwd)
         call("cargo", "core", "check", "--json", cwd=cwd)
         call(sys.executable, "-B", "scripts/e2e.py", name)
+        call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.3")
     call("git", "diff", "--exit-code")
 
 
+def history():
+    # Each process has an independent project, Cargo home and target directory.
+    def run_version(version):
+        call(sys.executable, "-B", "scripts/regress.py", "--rules", version)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(run_version, ("v0.1", "v0.2", "v0.3")))
+
+
 if __name__ == "__main__":
-    steps = {"prepare": prepare, "lint": lambda: lint_test(ROOT), "install": install, "demos": demos}
+    steps = {"prepare": prepare, "lint": lambda: lint_test(ROOT), "install": install, "demos": demos, "history": history}
     steps[sys.argv[1]]()
