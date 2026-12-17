@@ -101,7 +101,9 @@ pub fn next(n: u32) -> Result<u32, u8> {
 
 ## 平台与维护
 
-首批支持目标为 macOS Apple Silicon 和 Linux x86_64 GNU。[CI](.github/workflows/ci.yml) 覆盖两者，本地已实测 macOS，Linux 原生结果待首轮运行。Windows 原生支持列入后续计划。验证器会执行 Cargo 和项目适配器，请仅在可信工程或独立受限环境使用。
+首批支持目标为 macOS Apple Silicon 和 Linux x86_64 GNU。同一版本已通过 [GitHub Actions 的 Ubuntu 26.04 验收](https://github.com/mashengweiejian-hash/core-s/actions/runs/50097517132/job/154460017121)及 Apple Silicon 本机验收。两个平台都通过了四个示例的反例重放，各完成 48,300 次有界验证。GitHub 托管的 macOS 任务在测试开始前已取消。Windows 原生支持列入后续计划。
+
+Linux 用户请使用[包装器修复提交](https://github.com/mashengweiejian-hash/core-s/commit/debb67faafecec6775c5804caf82bfd1fc6a425a)或 `main` 上的后续版本。原始 `v0.2.0` 标签尚未包含此修复。测试步骤见 [CI 工作流](.github/workflows/ci.yml)。验证器会执行 Cargo 和项目适配器，请仅在可信工程或独立受限环境使用。
 
 [架构与边界](docs/architecture.md) · [CLI 与协议](docs/protocol.md) · [构建和验收](docs/build.md) · [变更记录](CHANGELOG.md)
 

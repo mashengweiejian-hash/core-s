@@ -101,7 +101,9 @@ See the [study design and preregistered decisions](docs/evidence.md). These obse
 
 ## Platforms and maintenance
 
-The initial targets are macOS on Apple Silicon and Linux x86_64 GNU. [CI](.github/workflows/ci.yml) covers both. Local tests passed on macOS. The first native Linux run is pending. Native Windows support is planned. The verifier runs Cargo and project adapters. Use trusted projects or a separate restricted environment.
+The initial targets are macOS on Apple Silicon and Linux x86_64 GNU. The same revision passed [Ubuntu 26.04 on GitHub Actions](https://github.com/mashengweiejian-hash/core-s/actions/runs/50097517132/job/154460017121) and local tests on Apple Silicon. Each platform passed all four examples, including counterexample replay and 48,300 bounded verification attempts. The hosted macOS job was cancelled before testing. Native Windows support is planned.
+
+On Linux, use [the wrapper fix](https://github.com/mashengweiejian-hash/core-s/commit/debb67faafecec6775c5804caf82bfd1fc6a425a) or a later revision on `main`. The original `v0.2.0` tag predates this fix. See the [CI workflow](.github/workflows/ci.yml) for the test steps. The verifier runs Cargo and project adapters. Use trusted projects or a separate restricted environment.
 
 [Architecture and boundaries](docs/architecture.md) · [CLI and protocol](docs/protocol.md) · [Build and test](docs/build.md) · [Changelog](CHANGELOG.md) · *Detailed guides are in Chinese.*
 
