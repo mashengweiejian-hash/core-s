@@ -90,6 +90,21 @@ fn diagnostic(p: &Project, event: &Value, r: &mut Report) -> bool {
     is_error
 }
 
+// Cargo stderr may contain source fragments, paths or environment data.
+// Only return fixed reason codes to the JSON client.
+fn check_failure(stderr: &[u8]) -> &'static str {
+    let message = String::from_utf8_lossy(stderr);
+    if message.contains("unknown program") || message.contains("applet not found") {
+        "CARGO_WRAPPER_DISPATCH"
+    } else if message.contains("could not execute process") || message.contains("never executed") {
+        "CARGO_PROCESS_START"
+    } else if message.contains("--frozen") || message.contains("offline mode") {
+        "CARGO_FROZEN"
+    } else {
+        "CARGO_CHECK"
+    }
+}
+
 pub fn check(p: &Project, o: &Options, id: &str, r: &mut Report) -> Result<bool> {
     let channel = Channel::open(&p.target, id)?;
     let out = cargo(
@@ -127,10 +142,31 @@ pub fn check(p: &Project, o: &Options, id: &str, r: &mut Report) -> Result<bool>
         return Ok(false);
     }
     if !out.status.success() {
-        return Err(Fault("CARGO_CHECK"));
+        return Err(Fault(check_failure(&out.stderr)));
     }
     if mismatch || built.len() != p.units.len() {
         return Err(Blocked("ARTIFACT_MISMATCH"));
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_failure;
+    #[test]
+    fn cargo_errors_only_expose_fixed_categories() {
+        assert_eq!(
+            check_failure(b"coreutils: unknown program 'private_name'"),
+            "CARGO_WRAPPER_DISPATCH"
+        );
+        assert_eq!(
+            check_failure(b"could not execute process foo"),
+            "CARGO_PROCESS_START"
+        );
+        assert_eq!(
+            check_failure(b"missing dependency in offline mode"),
+            "CARGO_FROZEN"
+        );
+        assert_eq!(check_failure(b"private detail"), "CARGO_CHECK");
+    }
 }

@@ -13,6 +13,8 @@ pub struct Channel {
     pub path: PathBuf,
     #[cfg(unix)]
     created: Option<(u64, u64)>,
+    #[cfg(unix)]
+    owned_dir: Option<PathBuf>,
     _lease: File,
 }
 #[cfg(unix)]
@@ -35,7 +37,20 @@ impl Channel {
         }
         let lease = File::open(&dir).map_err(err)?;
         lease.lock().map_err(err)?;
-        let path = dir.join(id);
+        // Multi-call implementations of env select their operation by argv[0].
+        // Keep the basename and let Cargo key artifacts by the full snapshot path.
+        let slot = dir.join(id);
+        let owned_dir = match fs::create_dir(&slot) {
+            Ok(()) => Some(slot.clone()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if !fs::symlink_metadata(&slot).is_ok_and(|m| m.is_dir()) {
+                    return Err(Blocked("NATIVE_CHANNEL_DIRECTORY"));
+                }
+                None
+            }
+            Err(_) => return Err(Fault("NATIVE_CHANNEL")),
+        };
+        let path = slot.join("env");
         let new = match std::os::unix::fs::symlink("/usr/bin/env", &path) {
             Ok(()) => true,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
@@ -45,6 +60,7 @@ impl Channel {
         Ok(Self {
             path,
             created: new.then_some(meta),
+            owned_dir,
             _lease: lease,
         })
     }
@@ -61,6 +77,10 @@ impl Drop for Channel {
             && fs::remove_file(&self.path).is_err()
         {
             eprintln!("native channel retained");
+        }
+        if let Some(dir) = &self.owned_dir {
+            // Non-recursive. Leave unexpected files and pre-existing directories alone.
+            let _ = fs::remove_dir(dir);
         }
     }
 }

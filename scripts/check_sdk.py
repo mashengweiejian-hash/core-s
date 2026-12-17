@@ -1,11 +1,35 @@
 #!/usr/bin/env python3
 """Independent consumer checks for SDK identity, rule selection and the public JSON view."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 from e2e import ROOT, Trial, require
+
+
+def wrapper_probe(t, parent, snapshot):
+    """Compare Cargo in an isolated target. Never fall back to unwrapped checks."""
+    if not sys.platform.startswith("linux"):
+        return
+    root = parent / "wrapper-probe"
+    root.mkdir()
+    old = root / snapshot
+    new = root / "native" / snapshot / "env"
+    new.parent.mkdir(parents=True)
+    for mode, path in (("direct", None), ("legacy", old), ("snapshot", new)):
+        env = dict(t.env, CARGO_TARGET_DIR=str(root / "target"))
+        env.pop("RUSTC_WORKSPACE_WRAPPER", None)
+        if path:
+            path.symlink_to("/usr/bin/env")
+            env["RUSTC_WORKSPACE_WRAPPER"] = str(path)
+        p = subprocess.run(["cargo", "check", "--lib", "--message-format=json", "--frozen", "--workspace"],
+                           cwd=t.work, env=env, capture_output=True, timeout=180)
+        dispatch = any(msg in p.stderr for msg in (b"unknown program", b"applet not found"))
+        print(f"wrapper={mode} cargo_exit={p.returncode} dispatch_error={dispatch}", flush=True)
+        if mode != "legacy":
+            require(p.returncode == 0, "native wrapper probe failed")
 
 
 def check():
@@ -18,6 +42,15 @@ def check():
         common = t.original.replace("#[core_contracts::entry(use_units)]\n", "")
         t.src.write_text(common)
         current = t.core("check")
+        wrapper_probe(t, parent, current["snapshot"])
+        native = parent / "target/core/v1/native"
+        require(not list(native.iterdir()), "temporary channel left behind")
+        slot = native / current["snapshot"]
+        slot.symlink_to(parent, target_is_directory=True)
+        blocked = t.core("check", rc=2)
+        require(blocked["diagnostics"][0]["reason"] == "NATIVE_CHANNEL_DIRECTORY"
+                and slot.is_symlink() and not (parent / "env").exists(), "redirected channel")
+        slot.unlink()
         legacy = t.core("check", "--rules", "v0.1")
         require(current["snapshot"] != legacy["snapshot"], "rule versions shared a snapshot")
         stale = t.core("query", t.symbol, "--snapshot", legacy["snapshot"], rc=2)
@@ -43,6 +76,15 @@ def check():
                              + f"pub fn extra(n: {signature}) {{ {expression} }}\n")
             require(t.core("check")["status"] == "PASS", "v0.2 regression")
             require(t.core("check", "--rules", "v0.1", rc=2)["status"] == "UNKNOWN", "v0.1 drift")
+        # A changed snapshot must force native recompilation even with the same size and mtime.
+        t.src.write_text(common)
+        t.core("check")
+        stamp = t.src.stat()
+        t.src.write_text(common.replace("Ok(())", "Ok(42)"))
+        require(t.src.stat().st_size == stamp.st_size, "size control")
+        os.utime(t.src, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        wrong = t.core("check", rc=1)
+        require(any(d["code"] == "E0308" for d in wrong["diagnostics"]), "stale native artifact")
         t.src.write_text(t.original + "\nfn private_sentinel() {}\n")
         raw = t.core("check")
         require("private_sentinel" in json.dumps(raw), "missing warning control")
