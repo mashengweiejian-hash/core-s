@@ -1,6 +1,6 @@
 # Core S
 
-**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s)
+**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.2.1](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.2.1)
 
 Core S helps Rust developers and AI coding agents find leaked resources, hidden allocations, and paths that can panic. It checks contracts along control-flow paths in a restricted subset of Rust and shrinks behavioral failures into short, replayable sequences. Run it with `cargo core` alongside your existing `cargo test` workflow.
 
@@ -28,7 +28,7 @@ Core S compiles and statically checks the candidates in `available_operations`. 
 You'll need Git, a recent stable Rust toolchain with Cargo, a native linker, and Python 3.10+ for the demos and agent scripts. Install from source. The five internal packages are currently available from this repository only. Initial build time depends on your machine and network.
 
 ```sh
-git clone https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.2.1 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo install --locked --path crates/cargo-core
 cargo core --version
@@ -56,7 +56,7 @@ Start with a small Cargo workspace containing the library you want to check. Wit
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.2.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.2.1" }
 ```
 
 ```rust
@@ -101,9 +101,9 @@ See the [study design and preregistered decisions](docs/evidence.md). These obse
 
 ## Platforms and maintenance
 
-The initial targets are macOS on Apple Silicon and Linux x86_64 GNU. The same revision passed [Ubuntu 26.04 on GitHub Actions](https://github.com/mashengweiejian-hash/core-s/actions/runs/50097517132/job/154460017121) and local tests on Apple Silicon. Each platform passed all four examples, including counterexample replay and 48,300 bounded verification attempts. The hosted macOS job was cancelled before testing. Native Windows support is planned.
+Use **v0.2.1** on Linux x86_64 GNU and macOS on Apple Silicon. It includes the Linux fix that preserves the name `env` when Cargo invokes the compiler wrapper. Keep the CLI and the SDK on the same release when upgrading. Native Windows support is planned.
 
-On Linux, use [the wrapper fix](https://github.com/mashengweiejian-hash/core-s/commit/debb67faafecec6775c5804caf82bfd1fc6a425a) or a later revision on `main`. The original `v0.2.0` tag predates this fix. See the [CI workflow](.github/workflows/ci.yml) for the test steps. The verifier runs Cargo and project adapters. Use trusted projects or a separate restricted environment.
+[Linux CI](.github/workflows/ci.yml) and local macOS acceptance cover four examples, counterexample replay, and 48,300 bounded verification attempts per platform. The verifier runs Cargo and project adapters. Use trusted projects or a separate restricted environment.
 
 [Architecture and boundaries](docs/architecture.md) · [CLI and protocol](docs/protocol.md) · [Build and test](docs/build.md) · [Changelog](CHANGELOG.md) · *Detailed guides are in Chinese.*
 

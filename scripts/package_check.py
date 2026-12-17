@@ -48,6 +48,10 @@ def check(base):
         return subprocess.run(["cargo", *args], cwd=cwd, env=env, check=True,
                               stdout=subprocess.PIPE if capture else None).stdout
 
+    metadata = json.loads(cargo("metadata", "--no-deps", "--format-version=1", "--frozen", capture=True))
+    versions = {p["name"]: p["version"] for p in metadata["packages"]}
+    require(set(versions) == set(ORDER) and len(set(versions.values())) == 1, "workspace versions")
+    version = versions["cargo-core"]
     cargo("vendor", "--locked", "--offline", str(sources), capture=True)
     home = base / "cargo"
     home.mkdir()
@@ -56,7 +60,7 @@ def check(base):
                       + json.dumps(str(sources), ensure_ascii=False) + "\n")
     for name in ORDER:
         cargo("package", "-p", name, "--locked", "--offline", "--allow-dirty", "--config", str(config))
-        supply(target / "package" / f"{name}-0.2.0.crate", sources)
+        supply(target / "package" / f"{name}-{version}.crate", sources)
 
     # Detach the client from both the workspace path dependencies and the original Cargo home.
     demo = ROOT / "examples" / "starter"
@@ -67,7 +71,7 @@ def check(base):
     (client / "Cargo.toml").write_text(manifest)
     prefix = base / "install"
     env.update(CARGO_HOME=str(home), CARGO_TARGET_DIR=str(base / "consumer-target"))
-    cargo("install", "--path", str(sources / "cargo-core-0.2.0"), "--locked", "--offline",
+    cargo("install", "--path", str(sources / f"cargo-core-{version}"), "--locked", "--offline",
           "--root", str(prefix), cwd=client)
     env["PATH"] = str(prefix / "bin") + os.pathsep + env["PATH"]
     require(shutil.which("cargo-core", path=env["PATH"]) == str(prefix / "bin/cargo-core"), "wrong CLI")

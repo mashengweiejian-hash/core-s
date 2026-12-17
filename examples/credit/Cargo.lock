@@ -4,14 +4,14 @@ version = 4
 
 [[package]]
 name = "amount"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "core-contracts",
 ]
 
 [[package]]
 name = "core-contracts"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "core-spec",
  "syn",
@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "core-spec"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "statement"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "amount",
  "wallet",
@@ -71,7 +71,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "wallet"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "amount",
  "core-contracts",

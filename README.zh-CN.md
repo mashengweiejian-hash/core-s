@@ -1,6 +1,6 @@
 # Core S
 
-[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s)
+[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.2.1](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.2.1)
 
 Core S 帮助 Rust 开发者和 AI 编程助手找出漏还的资源、隐藏分配和可能触发 panic 的路径。它在受限 Rust 子集上检查契约，并把业务违规缩减成可重放的短序列。通过 `cargo core` 使用，业务工程仍可独立运行 `cargo test`。
 
@@ -28,7 +28,7 @@ return Err(1);
 准备 Git、带 Cargo 的近期稳定版 Rust、本机链接器和 Python 3.10+。Python 用于演示与 Agent 脚本。下面从源码安装，五个内部包均未发布到 crates.io。首次编译耗时取决于网络和机器。
 
 ```sh
-git clone https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.2.1 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo install --locked --path crates/cargo-core
 cargo core --version
@@ -56,7 +56,7 @@ cargo core verify meter::spend --seed 7 --json
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.2.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.2.1" }
 ```
 
 ```rust
@@ -101,9 +101,9 @@ pub fn next(n: u32) -> Result<u32, u8> {
 
 ## 平台与维护
 
-首批支持目标为 macOS Apple Silicon 和 Linux x86_64 GNU。同一版本已通过 [GitHub Actions 的 Ubuntu 26.04 验收](https://github.com/mashengweiejian-hash/core-s/actions/runs/50097517132/job/154460017121)及 Apple Silicon 本机验收。两个平台都通过了四个示例的反例重放，各完成 48,300 次有界验证。GitHub 托管的 macOS 任务在测试开始前已取消。Windows 原生支持列入后续计划。
+Linux x86_64 GNU 和 macOS Apple Silicon 用户请使用 **v0.2.1**。该版本已修复 Linux 兼容性问题，Cargo 调用编译器包装器时会保留 `env` 文件名。升级时建议 CLI 和 SDK 使用同一发行版本。Windows 原生支持列入后续计划。
 
-Linux 用户请使用[包装器修复提交](https://github.com/mashengweiejian-hash/core-s/commit/debb67faafecec6775c5804caf82bfd1fc6a425a)或 `main` 上的后续版本。原始 `v0.2.0` 标签尚未包含此修复。测试步骤见 [CI 工作流](.github/workflows/ci.yml)。验证器会执行 Cargo 和项目适配器，请仅在可信工程或独立受限环境使用。
+[Linux CI](.github/workflows/ci.yml) 与 macOS 本机验收均覆盖四个示例、反例重放和每个平台 48,300 次有界验证。验证器会执行 Cargo 和项目适配器，请仅在可信工程或独立受限环境使用。
 
 [架构与边界](docs/architecture.md) · [CLI 与协议](docs/protocol.md) · [构建和验收](docs/build.md) · [变更记录](CHANGELOG.md)
 

@@ -1,6 +1,15 @@
 # 变更记录
 
-## 0.2.0 · 本地发行候选
+## 0.2.1 · 2026-12-17
+
+### Linux compatibility / Linux 兼容性
+
+- Cargo now invokes the workspace wrapper as `<snapshot>/env`. This fixes dispatch on Linux systems that select a utility by its executable name and keeps native artifacts isolated by snapshot.
+- Cargo 工作区包装器改用 `<snapshot>/env`，修复 Linux 多调用程序按文件名分派失败的问题。保留快照隔离、链接目标校验与清理，新增目录重定向、等长改写与时间戳回退测试。
+- Cargo failures expose fixed diagnostic categories without forwarding raw stderr. The five crates and four examples use 0.2.1. The CLI retains the reviewed 0.2.0 and historical 0.1.0 SDK pairs.
+- Cargo 异常只输出固定分类。五个工具包和四个示例同步升级，保留已审核的旧版 SDK 配对。默认规则仍为 `v0.2`，兼容模式仍为 `--rules v0.1`。
+
+## 0.2.0 · 首次公开版本
 
 ### 面向开发者
 
