@@ -1,0 +1,201 @@
+//! Reviewed SDK identities. This file must remain self-contained after cargo package.
+//! Updating a pair requires an explicit release review, never a scan of a consumer's code.
+use crate::{Error::Blocked, Result};
+use serde_json::Value;
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+};
+
+const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
+
+/// Only the four crates reachable through the attribute parser, at the reviewed versions.
+pub fn registry(p: &Value) -> bool {
+    let expected = match p["name"].as_str() {
+        Some("syn") => "2.0.104",
+        Some("proc-macro2") => "1.0.107",
+        Some("quote") => "1.0.47",
+        Some("unicode-ident") => "1.0.27",
+        _ => return false,
+    };
+    p["source"] == REGISTRY && p["version"] == expected
+}
+
+#[derive(Clone, Copy)]
+struct Identity {
+    manifest: &'static str,
+    source: &'static str,
+}
+
+const OLD_MACRO: &str = "6c0426f3e941d40d6abbe261520b0f95ce9025ce24065beccbcd737eedbbfd7a";
+const OLD_SPEC: &str = "0d0bbe5a3a133665de2f763ebfdb2bdc21b9963328e2474daff447a9fed2c7b0";
+const MACRO_SRC: &str = "982929fd876a67f2bd05fdfe89c3edc2e36bf11caa6e9d90771586d1731d3f49";
+const SPEC_SRC: &str = "a0aaae9c9ae16251667977a77247df36d99065ad838a218300b32b2dc99cae35";
+
+struct Pair {
+    version: &'static str,
+    packaged: bool,
+    contracts: Identity,
+    spec: Identity,
+}
+const PAIRS: &[Pair] = &[
+    Pair {
+        version: "0.2.0",
+        packaged: false,
+        contracts: Identity {
+            manifest: "cd8a0bce3355cefac701984730b216a261b8991b34fc635bad76d2851600ebfe",
+            source: MACRO_SRC,
+        },
+        spec: Identity {
+            manifest: "ba530edfd69653dd5174837d17f515e6958346068e3c7510c1ade2fbc23d9bba",
+            source: SPEC_SRC,
+        },
+    },
+    // Normalized by Cargo. This pair pins the exact reviewed manifest and source,
+    // independently of whether a local registry substitutes for crates.io.
+    Pair {
+        version: "0.2.0",
+        packaged: true,
+        contracts: Identity {
+            manifest: "87f16755c114219477563c114ee3cd4d4a5cfbf19ba34ae9326bc31004e82298",
+            source: MACRO_SRC,
+        },
+        spec: Identity {
+            manifest: "14757c0fc1933bdec62e17096d0a10dc3d9cab1e57261832447f7273776fec1a",
+            source: SPEC_SRC,
+        },
+    },
+    // The two earlier source releases shared a package version. Never mix their halves.
+    Pair {
+        version: "0.1.0",
+        packaged: false,
+        contracts: Identity {
+            manifest: OLD_MACRO,
+            source: MACRO_SRC,
+        },
+        spec: Identity {
+            manifest: OLD_SPEC,
+            source: SPEC_SRC,
+        },
+    },
+    Pair {
+        version: "0.1.0",
+        packaged: false,
+        contracts: Identity {
+            manifest: OLD_MACRO,
+            source: "bb85c9f879da13d3bcf2d74ac1f8cfdc6ef93231633b3002fb6ecb3535f78e29",
+        },
+        spec: Identity {
+            manifest: OLD_SPEC,
+            source: "7a57ac0c46873cbbdbe6342724f8e40d20bd1d0c5ec3277ad2797c30b481bd5f",
+        },
+    },
+];
+
+#[derive(Default)]
+pub struct Sdk<'a> {
+    contracts: Option<&'a str>,
+    spec: Option<&'a str>,
+    pair: Option<usize>,
+}
+
+fn hash(path: &Path) -> Result<String> {
+    if path.canonicalize().as_deref().ok() != Some(path) {
+        return Err(Blocked("UNTRUSTED_SDK_PATH"));
+    }
+    fs::read(path)
+        .map(core_engine::digest)
+        .map_err(|_| Blocked("MACRO_CONTENT_MISMATCH"))
+}
+
+impl<'a> Sdk<'a> {
+    pub fn add(&mut self, p: &'a Value, id: &'a str, files: &mut BTreeSet<PathBuf>) -> Result<()> {
+        let (kind, slot) = match p["name"].as_str() {
+            Some("core-contracts") => ("proc-macro", &mut self.contracts),
+            Some("core-spec") => ("lib", &mut self.spec),
+            _ => return Err(Blocked("UNTRUSTED_PACKAGE")),
+        };
+        let manifest = PathBuf::from(
+            p["manifest_path"]
+                .as_str()
+                .ok_or(Blocked("UNTRUSTED_MACRO"))?,
+        );
+        let dir = manifest.parent().ok_or(Blocked("UNTRUSTED_MACRO"))?;
+        let lib = dir.join("src/lib.rs");
+        let mut targets = p["targets"]
+            .as_array()
+            .ok_or(Blocked("UNTRUSTED_MACRO"))?
+            .iter()
+            .filter(|t| t["kind"][0] != "test");
+        let t = targets.next().ok_or(Blocked("UNTRUSTED_MACRO"))?;
+        if slot.replace(id).is_some()
+            || targets.next().is_some()
+            || t["kind"][0] != kind
+            || t["edition"] != "2021"
+            || t["src_path"].as_str().map(Path::new) != Some(lib.as_path())
+        {
+            return Err(Blocked("UNTRUSTED_MACRO"));
+        }
+        let manifest_hash = hash(&manifest)?;
+        let source_hash = hash(&lib)?;
+        let index = PAIRS
+            .iter()
+            .position(|pair| {
+                let pin = if kind == "proc-macro" {
+                    pair.contracts
+                } else {
+                    pair.spec
+                };
+                let origin = if pair.packaged {
+                    p["source"] == REGISTRY
+                } else {
+                    p["source"].is_null()
+                };
+                origin
+                    && p["version"] == pair.version
+                    && manifest_hash == pin.manifest
+                    && source_hash == pin.source
+            })
+            .ok_or(Blocked("MACRO_CONTENT_MISMATCH"))?;
+        if self
+            .pair
+            .replace(index)
+            .is_some_and(|previous| previous != index)
+        {
+            return Err(Blocked("MIXED_SDK"));
+        }
+        files.extend([manifest, lib]);
+        Ok(())
+    }
+
+    pub fn validate(&self, nodes: &[Value]) -> Result<()> {
+        let (mac, spec) = match (self.contracts, self.spec) {
+            (None, None) => return Ok(()),
+            (Some(mac), Some(spec)) => (mac, spec),
+            _ => return Err(Blocked("INCOMPLETE_SDK")),
+        };
+        for (id, expected) in [
+            (mac, &["core_spec", "syn"][..]),
+            (spec, &["proc_macro2", "quote", "syn"][..]),
+        ] {
+            let node = nodes
+                .iter()
+                .find(|n| n["id"] == id)
+                .ok_or(Blocked("MISSING_SDK_NODE"))?;
+            let deps = node["deps"]
+                .as_array()
+                .ok_or(Blocked("UNTRUSTED_TOOL_DEPENDENCY"))?;
+            if deps.len() != expected.len()
+                || expected.iter().any(|name| {
+                    !deps
+                        .iter()
+                        .any(|d| d["name"] == *name && (*name != "core_spec" || d["pkg"] == spec))
+                })
+            {
+                return Err(Blocked("UNTRUSTED_TOOL_DEPENDENCY"));
+            }
+        }
+        Ok(())
+    }
+}

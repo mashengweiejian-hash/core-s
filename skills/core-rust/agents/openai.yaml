@@ -1,0 +1,4 @@
+interface:
+  display_name: "Core Rust 契约检查"
+  short_description: "定位 Rust 跨模块资源和效应违规，复核行为反例与最小修复"
+  default_prompt: "使用 $core-rust 检查受检入口的契约与影响面，修复最小问题并重放已有反例。"

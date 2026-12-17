@@ -1,0 +1,7 @@
+{
+  "symbols": ["queue::claim", "queue::ack", "queue::cancel", "queue::expire", "permit::restore"],
+  "bindings": ["guard", "log"],
+  "paths": ["::permit::restore"],
+  "terminals": ["Returned"],
+  "numeric_actions": true
+}

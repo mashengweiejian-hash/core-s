@@ -1,0 +1,236 @@
+//! Cargo is authoritative for packages, dependency names and compilation units.
+use crate::{options::Options, Error, Result};
+use core_engine::Unit;
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
+use Error::{Blocked, Fault};
+
+pub struct Project {
+    pub root: PathBuf,
+    pub units: BTreeMap<String, Unit>,
+    pub features: BTreeMap<String, BTreeSet<String>>,
+    pub pinned: BTreeSet<PathBuf>,
+    pub target: PathBuf,
+    pub graph: String,
+    pub extra: BTreeSet<PathBuf>,
+    pub adapters: BTreeMap<String, (String, String, PathBuf)>,
+}
+fn array(v: &Value) -> Result<&[Value]> {
+    v.as_array().map(Vec::as_slice).ok_or(Fault("BAD_METADATA"))
+}
+fn text(v: &Value) -> Result<&str> {
+    v.as_str().ok_or(Fault("BAD_METADATA"))
+}
+pub fn features(v: &Value) -> Result<BTreeSet<String>> {
+    array(v)?
+        .iter()
+        .map(|x| text(x).map(str::to_owned))
+        .collect()
+}
+
+impl Project {
+    pub fn load(m: &Value, o: &Options) -> Result<Self> {
+        let root = PathBuf::from(text(&m["workspace_root"])?);
+        let members = array(&m["workspace_members"])?;
+        let mut units = BTreeMap::new();
+        let mut pinned_files = BTreeSet::new();
+        let mut extra = BTreeSet::new();
+        let mut adapters = BTreeMap::new();
+        let mut cli = BTreeSet::new();
+        let mut sdk = crate::trust::Sdk::default();
+        let mut macro_id = None;
+        let mut trusted = BTreeMap::new();
+        let mut names = BTreeSet::new();
+        let mut built_features = BTreeMap::new();
+        for package in array(&m["packages"])? {
+            let id = text(&package["id"])?;
+            if crate::trust::registry(package) {
+                trusted.insert(id, text(&package["name"])?);
+                continue;
+            }
+            if !members.contains(&package["id"]) {
+                sdk.add(package, id, &mut pinned_files)?;
+                trusted.insert(id, text(&package["name"])?);
+                if package["name"] == "core-contracts" && macro_id.replace(id).is_some() {
+                    return Err(Blocked("MULTIPLE_MACROS"));
+                }
+                continue;
+            }
+            let targets = array(&package["targets"])?;
+            let manifest = PathBuf::from(text(&package["manifest_path"])?);
+            let dir = manifest.parent().ok_or(Fault("BAD_MANIFEST"))?;
+            if dir.join("tests").is_dir() {
+                extra.insert(dir.join("tests"));
+            }
+            if package["metadata"]["core"]["role"] == "cli"
+                && targets.len() == 1
+                && targets[0]["kind"][0] == "bin"
+                && Path::new(text(&targets[0]["src_path"])?) == dir.join("src/main.rs")
+            {
+                pinned_files.insert(manifest.clone());
+                extra.insert(dir.join("src"));
+                cli.insert(id);
+                continue;
+            }
+            if targets.iter().any(|t| {
+                !matches!(
+                    t["kind"][0].as_str(),
+                    Some("lib" | "test" | "example" | "bench")
+                )
+            }) {
+                return Err(Blocked("UNSUPPORTED_BUILD_TARGET"));
+            }
+            let libs: Vec<_> = targets.iter().filter(|t| t["kind"][0] == "lib").collect();
+            if libs.len() != 1 || !matches!(libs[0]["edition"].as_str(), Some("2021" | "2024")) {
+                return Err(Blocked("LIB_REQUIRED"));
+            }
+            let t = libs[0];
+            let name = text(&t["name"])?.to_owned();
+            let src = PathBuf::from(text(&t["src_path"])?);
+            if !names.insert(name.clone())
+                || matches!(name.as_str(), "core" | "std" | "core_contracts")
+                || !src.starts_with(&root)
+                || src.canonicalize().ok().as_deref() != Some(&src)
+            {
+                return Err(Blocked("AMBIGUOUS_UNIT"));
+            }
+            pinned_files.insert(PathBuf::from(text(&package["manifest_path"])?));
+            if targets.iter().any(|t| {
+                t["kind"][0] == "test"
+                    && t["name"] == "core_verify"
+                    && t["src_path"].as_str().map(Path::new)
+                        == Some(&dir.join("tests/core_verify.rs"))
+            }) {
+                adapters.insert(
+                    name.clone(),
+                    (
+                        id.to_owned(),
+                        text(&package["name"])?.to_owned(),
+                        dir.to_owned(),
+                    ),
+                );
+            }
+            units.insert(
+                id.to_owned(),
+                Unit {
+                    name,
+                    src,
+                    deps: BTreeMap::new(),
+                    contract_macro: false,
+                    features: BTreeSet::new(),
+                },
+            );
+        }
+        if units.is_empty() || units.len() + cli.len() != members.len() {
+            return Err(Blocked("INCOMPLETE_WORKSPACE"));
+        }
+        let nodes = array(&m["resolve"]["nodes"])?;
+        sdk.validate(nodes)?;
+        for node in nodes {
+            let id = text(&node["id"])?;
+            if cli.contains(id) {
+                for edge in array(&node["deps"])? {
+                    if !units.contains_key(text(&edge["pkg"])?) {
+                        return Err(Blocked("UNVERIFIED_CLI_DEP"));
+                    }
+                }
+                continue;
+            }
+            if !units.contains_key(id) {
+                // A matching manifest alone is insufficient when it inherits dependencies.
+                for edge in array(&node["deps"])? {
+                    let target = text(&edge["pkg"])?;
+                    let expected = trusted
+                        .get(target)
+                        .ok_or(Blocked("UNTRUSTED_TOOL_DEPENDENCY"))?;
+                    if text(&edge["name"])? != expected.replace('-', "_") {
+                        return Err(Blocked("UNTRUSTED_TOOL_ALIAS"));
+                    }
+                }
+                continue;
+            }
+            let active = features(&node["features"])?;
+            units.get_mut(id).unwrap().features = active.clone();
+            built_features.insert(id.to_owned(), active);
+            for edge in array(&node["deps"])? {
+                let alias = text(&edge["name"])?;
+                let to = text(&edge["pkg"])?;
+                if !array(&edge["dep_kinds"])?
+                    .iter()
+                    .any(|k| k["kind"].is_null() && k["target"].is_null())
+                {
+                    return Err(Blocked("CONDITIONAL_DEPENDENCY"));
+                }
+                if Some(to) == macro_id && alias == "core_contracts" {
+                    units.get_mut(id).unwrap().contract_macro = true;
+                    continue;
+                }
+                let name = units
+                    .get(to)
+                    .ok_or(Blocked("NON_WORKSPACE_EDGE"))?
+                    .name
+                    .clone();
+                if matches!(alias, "std" | "core" | "core_contracts")
+                    || units
+                        .get_mut(id)
+                        .unwrap()
+                        .deps
+                        .insert(alias.to_owned(), name)
+                        .is_some()
+                {
+                    return Err(Blocked("AMBIGUOUS_DEPENDENCY"));
+                }
+            }
+        }
+        if units.len() != built_features.len() {
+            return Err(Blocked("MISSING_UNIT"));
+        }
+        if let Some(pkg) = &o.package {
+            let mut candidates = array(&m["packages"])?
+                .iter()
+                .filter(|p| p["name"] == *pkg && members.contains(&p["id"]));
+            let first = candidates.next().ok_or(Blocked("PACKAGE_SELECTION"))?;
+            if candidates.next().is_some() {
+                return Err(Blocked("PACKAGE_SELECTION"));
+            }
+            let mut keep = BTreeSet::from([units
+                .get(text(&first["id"])?)
+                .ok_or(Blocked("PACKAGE_SELECTION"))?
+                .name
+                .clone()]);
+            loop {
+                let n = keep.len();
+                for u in units.values() {
+                    if keep.contains(&u.name) {
+                        keep.extend(u.deps.values().cloned());
+                    }
+                }
+                if n == keep.len() {
+                    break;
+                }
+            }
+            units.retain(|_, u| keep.contains(&u.name));
+        }
+        Ok(Self {
+            root,
+            units,
+            features: built_features,
+            extra,
+            adapters,
+            pinned: pinned_files,
+            target: PathBuf::from(text(&m["target_directory"])?),
+            graph: core_engine::digest(
+                serde_json::json!([
+                    m["workspace_root"],
+                    m["packages"],
+                    m["resolve"],
+                    m["workspace_members"]
+                ])
+                .to_string(),
+            ),
+        })
+    }
+}

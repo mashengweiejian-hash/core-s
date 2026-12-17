@@ -1,0 +1,14 @@
+[package]
+license = "MIT OR Apache-2.0"
+publish = false
+name = "queue"
+version = "0.2.0"
+edition = "2021"
+
+[dependencies]
+core-contracts.workspace = true
+permit = { path = "../permit" }
+
+[[test]]
+name = "core_verify"
+harness = false

@@ -1,0 +1,196 @@
+mod agent;
+mod build;
+mod l2;
+mod native;
+mod options;
+mod preview;
+mod project;
+mod snapshot;
+mod store;
+mod trust;
+use core_engine::{Analysis, Report};
+use options::Options;
+use serde_json::{json, Value};
+use std::process::ExitCode;
+
+enum Error {
+    Blocked(&'static str),
+    Fault(&'static str),
+}
+type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Default)]
+struct Session {
+    id: String,
+    report: Report,
+    analysis: Analysis,
+    change: Value,
+    stale: bool,
+    level_two: Option<l2::Outcome>,
+}
+impl Session {
+    fn run(&mut self, o: &Options) -> Result<()> {
+        let mut p = build::metadata(o)?;
+        let store = if o.cold {
+            None
+        } else {
+            Some(store::Store::open(&p.target, &p.root)?)
+        };
+        // A waiting writer must refresh metadata after acquiring the lease.
+        let next = build::metadata(o)?;
+        if p.target != next.target || p.root != next.root {
+            return Err(Error::Blocked("STALE"));
+        }
+        p = next;
+        let tools = snapshot::Toolchain::detect(o)?;
+        let s = p.snapshot(&tools)?;
+        self.id.clone_from(&s.id);
+        if o.snapshot.as_ref().is_some_and(|want| *want != s.id) {
+            return Err(Error::Blocked("STALE"));
+        }
+        let (state, prior) = match &store {
+            Some(v) => v.begin(&s)?,
+            None => ("cold", Value::Null),
+        };
+        let r = &mut self.report;
+        if build::check(&p, o, &s.id, r)? {
+            self.analysis = core_engine::check(
+                &p.root,
+                p.units.values().cloned().collect(),
+                &s.sources,
+                &prior["database"],
+                !o.legacy,
+                r,
+            );
+        }
+        if !o.legacy {
+            preview::verify(&p, o, &s, r, &mut self.analysis.stats);
+        }
+        let end = build::metadata(o).map_err(|_| Error::Blocked("STALE"))?;
+        if end.target != p.target
+            || end
+                .snapshot(&tools)
+                .map_err(|_| Error::Blocked("STALE"))?
+                .id
+                != s.id
+        {
+            return Err(Error::Blocked("STALE"));
+        }
+        let a = &mut self.analysis;
+        let success = !a.database.is_null()
+            && r.roots > 0
+            && r.diagnostics.iter().all(|v| v["severity"] == "warning");
+        if a.stats.is_null() {
+            a.stats = json!({"executed":[],"visited":[],"reused":{},"invalidated":{},"added":[]});
+        }
+        a.stats["read"] = json!(state);
+        a.stats["published"] = json!(success && store.is_some());
+        if let Some(store) = store {
+            if success {
+                self.change = if state == "same" && prior["database"] == a.database {
+                    prior["change"].clone()
+                } else {
+                    a.stats.clone()
+                };
+                store.commit(&s, &a.database, &self.change)?;
+            } else {
+                store.revoke(&s)?;
+            }
+        }
+        if success && matches!(o.command.as_str(), "verify" | "replay") {
+            let outcome = l2::evaluate(o, &p, &s, &a.database);
+            let after = build::metadata(o).map_err(|_| Error::Blocked("STALE"))?;
+            if after.target != p.target
+                || after
+                    .snapshot(&tools)
+                    .map_err(|_| Error::Blocked("STALE"))?
+                    .id
+                    != s.id
+            {
+                return Err(Error::Blocked("STALE"));
+            }
+            self.level_two = Some(outcome);
+        }
+        Ok(())
+    }
+    fn error(&mut self, e: Error) {
+        match e {
+            Error::Blocked("STALE") => {
+                self.report = Report::default();
+                self.stale = true;
+                self.report.block("STALE");
+                self.analysis = Analysis::default();
+            }
+            Error::Blocked(why) => self.report.block(why),
+            Error::Fault(why) => {
+                self.report.fault = true;
+                self.analysis.stats["published"] = json!(false);
+                self.report.diagnostics.push(json!({"source":"cargo","code":"TOOL_ERROR","message":why,"reason":why,
+                    "level":"tool","path":[],"severity":"error","symbol":"","span":{"file":"","start":0,"end":0},
+                    "secondary":[],"evidence":"tool"}));
+            }
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let argv = args.strip_prefix(&["core".to_owned()]).unwrap_or(&args);
+    if argv.len() == 1 && matches!(argv[0].as_str(), "--version" | "-V") {
+        println!(
+            "cargo-core {} (rules v0.2, v0.1)",
+            env!("CARGO_PKG_VERSION")
+        );
+        return ExitCode::SUCCESS;
+    }
+    let mut job = Session {
+        id: "unavailable".into(),
+        ..Session::default()
+    };
+    let o = match Options::parse() {
+        Ok(o) => {
+            if let Err(e) = job.run(&o) {
+                job.error(e);
+            }
+            o
+        }
+        Err(e) => {
+            job.error(e);
+            Options {
+                command: "check".into(),
+                ..Options::default()
+            }
+        }
+    };
+    let (mut code, mut body) = job.report.finish(&job.id);
+    body["command"] = json!(o.command);
+    if job.stale {
+        body["status"] = json!("STALE");
+    } else if o.stats {
+        body["cache"] = job.analysis.stats;
+    }
+    if matches!(o.command.as_str(), "verify" | "replay") {
+        body["l1"] = json!({"status":body["status"],"snapshot":job.id});
+        if let Some(outcome) = job.level_two {
+            code = outcome.code;
+            body["status"] = json!(outcome.status);
+            body["l2"] = outcome.data;
+        } else {
+            body["l2"] = json!({"status":"NOT_RUN","reason":"L1_REQUIRED"});
+            if code == 0 {
+                code = 3;
+                body["status"] = json!("ERROR");
+            }
+        }
+    } else if let Some(name) = o.symbol.filter(|_| code == 0) {
+        code = agent::answer(
+            &mut body,
+            &o.command,
+            &name,
+            &job.analysis.database,
+            &job.change,
+        );
+    }
+    println!("{body}");
+    ExitCode::from(code)
+}

@@ -1,0 +1,349 @@
+use super::*;
+use syn::{spanned::Spanned, Item, UseTree, Visibility};
+
+use core_spec::scalar;
+use quote::ToTokens;
+
+fn active(meta: &syn::Meta, features: &BTreeSet<String>) -> Option<bool> {
+    if meta.path().is_ident("not") {
+        let inner = meta.require_list().ok()?.parse_args::<syn::Meta>().ok()?;
+        if inner.path().is_ident("feature") {
+            return Some(!active(&inner, features)?);
+        }
+    } else if meta.path().is_ident("feature") {
+        if let syn::Expr::Lit(v) = &meta.require_name_value().ok()?.value {
+            if let syn::Lit::Str(f) = &v.lit {
+                return Some(features.contains(&f.value()));
+            }
+        }
+    }
+    None
+}
+
+fn plain(a: &syn::Attribute) -> bool {
+    a.path().is_ident("doc")
+        && matches!(&a.meta,syn::Meta::NameValue(m) if matches!(&m.value,syn::Expr::Lit(_)))
+}
+fn import(tree: &UseTree, mut parts: Vec<String>) -> Option<(String, Vec<String>)> {
+    let (leaf, alias) = match tree {
+        UseTree::Path(p) => {
+            parts.push(p.ident.to_string());
+            return import(&p.tree, parts);
+        }
+        UseTree::Name(n) => (&n.ident, &n.ident),
+        UseTree::Rename(r) => (&r.ident, &r.rename),
+        _ => return None,
+    };
+    if leaf == "self" || alias == "_" {
+        return None;
+    }
+    parts.push(leaf.to_string());
+    Some((alias.to_string(), parts))
+}
+
+impl Index {
+    pub(super) fn file(&mut self, root: &Path, module: &str, src: &Path, r: &mut Report) {
+        let Ok(relative) = src.strip_prefix(root) else {
+            return r.block("OUTSIDE_WORKSPACE");
+        };
+        let file = relative.to_string_lossy();
+        if self.files.contains_key(src) || src.canonicalize().ok().as_deref() != Some(src) {
+            return r.block("AMBIGUOUS_SOURCE");
+        }
+        let Ok(source) = std::fs::read_to_string(src) else {
+            return r.block("SOURCE_MISSING");
+        };
+        self.files.insert(src.to_owned(), digest(&source));
+        if source.starts_with('\u{feff}') {
+            return r.block("SOURCE_BOM");
+        }
+        let Ok(ast) = syn::parse_file(&source) else {
+            return r.block("UNSUPPORTED_PARSE");
+        };
+        if ast.shebang.is_some() || !ast.attrs.iter().all(plain) {
+            return r.block("FILE_ATTRIBUTE");
+        }
+        let mut dir = src.parent().unwrap().to_owned();
+        if module.contains("::") && src.file_name().unwrap() != "mod.rs" {
+            dir.push(src.file_stem().unwrap());
+        }
+        self.items(root, module, &file, &dir, ast.items, r);
+    }
+
+    fn items(
+        &mut self,
+        root: &Path,
+        module: &str,
+        file: &str,
+        dir: &Path,
+        items: Vec<Item>,
+        r: &mut Report,
+    ) {
+        let krate = module.split("::").next().unwrap();
+        let mut scope = Scope::default();
+        for item in items {
+            let at = location(file, item.span());
+            let block =
+                |r: &mut Report, why: &str| r.issue("UNKNOWN", why, module, at.clone(), &[]);
+            let (attrs, id) = match &item {
+                Item::Fn(f) => (&f.attrs, Some(&f.sig.ident)),
+                Item::Mod(m) => (&m.attrs, Some(&m.ident)),
+                Item::Const(c) => (&c.attrs, Some(&c.ident)),
+                Item::Struct(s) => (&s.attrs, Some(&s.ident)),
+                Item::Enum(e) => (&e.attrs, Some(&e.ident)),
+                Item::Impl(i) => (&i.attrs, None),
+                Item::Use(u) => (&u.attrs, None),
+                _ => {
+                    block(r, "UNSUPPORTED_ITEM");
+                    continue;
+                }
+            };
+            let mut enabled = true;
+            for a in attrs.iter().filter(|a| a.path().is_ident("cfg")) {
+                match a
+                    .parse_args::<syn::Meta>()
+                    .ok()
+                    .and_then(|m| active(&m, &self.units[krate].features))
+                {
+                    Some(v) => enabled &= v,
+                    None => block(r, "UNSUPPORTED_ATTRIBUTE"),
+                }
+            }
+            if !enabled {
+                continue;
+            }
+            if matches!(
+                item,
+                Item::Const(_) | Item::Impl(_) | Item::Struct(_) | Item::Enum(_)
+            ) {
+                self.layout
+                    .push((module.to_owned(), item.to_token_stream().to_string()));
+            }
+            let mut entry = None;
+            let mut contract = None;
+            for attr in attrs {
+                if plain(attr) || attr.path().is_ident("cfg") {
+                    continue;
+                }
+                if self.next && core_spec::is_entry(attr) && self.units[krate].contract_macro {
+                    if let Item::Fn(f) = &item {
+                        if let Ok(id) = attr
+                            .meta
+                            .require_list()
+                            .and_then(|l| core_spec::entry(l.tokens.clone(), f))
+                        {
+                            if entry.replace(id.to_string()).is_some() {
+                                block(r, "DUPLICATE_ENTRY")
+                            }
+                            continue;
+                        }
+                    }
+                    block(r, "INVALID_ENTRY");
+                    continue;
+                }
+                if !core_spec::is_contract(attr) || !self.units[krate].contract_macro {
+                    block(r, "UNSUPPORTED_ATTRIBUTE");
+                    continue;
+                }
+                if contract.is_some() {
+                    block(r, "DUPLICATE_ATTRIBUTE");
+                    continue;
+                }
+                match core_spec::from_source(attr, &item) {
+                    Ok(c) => contract = Some(c),
+                    Err(e) => r.issue(
+                        "CONTRACT",
+                        &e.to_string(),
+                        module,
+                        location(file, e.span()),
+                        &[],
+                    ),
+                }
+            }
+            let reserved = |name: &str| {
+                scalar(name)
+                    || matches!(
+                        name,
+                        "std"
+                            | "core"
+                            | "core_contracts"
+                            | "Ok"
+                            | "Err"
+                            | "Some"
+                            | "None"
+                            | "Result"
+                            | "Option"
+                            | "Drop"
+                            | "drop"
+                            | "Box"
+                            | "panic"
+                    )
+                    || name.starts_with("r#")
+                    || self.units[krate].deps.contains_key(name)
+            };
+            if let Some(id) = id {
+                let key = id.to_string();
+                if reserved(&key)
+                    || !scope.locals.insert(key.clone())
+                    || scope.aliases.contains_key(&key)
+                {
+                    block(r, "SHADOWED_NAME");
+                }
+            }
+            match item {
+                Item::Use(u) => {
+                    if !matches!(u.vis, Visibility::Inherited) {
+                        block(r, "REEXPORT");
+                        continue;
+                    }
+                    let mut parts = vec![];
+                    if u.leading_colon.is_some() {
+                        parts.push(String::new());
+                    }
+                    let Some((alias, target)) = import(&u.tree, parts) else {
+                        block(r, "UNSUPPORTED_IMPORT");
+                        continue;
+                    };
+                    if reserved(&alias)
+                        || scope.locals.contains(&alias)
+                        || scope.aliases.insert(alias, target).is_some()
+                    {
+                        block(r, "SHADOWED_IMPORT");
+                    }
+                }
+                Item::Mod(m) => {
+                    let child = format!("{module}::{}", m.ident);
+                    if !matches!(m.vis, Visibility::Public(_)) {
+                        self.private_modules.insert(child.clone());
+                    }
+                    let path = dir.join(m.ident.to_string());
+                    if let Some((_, nodes)) = m.content {
+                        self.items(root, &child, file, &path, nodes, r);
+                    } else {
+                        let a = path.with_extension("rs");
+                        let b = path.join("mod.rs");
+                        if a.is_file() == b.is_file() {
+                            block(r, "MODULE_SOURCE");
+                            continue;
+                        }
+                        self.file(root, &child, if a.is_file() { &a } else { &b }, r);
+                    }
+                }
+                Item::Const(c) => {
+                    if let Some(v) = integer_constant(&c) {
+                        self.constants.insert(format!("{module}::{}", c.ident), v);
+                    } else {
+                        block(r, "UNSUPPORTED_CONSTANT")
+                    }
+                }
+                Item::Fn(body) => {
+                    let key = format!("{module}::{}", body.sig.ident);
+                    if let Some(action) = entry {
+                        if !contract.as_ref().is_some_and(|q| !q.pending.is_empty()) {
+                            block(r, "NO_ENTRY_CONTRACT");
+                        }
+                        if self
+                            .actions
+                            .iter()
+                            .any(|(k, v)| k.split("::").next() == Some(krate) && v == &action)
+                        {
+                            block(r, "AMBIGUOUS_ENTRY");
+                        }
+                        self.actions.insert(key.clone(), action);
+                    }
+                    self.functions.insert(
+                        key,
+                        Function {
+                            module: module.into(),
+                            file: file.into(),
+                            body,
+                            contract,
+                        },
+                    );
+                }
+                Item::Struct(s) => {
+                    if let Some(spec) = contract.and_then(|c| c.resource) {
+                        self.resources.insert(
+                            format!("{module}::{}", s.ident),
+                            declarations::Resource {
+                                spec,
+                                module: module.into(),
+                                file: file.into(),
+                                fields: s.fields.clone(),
+                                enum_id: String::new(),
+                            },
+                        );
+                    } else if s.generics.params.is_empty()
+                        && matches!(s.fields, syn::Fields::Named(_))
+                    {
+                        let ints: Option<BTreeMap<_, _>> = s
+                            .fields
+                            .iter()
+                            .map(|f| {
+                                let syn::Type::Path(ty) = &f.ty else {
+                                    return None;
+                                };
+                                Some((
+                                    f.ident.as_ref()?.to_string(),
+                                    if self.next {
+                                        ty.path.to_token_stream().to_string()
+                                    } else {
+                                        ty.path.get_ident()?.to_string()
+                                    },
+                                ))
+                            })
+                            .collect();
+                        if let Some(fields) = ints {
+                            self.records
+                                .insert(format!("{module}::{}", s.ident), fields);
+                        }
+                    }
+                    if s.fields.iter().any(|f| !f.attrs.is_empty()) {
+                        block(r, "FIELD_ATTRIBUTE");
+                    }
+                }
+                Item::Enum(e) => {
+                    if !e.generics.params.is_empty() {
+                        block(r, "GENERIC_ENUM");
+                    }
+                    self.enums.insert(
+                        format!("{module}::{}", e.ident),
+                        e.variants.iter().map(|v| v.ident.to_string()).collect(),
+                    );
+                    if e.variants.iter().any(|v| {
+                        !v.attrs.is_empty() || v.discriminant.is_some() || !v.fields.is_empty()
+                    }) {
+                        block(r, "ENUM_OUTSIDE_SUBSET");
+                    }
+                }
+                Item::Impl(i) => self.impls.push((module.into(), file.into(), i)),
+                _ => unreachable!(),
+            }
+        }
+        self.scopes.insert(module.into(), scope);
+    }
+}
+
+fn integer_constant(c: &syn::ItemConst) -> Option<(String, i128)> {
+    let syn::Type::Path(t) = &*c.ty else {
+        return None;
+    };
+    let ty = t.path.get_ident()?.to_string();
+    if !matches!(
+        ty.as_str(),
+        "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize"
+    ) {
+        return None;
+    }
+    let (literal, sign) = match &*c.expr {
+        syn::Expr::Unary(u) if matches!(u.op, syn::UnOp::Neg(_)) => (&*u.expr, -1),
+        value => (value, 1),
+    };
+    let syn::Expr::Lit(l) = literal else {
+        return None;
+    };
+    let syn::Lit::Int(n) = &l.lit else {
+        return None;
+    };
+    Some((ty, n.base10_parse::<i128>().ok()?.checked_mul(sign)?))
+}

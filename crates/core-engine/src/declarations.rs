@@ -1,0 +1,96 @@
+use super::*;
+use syn::{spanned::Spanned, ImplItem, Type};
+
+pub(super) struct Resource {
+    pub spec: core_spec::Resource,
+    pub file: String,
+    pub module: String,
+    pub fields: syn::Fields,
+    pub enum_id: String,
+}
+
+impl Index {
+    pub(super) fn validate_declarations(&mut self, r: &mut Report) {
+        for id in self.resources.keys().cloned().collect::<Vec<_>>() {
+            let res = &self.resources[&id];
+            let at = location(&res.file, res.fields.span());
+            let mut state = None;
+            for f in &res.fields {
+                let Type::Path(t) = &f.ty else {
+                    r.issue("UNKNOWN", "RESOURCE_FIELD", &id, at.clone(), &[]);
+                    continue;
+                };
+                if f.ident.as_ref().is_some_and(|i| i == &res.spec.state) {
+                    state = self.resolve(&res.module, &t.path).ok();
+                } else if !t
+                    .path
+                    .get_ident()
+                    .is_some_and(|s| core_spec::scalar(&s.to_string()))
+                {
+                    r.issue("UNKNOWN", "NESTED_RESOURCE_FIELD", &id, at.clone(), &[]);
+                }
+            }
+            let Some((key, tags)) = state.and_then(|k| self.enums.get(&k).map(|t| (k, t))) else {
+                r.issue("UNKNOWN", "UNRESOLVED_STATE_ENUM", &id, at, &[]);
+                continue;
+            };
+            if !tags.contains(&res.spec.initial) || !res.spec.terminals.is_subset(tags) {
+                r.issue("CONTRACT", "UNDECLARED_VARIANT", &id, at, &[]);
+                continue;
+            }
+            self.resources.get_mut(&id).unwrap().enum_id = key;
+        }
+        for (module, file, i) in &self.impls {
+            let at = location(file, i.span());
+            if let (Some((None, tr, _)), Type::Path(t)) = (&i.trait_, i.self_ty.as_ref()) {
+                let mut parts: Vec<_> = tr.segments.iter().map(|s| s.ident.to_string()).collect();
+                if parts.len() == 1 {
+                    if let Some(target) = self.scopes[module].aliases.get(&parts[0]) {
+                        parts = target.clone();
+                    }
+                }
+                let path = parts.join("::");
+                if let Ok(id) = self.resolve(module, &t.path) {
+                    if self.resources.contains_key(&id) {
+                        match path.trim_start_matches("::") {
+                            "Copy" | "Clone" | "std::marker::Copy" | "std::clone::Clone"
+                            | "core::marker::Copy" | "core::clone::Clone" => {
+                                r.issue("RESOURCE_COPY", "Copy/Clone implementation", &id, at, &[]);
+                                continue;
+                            }
+                            "Drop" | "std::ops::Drop" | "core::ops::Drop"
+                                if i.items.len() == 1 && i.generics.params.is_empty() =>
+                            {
+                                if let ImplItem::Fn(m) = &i.items[0] {
+                                    if m.sig.ident == "drop"
+                                        && m.attrs.is_empty()
+                                        && m.sig.inputs.len() == 1
+                                    {
+                                        let body = syn::ItemFn {
+                                            attrs: vec![],
+                                            vis: m.vis.clone(),
+                                            sig: m.sig.clone(),
+                                            block: Box::new(m.block.clone()),
+                                        };
+                                        self.drops.insert(
+                                            id,
+                                            Function {
+                                                module: module.clone(),
+                                                file: file.clone(),
+                                                body,
+                                                contract: None,
+                                            },
+                                        );
+                                        continue;
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            r.issue("UNKNOWN", "UNSUPPORTED_IMPL", module, at, &[]);
+        }
+    }
+}

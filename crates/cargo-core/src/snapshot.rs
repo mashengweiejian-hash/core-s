@@ -1,0 +1,171 @@
+//! Environment and source inputs have separate digests. Only source changes
+//! are eligible for fine-grained revalidation inside one Cargo configuration.
+use crate::{
+    options::Options,
+    project::Project,
+    Error::{Blocked, Fault},
+    Result,
+};
+use core_engine::digest;
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+const RULES: &str = "core.agent.v1/L1+L2/07.4.0";
+fn output(mut cmd: Command, args: &[&str]) -> Result<String> {
+    let out = cmd.args(args).output().map_err(|_| Fault("TOOLCHAIN"))?;
+    if !out.status.success() {
+        return Err(Fault("TOOLCHAIN"));
+    }
+    String::from_utf8(out.stdout).map_err(|_| Fault("TOOLCHAIN"))
+}
+fn hash_file(p: &Path) -> Result<String> {
+    fs::read(p).map(digest).map_err(|_| Fault("SNAPSHOT_IO"))
+}
+fn collect(dir: &Path, target: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
+    for entry in fs::read_dir(dir).map_err(|_| Fault("SNAPSHOT_IO"))? {
+        let p = entry.map_err(|_| Fault("SNAPSHOT_IO"))?.path();
+        if p.is_symlink() {
+            return Err(Blocked("SOURCE_LINK"));
+        }
+        if p.is_dir() {
+            if p != target && p.file_name().is_some_and(|x| x != ".git") {
+                collect(&p, target, files)?;
+            }
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            files.insert(p);
+        }
+    }
+    Ok(())
+}
+
+pub struct Toolchain(Value);
+impl Toolchain {
+    pub fn detect(o: &Options) -> Result<Self> {
+        let rustc = || Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+        let version = output(rustc(), &["-vV"])?;
+        let host = version
+            .lines()
+            .find_map(|s| s.strip_prefix("host: "))
+            .ok_or(Fault("NO_HOST"))?;
+        if o.target.as_deref().is_some_and(|t| t != host) {
+            return Err(Blocked("NON_HOST_TARGET"));
+        }
+        let cfg = output(rustc(), &["--print", "cfg", "--target", host])?;
+        let cargo = output(
+            Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into())),
+            &["-Vv"],
+        )?;
+        let mut flags = BTreeMap::new();
+        for (k, v) in env::vars_os() {
+            let key = k.to_string_lossy();
+            if matches!(
+                key.as_ref(),
+                "RUSTFLAGS"
+                    | "CARGO_ENCODED_RUSTFLAGS"
+                    | "RUSTC"
+                    | "RUSTC_WRAPPER"
+                    | "RUSTC_WORKSPACE_WRAPPER"
+            ) || key.starts_with("CARGO_BUILD_")
+                || key.starts_with("CARGO_PROFILE_")
+                || key.starts_with("CARGO_TARGET_") && key != "CARGO_TARGET_DIR"
+            {
+                let raw = v.to_string_lossy();
+                if raw.contains("feature") && raw.contains("--cfg")
+                    || key == "CARGO_BUILD_TARGET"
+                    || key.ends_with("WRAPPER") && !raw.is_empty()
+                {
+                    return Err(Blocked("UNVERIFIED_COMPILER_CONFIG"));
+                }
+                flags.insert(key.into_owned(), digest(v.as_encoded_bytes()));
+            }
+        }
+        let exe = hash_file(&env::current_exe().map_err(|_| Fault("SELF"))?)?;
+        Ok(Self(
+            json!({"rules":if o.legacy {RULES} else {"core.agent.v1/L1+L2/0.2.0"},"binary":exe,"compiler":digest(&version),"cargo":digest(cargo),
+            "host":host,"cfg":digest(cfg),"flags":digest(json!(flags).to_string()),"select":o.selection()}),
+        ))
+    }
+}
+
+pub struct Snapshot {
+    pub id: String,
+    pub binding: Value,
+    pub sources: BTreeMap<PathBuf, String>,
+}
+impl Project {
+    pub fn snapshot(&self, tool: &Toolchain) -> Result<Snapshot> {
+        let mut files = self.pinned.clone();
+        files.insert(self.root.join("Cargo.toml"));
+        let mut configs = Vec::new();
+        let cwd = env::current_dir().map_err(|_| Fault("CWD"))?;
+        let home = env::var_os("CARGO_HOME")
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("HOME").map(|x| PathBuf::from(x).join(".cargo")));
+        for base in cwd.ancestors().map(|p| p.join(".cargo")).chain(home) {
+            for name in ["config.toml", "config"] {
+                let path = base.join(name);
+                if !path.is_file() {
+                    continue;
+                }
+                let data = fs::read_to_string(path).map_err(|_| Fault("CONFIG_IO"))?;
+                if data.contains("--cfg") && data.contains("feature")
+                    || data.contains("rustc-wrapper")
+                    || data.contains("rustc-workspace-wrapper")
+                    || data.lines().any(|l| {
+                        matches!(
+                            l.split_once('=').map(|(k, _)| k.trim()),
+                            Some("target" | "build.target" | "rustc" | "build.rustc")
+                        )
+                    })
+                {
+                    return Err(Blocked("UNVERIFIED_COMPILER_CONFIG"));
+                }
+                configs.push(digest(data));
+            }
+        }
+        let mut manifests = Vec::new();
+        for p in files {
+            manifests.push((digest(p.as_os_str().as_encoded_bytes()), hash_file(&p)?));
+        }
+        let mut identities = BTreeMap::new();
+        let mut inputs = BTreeSet::new();
+        for dir in &self.extra {
+            if dir.is_symlink() || !dir.starts_with(&self.root) {
+                return Err(Blocked("EXTRA_SOURCE"));
+            }
+            collect(dir, &self.target, &mut inputs)?;
+        }
+        for (id, u) in &self.units {
+            identities.insert(
+                &u.name,
+                json!({"package":digest(id),"target":digest(u.src.as_os_str().as_encoded_bytes()),
+                "deps":u.deps,"features":u.features,"contracts":u.contract_macro}),
+            );
+            collect(
+                u.src.parent().ok_or(Fault("BAD_ROOT"))?,
+                &self.target,
+                &mut inputs,
+            )?;
+        }
+        let binding = json!({"tools":tool.0,"config":digest(json!(configs).to_string()),"units":identities,
+          "graph":self.graph,"manifests":digest(json!(manifests).to_string()),"lock":hash_file(&self.root.join("Cargo.lock"))?});
+        let mut sources = BTreeMap::new();
+        for path in inputs {
+            if path.to_str().is_none() {
+                return Err(Blocked("SOURCE_ENCODING"));
+            }
+            sources.insert(path.clone(), hash_file(&path)?);
+        }
+        let id = format!("s_{}", digest(json!([binding, sources]).to_string()));
+        Ok(Snapshot {
+            id,
+            binding,
+            sources,
+        })
+    }
+}

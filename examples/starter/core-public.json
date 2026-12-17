@@ -1,0 +1,5 @@
+{
+  "symbols": ["meter::spend"],
+  "bindings": [], "paths": [], "terminals": [],
+  "numeric_actions": true
+}

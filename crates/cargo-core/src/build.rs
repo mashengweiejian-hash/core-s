@@ -1,0 +1,136 @@
+use super::{
+    project::{features, Project},
+    Error::{Blocked, Fault},
+    Result,
+};
+use crate::options::Options;
+use core_engine::Report;
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeSet,
+    path::Path,
+    process::{Command, Output},
+};
+
+use crate::native::Channel;
+fn cargo(args: &[&str], o: &Options, channel: Option<&Path>) -> Result<Output> {
+    let mut cmd = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cmd.args(args).arg("--frozen");
+    if let Some(path) = channel {
+        cmd.env("RUSTC_WORKSPACE_WRAPPER", path);
+    }
+    cmd.args(&o.features);
+    if args[0] == "check" {
+        if let Some(t) = &o.preview_target {
+            cmd.arg("--target-dir").arg(t);
+        }
+        if let Some(name) = &o.package {
+            cmd.arg("-p").arg(name);
+        } else {
+            cmd.arg("--workspace");
+        }
+        if o.release {
+            cmd.arg("--release");
+        }
+        if let Some(t) = &o.target {
+            cmd.arg("--target").arg(t);
+        }
+    }
+    if let Some(path) = &o.manifest {
+        cmd.arg("--manifest-path").arg(path);
+    }
+    cmd.output().map_err(|_| Fault("CARGO_START"))
+}
+pub fn metadata(o: &Options) -> Result<Project> {
+    let output = cargo(&["metadata", "--format-version=1"], o, None)?;
+    if !output.status.success() {
+        return Err(Fault("CARGO_METADATA_OR_LOCK"));
+    }
+    let m: Value = serde_json::from_slice(&output.stdout).map_err(|_| Fault("BAD_METADATA"))?;
+    Project::load(&m, o)
+}
+fn span(root: &Path, s: &Value) -> Value {
+    let file = Path::new(s["file_name"].as_str().unwrap_or(""));
+    let name = if file.is_absolute() {
+        file.strip_prefix(root).unwrap_or(Path::new("<external>"))
+    } else {
+        file
+    };
+    json!({"file":name.to_string_lossy(),"start":s["byte_start"].as_u64().unwrap_or(0),"end":s["byte_end"].as_u64().unwrap_or(0)})
+}
+fn diagnostic(p: &Project, event: &Value, r: &mut Report) -> bool {
+    let m = &event["message"];
+    let is_error = m["level"] == "error";
+    if !is_error && m["level"] != "warning" {
+        return false;
+    }
+    let code = m["code"]["code"].as_str().unwrap_or("RUSTC");
+    let ambiguous = matches!(code, "E0659" | "E0034" | "E0252" | "E0255" | "E0254");
+    let spans = m["spans"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let main = spans.iter().position(|s| s["is_primary"] == true);
+    let mut secondary: Vec<Value> = spans
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| Some(*i) != main)
+        .map(|(_, s)| span(&p.root, s))
+        .collect();
+    for child in m["children"].as_array().into_iter().flatten() {
+        for s in child["spans"].as_array().into_iter().flatten() {
+            secondary.push(span(&p.root, s));
+        }
+    }
+    r.diagnostics.push(json!({
+        "source":"rustc","code":code,"level":"build","symbol":event["target"]["name"].as_str().unwrap_or(""),
+        "span":span(&p.root,main.map(|i|&spans[i]).unwrap_or(&Value::Null)),
+        "secondary":secondary,"path":[],"message":m["message"].as_str().unwrap_or("rustc diagnostic"),
+        "reason":if ambiguous{"AMBIGUOUS_BINDING"}else{"COMPILER"},
+        "severity":if !is_error{"warning"}else if ambiguous{"unknown"}else{"error"},
+        "evidence":"compiler"
+    }));
+    is_error
+}
+
+pub fn check(p: &Project, o: &Options, id: &str, r: &mut Report) -> Result<bool> {
+    let channel = Channel::open(&p.target, id)?;
+    let out = cargo(
+        &["check", "--lib", "--message-format=json"],
+        o,
+        Some(&channel.path),
+    )?;
+    let mut built = BTreeSet::new();
+    let mut compiler_error = false;
+    let mut mismatch = false;
+    for row in out.stdout.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
+        let event: Value = serde_json::from_slice(row).map_err(|_| Fault("CARGO_PROTOCOL"))?;
+        match event["reason"].as_str() {
+            Some("compiler-message") => compiler_error |= diagnostic(p, &event, r),
+            Some("compiler-artifact") => {
+                let id = event["package_id"].as_str().ok_or(Fault("BAD_ARTIFACT"))?;
+                let Some(u) = p.units.get(id) else {
+                    continue;
+                };
+                let target = &event["target"];
+                if target["name"] != u.name
+                    || target["kind"][0] != "lib"
+                    || target["src_path"].as_str().map(Path::new) != Some(&u.src)
+                    || features(&event["features"])? != p.features[id]
+                {
+                    mismatch = true;
+                }
+                built.insert(id.to_owned());
+            }
+            Some("build-script-executed" | "build-finished") => {}
+            _ => return Err(Fault("CARGO_PROTOCOL")),
+        }
+    }
+    if compiler_error {
+        return Ok(false);
+    }
+    if !out.status.success() {
+        return Err(Fault("CARGO_CHECK"));
+    }
+    if mismatch || built.len() != p.units.len() {
+        return Err(Blocked("ARTIFACT_MISMATCH"));
+    }
+    Ok(true)
+}

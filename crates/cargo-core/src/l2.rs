@@ -1,0 +1,192 @@
+//! Only reached after verified L1. Bind one standard integration test by
+//! Cargo's package id, target kind/name, actual feature set and source path.
+use crate::{
+    agent,
+    native::Channel,
+    options::Options,
+    project::{features, Project},
+    snapshot::Snapshot,
+};
+use core_engine::digest;
+use core_verify::{load, save, Request, Result};
+use serde_json::{json, Value};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+pub struct Outcome {
+    pub code: u8,
+    pub status: &'static str,
+    pub data: Value,
+}
+fn compile(p: &Project, o: &Options, s: &Snapshot, lib: &str) -> Result<PathBuf> {
+    let (pkg, name, dir) = p.adapters.get(lib).ok_or("NO_ADAPTER")?;
+    let channel = Channel::open(&p.target, &s.id).map_err(|_| "NATIVE_CHANNEL")?;
+    let mut cmd = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cmd.args([
+        "test",
+        "--frozen",
+        "--no-run",
+        "--test",
+        "core_verify",
+        "--message-format=json",
+        "-p",
+        name,
+    ])
+    .args(&o.features)
+    .env("RUSTC_WORKSPACE_WRAPPER", &channel.path);
+    if o.release {
+        cmd.arg("--release");
+    }
+    if let Some(t) = &o.target {
+        cmd.arg("--target").arg(t);
+    }
+    if let Some(path) = &o.manifest {
+        cmd.arg("--manifest-path").arg(path);
+    }
+    let out = cmd.output().map_err(|_| "ADAPTER_BUILD_IO")?;
+    if !out.status.success() {
+        return Err("ADAPTER_BUILD_FAILED");
+    }
+    let mut binary = None;
+    for line in out.stdout.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+        let e: Value = serde_json::from_slice(line).map_err(|_| "ADAPTER_CARGO_PROTOCOL")?;
+        if e["reason"] != "compiler-artifact" {
+            continue;
+        }
+        let id = e["package_id"].as_str().ok_or("ARTIFACT_ID")?;
+        if let Some(expected) = p.features.get(id) {
+            if &features(&e["features"]).map_err(|_| "ADAPTER_FEATURES")? != expected {
+                return Err("ADAPTER_FEATURES");
+            }
+        }
+        let t = &e["target"];
+        if id != pkg || t["kind"][0] != "test" || t["name"] != "core_verify" {
+            continue;
+        }
+        if t["src_path"].as_str().map(Path::new) != Some(&dir.join("tests/core_verify.rs"))
+            || binary.is_some()
+        {
+            return Err("ADAPTER_IDENTITY");
+        }
+        let path = PathBuf::from(e["executable"].as_str().ok_or("NO_BINARY")?);
+        if !path.starts_with(&p.target) || path.is_symlink() || !path.is_file() {
+            return Err("ADAPTER_PATH");
+        }
+        binary = Some(path);
+    }
+    binary.ok_or("NO_BINARY")
+}
+fn inner(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Result<Outcome> {
+    let store = p
+        .target
+        .join("core/v1")
+        .join(digest(p.root.as_os_str().as_encoded_bytes()))
+        .join("counterexamples");
+    let input = o.symbol.as_deref().ok_or("NO_SYMBOL")?;
+    let saved = if o.command == "replay" {
+        Some(load(&store, input)?)
+    } else {
+        None
+    };
+    let name = match &saved {
+        Some(v) => v["symbol"].as_str().ok_or("INVALID_RECORD")?,
+        None => input,
+    };
+    let mut q = json!({});
+    if agent::answer(&mut q, "query", name, db, &Value::Null) != 0 {
+        return Err(if q["status"] == "AMBIGUOUS" {
+            "AMBIGUOUS"
+        } else {
+            "NOT_FOUND"
+        });
+    }
+    let sym = &q["result"];
+    let id = sym["id"].as_str().ok_or("NO_SYMBOL")?;
+    if sym["evidence"] != "verified" {
+        return Err("NO_INDEPENDENT_PROOF");
+    }
+    let source: Vec<String> =
+        serde_json::from_value(sym["declared"]["pending_l2"].clone()).map_err(|_| "NO_ENSURES")?;
+    if source.is_empty() {
+        return Err("NO_ENSURES");
+    }
+    let lib = id.split("::").next().ok_or("NO_UNIT")?;
+    let (pkg, package, dir) = p.adapters.get(lib).ok_or("NO_ADAPTER")?;
+    let tests: Vec<_> = s
+        .sources
+        .iter()
+        .filter_map(|(path, hash)| {
+            path.strip_prefix(dir.join("tests"))
+                .ok()
+                .map(|rel| (rel, hash))
+        })
+        .collect();
+    let identity = digest(
+        json!([
+            id,
+            sym["interface"],
+            sym["entry"],
+            package,
+            tests,
+            p.features[pkg],
+            s.binding["lock"],
+            o.selection()
+        ])
+        .to_string(),
+    );
+    if saved.as_ref().is_some_and(|v| v["identity"] != identity) {
+        return Err("REPLAY_BINDING_CHANGED");
+    }
+    let seed = o
+        .seed
+        .or_else(|| saved.as_ref()?.get("seed")?.as_u64())
+        .ok_or("NO_SEED")?;
+    let binary = compile(p, o, s, lib)?;
+    let result = core_verify::run(&Request {
+        binary: &binary,
+        cwd: dir,
+        subject: id,
+        snapshot: &s.id,
+        identity: &identity,
+        source: &source,
+        seed,
+        replay: saved.as_ref(),
+    })?;
+    let mut data = result.details;
+    data["status"] = json!(result.status);
+    if !sym["entry"].is_null() {
+        data["entry"] = sym["entry"].clone();
+    }
+    if let Some(record) = result.record {
+        let ce = save(&store, &record)?;
+        data["ce_id"] = json!(ce);
+        data["command"] = json!(format!("cargo core replay {ce} --json"));
+    } else if saved.is_some() {
+        data["ce_id"] = json!(input);
+    }
+    Ok(Outcome {
+        code: if result.status == "BOUNDED_PASS" {
+            0
+        } else {
+            1
+        },
+        status: result.status,
+        data,
+    })
+}
+pub fn evaluate(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Outcome {
+    inner(o, p, s, db).unwrap_or_else(|why| {
+        let (code, status) = match why {
+            "EVIDENCE_IO" | "ADAPTER_BUILD_IO" | "ADAPTER_START" | "NATIVE_CHANNEL" => (3, "ERROR"),
+            "ADAPTER_BUILD_FAILED" => (1, "REJECT"),
+            _ => (2, "UNKNOWN"),
+        };
+        Outcome {
+            code,
+            status,
+            data: json!({"status":status,"reason":why,"snapshot":s.id}),
+        }
+    })
+}

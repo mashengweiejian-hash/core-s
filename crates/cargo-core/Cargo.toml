@@ -1,0 +1,13 @@
+[package]
+name = "cargo-core"
+version = "0.2.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Cargo subcommand for path-sensitive Rust contract checking and replay"
+repository = "https://github.com/mashengweiejian-hash/core-s"
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+core-engine.workspace = true
+core-verify.workspace = true

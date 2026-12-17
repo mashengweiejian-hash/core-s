@@ -1,0 +1,370 @@
+use super::*;
+use crate::resolve::ALLOC;
+use syn::visit::Visit;
+use syn::{ExprCall, FnArg, GenericArgument, Pat, PathArguments};
+
+fn plain_sum<'a>(path: &'a syn::Path, tag: &str) -> Option<Vec<&'a Type>> {
+    if path.segments.len() != 1 || path.leading_colon.is_some() || path.segments[0].ident != tag {
+        return None;
+    }
+    let PathArguments::AngleBracketed(args) = &path.segments[0].arguments else {
+        return None;
+    };
+    args.args
+        .iter()
+        .map(|t| match t {
+            GenericArgument::Type(t) => Some(t),
+            _ => None,
+        })
+        .collect()
+}
+
+impl Machine<'_> {
+    fn input(&mut self, f: &Function, ty: &Type, key: &str) -> Run {
+        match ty {
+            Type::Tuple(t) if t.elems.is_empty() => return Ok(Val::Unit),
+            Type::Reference(r) if r.mutability.is_some() => {
+                return self.record_input(f, &r.elem, key)
+            }
+            Type::Reference(r) if r.mutability.is_none() => {
+                if self.program.next {
+                    if let Type::Array(a) = r.elem.as_ref() {
+                        if let (Type::Path(t), Expr::Lit(l)) = (&*a.elem, &a.len) {
+                            if let syn::Lit::Int(i) = &l.lit {
+                                if t.path.is_ident("u8") {
+                                    let size = i.base10_parse::<usize>().map_err(|_| {
+                                        Signal::Stop("UNKNOWN", "ARRAY_LENGTH", a.span())
+                                    })?;
+                                    let name = format!("{key}.len");
+                                    self.s
+                                        .domain
+                                        .intern(&name, size as i128, size as i128)
+                                        .map_err(|why| Signal::Stop("UNKNOWN", why, a.span()))?;
+                                    return Ok(Val::Slice(key.into()));
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Type::Slice(s) = r.elem.as_ref() {
+                    if matches!(s.elem.as_ref(),Type::Path(p) if p.path.is_ident("u8")) {
+                        return Ok(Val::Slice(key.into()));
+                    }
+                }
+                return unknown(ty.span(), "UNSUPPORTED_SLICE");
+            }
+            Type::Path(t) if t.qself.is_none() => {
+                let p = &t.path;
+                if p.is_ident("bool") {
+                    return Ok(Val::Bool(self.flag(key)?));
+                }
+                if let Some(i) = p.get_ident() {
+                    if let Some(n) = Num::named(&i.to_string(), key) {
+                        return Ok(Val::Int(n));
+                    }
+                    if matches!(i.to_string().as_str(), "char" | "f32" | "f64") {
+                        return Ok(Val::Unit);
+                    }
+                }
+                if let Some(args) = plain_sum(p, "Result") {
+                    if args.len() != 2 || !args.iter().all(|t| simple(t)) {
+                        return unknown(t.span(), "RESULT_PAYLOAD");
+                    }
+                    let ok = self.flag(&format!("{key}.is_ok"))?;
+                    let payload = self.input(f, args[usize::from(!ok)], key)?;
+                    return Ok(Val::sum(if ok { "Ok" } else { "Err" }, payload));
+                }
+                if let Some(args) = plain_sum(p, "Option") {
+                    if args.len() != 1 || !simple(args[0]) {
+                        return unknown(t.span(), "OPTION_PAYLOAD");
+                    }
+                    if self.flag(&format!("{key}.is_some"))? {
+                        return Ok(Val::sum("Some", self.input(f, args[0], key)?));
+                    }
+                    return Ok(Val::sum("None", Val::Unit));
+                }
+                if let Ok(id) = self.program.resolve(&f.module, p) {
+                    if self.program.resources.contains_key(&id) {
+                        return Ok(self.acquire(id, key));
+                    }
+                    if let Some(tags) = self.program.enums.get(&id) {
+                        let branch = self.choose(tags.len())?;
+                        let tag = tags.iter().nth(branch).unwrap().clone();
+                        self.s.trace.push(format!("{key}={tag}"));
+                        return Ok(Val::Tag(id, tag));
+                    }
+                }
+            }
+            _ => {}
+        }
+        unknown(ty.span(), "UNSUPPORTED_SIGNATURE")
+    }
+
+    pub(super) fn invoke(&mut self, id: &str, f: &Function, args: Option<Vec<Val>>) -> Run {
+        let sig = &f.body.sig;
+        let at = sig.ident.span();
+        let mut guard = BodyGuard::default();
+        guard.visit_block(&f.body.block);
+        if let Some(why) = guard.0 {
+            return unknown(at, why);
+        }
+        if self.s.stack.len() >= 48 {
+            return unknown(at, "STACK_LIMIT");
+        }
+        if self.s.stack.iter().any(|s| s == id) {
+            return unknown(at, "RECURSION");
+        }
+        self.s.checked.insert(id.into());
+        if let Some(parent) = self.s.stack.last() {
+            self.s.edges.insert((parent.clone(), id.into()));
+        }
+        self.s.depth = self.s.depth.max(self.s.stack.len() + 1);
+        let root = self.s.stack.is_empty();
+        self.s.stack.push(id.into());
+        let insertion = self.s.insertion.take();
+        let prev = std::mem::replace(&mut self.s.file, f.file.clone());
+        if sig.unsafety.is_some()
+            || sig.asyncness.is_some()
+            || sig.abi.is_some()
+            || sig.variadic.is_some()
+            || !sig.generics.params.is_empty()
+            || sig.generics.where_clause.is_some()
+            || sig.constness.is_some()
+        {
+            return unknown(at, "UNSUPPORTED_SIGNATURE");
+        }
+        if args.as_ref().is_some_and(|a| a.len() != sig.inputs.len()) {
+            return unknown(at, "ARGUMENT_COUNT");
+        }
+        let base = self.s.locals.len();
+        let floor = std::mem::replace(&mut self.s.owner_floor, base);
+        let mut owed = vec![];
+        for (i, arg) in sig.inputs.iter().enumerate() {
+            let (name, v) = match arg {
+                FnArg::Receiver(_) if id.ends_with("::<Drop>") => {
+                    ("self".into(), args.as_ref().unwrap()[0].clone())
+                }
+                FnArg::Typed(t) if t.attrs.is_empty() => {
+                    let Pat::Ident(p) = t.pat.as_ref() else {
+                        return unknown(t.span(), "PARAM_PATTERN");
+                    };
+                    if p.by_ref.is_some() || p.subpat.is_some() || !p.attrs.is_empty() {
+                        return unknown(p.span(), "PARAM_PATTERN");
+                    }
+                    let key = p.ident.to_string();
+                    let val = if let Some(a) = &args {
+                        a[i].clone()
+                    } else {
+                        self.input(f, &t.ty, &key)?
+                    };
+                    (key, val)
+                }
+                _ => return unknown(at, "PARAMETER"),
+            };
+            if f.contract
+                .as_ref()
+                .is_some_and(|c| c.consume.contains(&name))
+            {
+                let Val::Own(k) = v else {
+                    return unknown(at, "NOT_OWNED_RESOURCE");
+                };
+                if self.s.objects[k].finished {
+                    return Err(Signal::Stop("MUST_REPEAT", "ALREADY_CONSUMED", at));
+                }
+                owed.push((k, name.clone()))
+            }
+            self.s.locals.push((name, v));
+        }
+        let out = match self.block(f, &f.body.block) {
+            Ok(v) | Err(Signal::Return(v)) => v,
+            Err(e) => return Err(e),
+        };
+        let end = f.body.block.brace_token.span.close();
+        if !self.s.objects.is_empty() {
+            self.s
+                .trace
+                .push(format!("{} exit {}", sig.ident, out.label()));
+        }
+        self.cleanup(base, end)?;
+        for (k, name) in owed {
+            self.discharge(k, end, "UNPAID_ARGUMENT")?;
+            if root {
+                self.s
+                    .terminals
+                    .insert(name, self.s.objects[k].state.clone());
+            }
+        }
+        if let Val::Own(k) = out {
+            self.discharge(k, end, "LIVE_RESOURCE_ESCAPE")?;
+            return unknown(end, "RESOURCE_ESCAPE");
+        }
+        if matches!(out, Val::Ref(_) | Val::Record(_)) {
+            return unknown(end, "BORROW_ESCAPE");
+        }
+        if root {
+            self.finish_root(end)?;
+            if self.program.next && !self.s.projected && self.s.records.iter().any(|r| r.nested()) {
+                return unknown(end, "RECORD_FIELD");
+            }
+        }
+        self.s.stack.pop();
+        self.s.owner_floor = floor;
+        self.s.file = prev;
+        self.s.insertion = insertion;
+        Ok(out)
+    }
+
+    pub(super) fn call(&mut self, f: &Function, c: &ExprCall) -> Run {
+        let Expr::Path(p) = c.func.as_ref() else {
+            return unknown(c.span(), "INDIRECT_CALL");
+        };
+        if p.qself.is_some()
+            || !p.attrs.is_empty()
+            || p.path
+                .get_ident()
+                .is_some_and(|i| self.local(&i.to_string()).is_some())
+        {
+            return unknown(c.span(), "SHADOWED_CALL");
+        }
+        // Complex temporary ordering in multi-argument calls is outside this release.
+        let mut args = vec![];
+        for e in &c.args {
+            if args.iter().any(|v: &Val| v.id().is_some())
+                && !matches!(e, Expr::Path(_) | Expr::Lit(_))
+            {
+                return unknown(e.span(), "ARGUMENT_TEMPORARY");
+            }
+            args.push(self.eval(f, e)?);
+        }
+        if let Some(name) = p.path.get_ident() {
+            for tag in ["Some", "Ok", "Err"] {
+                if name == tag && args.len() == 1 {
+                    let value = args.pop().unwrap();
+                    if value.id().is_some() || matches!(value, Val::Record(_)) {
+                        return unknown(c.span(), "RESOURCE_CONTAINER");
+                    }
+                    return Ok(Val::sum(tag, value));
+                }
+            }
+        }
+        let parts: Vec<_> = p
+            .path
+            .segments
+            .iter()
+            .map(|s| s.ident.to_string())
+            .collect();
+        if (p.path.is_ident("drop")
+            || matches!(
+                parts.join("::").as_str(),
+                "std::mem::drop" | "core::mem::drop"
+            ))
+            && args.len() == 1
+        {
+            self.dispose(args.pop().unwrap(), c.span())?;
+            return Ok(Val::Unit);
+        }
+        let target = if matches!(
+            parts.join("::").as_str(),
+            "Box::new" | "std::boxed::Box::new"
+        ) && p.path.leading_colon.is_none()
+        {
+            ALLOC.to_owned()
+        } else {
+            self.program
+                .resolve(&f.module, &p.path)
+                .map_err(|why| Signal::Stop("UNKNOWN", why, c.span()))?
+        };
+        if target == ALLOC {
+            self.s.stack.push(target);
+            if self.s.no_alloc {
+                return Err(Signal::Stop("ALLOC", "EXPLICIT_HEAP_REQUEST", c.span()));
+            }
+            return unknown(c.span(), "BOX_VALUE");
+        }
+        let Some(g) = self.program.functions.get(&target) else {
+            return unknown(c.span(), "NO_DEFINITION");
+        };
+        if g.module != f.module {
+            let verified=g.contract.as_ref().is_some_and(|a|{
+                (!self.s.no_alloc||a.no_alloc)&&(!self.s.no_panic||a.no_panic)&&
+                args.iter().zip(&g.body.sig.inputs).all(|(v,p)|match v{
+                    Val::Own(_)=>matches!(p,FnArg::Typed(t) if matches!(t.pat.as_ref(),Pat::Ident(i) if a.consume.contains(&i.ident.to_string()))),
+                    Val::Ref(_)=>false,_=>true,
+                })
+            });
+            if !verified {
+                self.s.stack.push(target);
+                return unknown(c.span(), "MISSING_CONTRACT");
+            }
+        }
+        self.invoke(&target, g, Some(args))
+    }
+}
+fn simple(t: &Type) -> bool {
+    matches!(t,Type::Tuple(x) if x.elems.is_empty())
+        || matches!(t,Type::Path(x) if x.path.get_ident().is_some_and(|i|core_spec::scalar(&i.to_string())))
+}
+
+#[derive(Default)]
+struct BodyGuard(Option<&'static str>);
+impl<'ast> Visit<'ast> for BodyGuard {
+    fn visit_attribute(&mut self, _: &'ast syn::Attribute) {
+        self.0 = Some("BODY_ATTRIBUTE")
+    }
+    fn visit_item(&mut self, _: &'ast syn::Item) {
+        self.0 = Some("BLOCK_ITEM")
+    }
+}
+
+fn error_ty(t: &Type) -> Option<String> {
+    let Type::Path(p) = t else { return None };
+    let args = plain_sum(&p.path, "Result")?;
+    let ty = *args.get(1)?;
+    simple(ty).then(|| quote::ToTokens::to_token_stream(ty).to_string())
+}
+fn output(f: &Function) -> Option<String> {
+    if let syn::ReturnType::Type(_, ty) = &f.body.sig.output {
+        error_ty(ty)
+    } else {
+        None
+    }
+}
+impl Machine<'_> {
+    pub(super) fn same_error(&self, f: &Function, operand: &Expr) -> bool {
+        let Some(dest) = output(f) else { return false };
+        let source = match operand {
+            Expr::Path(p) => {
+                let Some(key) = p.path.get_ident() else {
+                    return false;
+                };
+                if self.s.locals[self.s.owner_floor..]
+                    .iter()
+                    .filter(|(s, _)| key == s)
+                    .count()
+                    != 1
+                {
+                    return false;
+                }
+                f.body.sig.inputs.iter().find_map(|a| match a {
+                    FnArg::Typed(t) if matches!(t.pat.as_ref(),Pat::Ident(p) if &p.ident==key) => {
+                        error_ty(&t.ty)
+                    }
+                    _ => None,
+                })
+            }
+            Expr::Call(c) => {
+                let Expr::Path(path) = &*c.func else {
+                    return false;
+                };
+                self.program
+                    .resolve(&f.module, &path.path)
+                    .ok()
+                    .and_then(|id| self.program.functions.get(&id))
+                    .and_then(output)
+            }
+            Expr::Paren(p) => return self.same_error(f, &p.expr),
+            _ => None,
+        };
+        source == Some(dest)
+    }
+}

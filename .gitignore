@@ -1,0 +1,12 @@
+/target/
+**/target/
+.DS_Store
+*.py[cod]
+__pycache__/
+.env
+.env.*
+*.log
+*.crate
+*.pem
+*.key
+/vendor/

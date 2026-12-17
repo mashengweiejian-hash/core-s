@@ -1,0 +1,315 @@
+use super::*;
+use std::cmp::Ordering::{Equal, Less};
+use syn::{BinOp, Lit, UnOp};
+
+impl Machine<'_> {
+    fn read(&mut self, f: &Function, p: &syn::ExprPath) -> Run {
+        if p.qself.is_some() {
+            return unknown(p.span(), "QUALIFIED_PATH");
+        }
+        if let Some(key) = p.path.get_ident() {
+            if let Some(i) = self.local(&key.to_string()) {
+                let v = &mut self.s.locals[i].1;
+                return match v {
+                    Val::Own(_) => Ok(std::mem::replace(v, Val::Moved)),
+                    Val::Moved => unknown(p.span(), "MOVED"),
+                    _ => Ok(v.clone()),
+                };
+            }
+            if key == "None" {
+                return Ok(Val::sum("None", Val::Unit));
+            }
+        }
+        if let Ok(id) = self.program.resolve(&f.module, &p.path) {
+            if let Some((ty, k)) = self.program.constants.get(&id) {
+                return Ok(Val::Int(Num::constant(*k).typed(ty)));
+            }
+        }
+        if p.path.segments.len() == 2 {
+            let ty = p.path.segments[0].ident.to_string();
+            let tag = p.path.segments[1].ident.to_string();
+            if let Some(n) = Num::named(&ty, "") {
+                let k = match tag.as_str() {
+                    "MAX" => n.high,
+                    "MIN" => n.low,
+                    _ => return unknown(p.span(), "INTEGER_CONSTANT"),
+                };
+                return Ok(Val::Int(Num::constant(k).typed(&ty)));
+            }
+        }
+        let mut path = p.path.clone();
+        if let Some(last) = path.segments.pop() {
+            let tag = last.value().ident.to_string();
+            path.segments.pop_punct();
+            if !path.segments.is_empty() {
+                if let Ok(id) = self.program.resolve(&f.module, &path) {
+                    if self
+                        .program
+                        .enums
+                        .get(&id)
+                        .is_some_and(|e| e.contains(&tag))
+                    {
+                        return Ok(Val::Tag(id, tag));
+                    }
+                }
+            }
+        }
+        unknown(p.span(), "UNRESOLVED_VALUE")
+    }
+
+    pub(super) fn eval(&mut self, f: &Function, e: &Expr) -> Run {
+        self.tick(e.span())?;
+        match e {
+            Expr::Path(p) => self.read(f, p),
+            Expr::Tuple(t) if t.elems.is_empty() => Ok(Val::Unit),
+            Expr::Lit(l) => match &l.lit {
+                Lit::Bool(b) => Ok(Val::Bool(b.value)),
+                Lit::Byte(b) => Ok(Val::Int(Num::constant(b.value() as i128).typed("u8"))),
+                Lit::Int(i) => match i.base10_parse::<i128>() {
+                    Ok(k) => Ok(Val::Int(Num::constant(k).typed(i.suffix()))),
+                    Err(_) => unknown(i.span(), "INTEGER_WIDTH"),
+                },
+                Lit::Char(_) | Lit::Float(_) => Ok(Val::Unit),
+                _ => unknown(l.span(), "LITERAL"),
+            },
+            Expr::Struct(s) => self.construct(f, s),
+            Expr::Paren(p) => self.eval(f, &p.expr),
+            Expr::Block(b) if b.label.is_none() => self.block(f, &b.block),
+            Expr::ForLoop(l) if self.program.next && l.label.is_none() => self.range_loop(f, l),
+            Expr::Break(b) if self.program.next && b.label.is_none() && b.expr.is_none() => {
+                Err(Signal::Break)
+            }
+            Expr::Continue(c) if self.program.next && c.label.is_none() => Err(Signal::Continue),
+            Expr::If(i) => self.branch(f, i),
+            Expr::Match(m) => self.switch(f, m),
+            Expr::Assign(a) => self.assign(f, a),
+            Expr::Field(field) => self.state_value(field),
+            Expr::Reference(r) if r.mutability.is_some() => Ok(Val::Ref(self.place(&r.expr)?)),
+            Expr::Call(c) => self.call(f, c),
+            Expr::Return(ret) => {
+                let v = match &ret.expr {
+                    Some(x) => self.eval(f, x)?,
+                    None => Val::Unit,
+                };
+                self.s
+                    .trace
+                    .push(format!("return@{} {}", ret.span().start().line, v.label()));
+                self.s.insertion = Some((ret.span(), "before_return"));
+                Err(Signal::Return(v))
+            }
+            Expr::Try(t) => {
+                if !self.same_error(f, &t.expr) {
+                    return unknown(t.span(), "ERROR_CONVERSION");
+                }
+                let v = self.eval(f, &t.expr)?;
+                self.s
+                    .trace
+                    .push(format!("?@{} {}", t.span().start().line, v.label()));
+                match v {
+                    Val::Sum("Ok", payload) => Ok(*payload),
+                    Val::Sum("Err", _) => {
+                        self.s.insertion = Some((t.span(), "try"));
+                        Err(Signal::Return(v))
+                    }
+                    _ => unknown(t.span(), "UNMODELED_TRY"),
+                }
+            }
+            Expr::Unary(u) => match u.op {
+                UnOp::Neg(_) if matches!(&*u.expr, Expr::Lit(_)) => {
+                    let Expr::Lit(l) = &*u.expr else {
+                        unreachable!()
+                    };
+                    let Lit::Int(i) = &l.lit else {
+                        return unknown(e.span(), "SIGNED_LITERAL");
+                    };
+                    let Ok(k) = i.base10_parse::<i128>() else {
+                        return unknown(e.span(), "INTEGER_WIDTH");
+                    };
+                    if -k < i64::MIN as i128 {
+                        return unknown(e.span(), "INTEGER_WIDTH");
+                    }
+                    Ok(Val::Int(Num::constant(-k).typed(i.suffix())))
+                }
+                UnOp::Not(_) => Ok(Val::Bool(!self.boolean(f, &u.expr)?)),
+                UnOp::Deref(_) if self.program.next && matches!(u.expr.as_ref(), Expr::Path(_)) => {
+                    match self.eval(f, &u.expr)? {
+                        Val::Int(n) => Ok(Val::Int(n)),
+                        _ => unknown(u.span(), "DEREFERENCE"),
+                    }
+                }
+                UnOp::Deref(_) if matches!(u.expr.as_ref(), Expr::Call(_)) => {
+                    self.eval(f, &u.expr)?;
+                    unknown(u.span(), "DEREFERENCE")
+                }
+                _ => unknown(u.span(), "UNARY_OPERATOR"),
+            },
+            Expr::Binary(b) if matches!(b.op, BinOp::AddAssign(_) | BinOp::SubAssign(_)) => {
+                self.compound(f, b)
+            }
+            Expr::Binary(b) => self.binary(f, b),
+            Expr::Index(i) => {
+                let seq = self.eval(f, &i.expr)?;
+                let idx = self.eval(f, &i.index)?;
+                if let (Val::Slice(key), Val::Int(n)) = (seq, idx) {
+                    if self.compare(&n, &Num::len(&key), i.span())? == Less {
+                        return Ok(Val::Int(Num::byte(&key, &n, &self.s)));
+                    }
+                    self.panic_risk(i.span(), "OUT_OF_BOUNDS")
+                } else {
+                    unknown(i.span(), "INDEX_TYPE")
+                }
+            }
+            Expr::MethodCall(m) => self.method(f, m),
+            Expr::Macro(m) if m.mac.path.is_ident("panic") && m.mac.tokens.is_empty() => {
+                self.panic_risk(e.span(), "EXPLICIT_PANIC")
+            }
+            _ => unknown(e.span(), "UNSUPPORTED_EXPRESSION"),
+        }
+    }
+    fn binary(&mut self, f: &Function, b: &syn::ExprBinary) -> Run {
+        let a = self.eval(f, &b.left)?;
+        match (&b.op, &a) {
+            (BinOp::And(_), Val::Bool(false)) | (BinOp::Or(_), Val::Bool(true)) => {
+                self.s
+                    .trace
+                    .push(format!("short-circuit@{}", b.span().start().line));
+                return Ok(a);
+            }
+            _ => {}
+        }
+        let rhs = self.eval(f, &b.right)?;
+        let ord = match (&a, &rhs) {
+            (Val::Bool(l), Val::Bool(r)) => match b.op {
+                BinOp::And(_) | BinOp::Or(_) => return Ok(rhs),
+                BinOp::BitAnd(_) => return Ok(Val::Bool(*l && *r)),
+                BinOp::BitOr(_) => return Ok(Val::Bool(*l || *r)),
+                BinOp::BitXor(_) => return Ok(Val::Bool(*l != *r)),
+                _ => l.cmp(r),
+            },
+            (Val::Int(l), Val::Int(r)) => match b.op {
+                BinOp::Eq(_)
+                | BinOp::Ne(_)
+                | BinOp::Lt(_)
+                | BinOp::Le(_)
+                | BinOp::Gt(_)
+                | BinOp::Ge(_) => self.compare(l, r, b.span())?,
+                _ => return self.integer(l, r, &b.op, b.span()),
+            },
+            _ => return unknown(b.span(), "UNMODELED_OPERATOR"),
+        };
+        Ok(Val::Bool(match b.op {
+            BinOp::Eq(_) => ord == Equal,
+            BinOp::Ne(_) => ord != Equal,
+            BinOp::Lt(_) => ord.is_lt(),
+            BinOp::Le(_) => ord.is_le(),
+            BinOp::Gt(_) => ord.is_gt(),
+            BinOp::Ge(_) => ord.is_ge(),
+            _ => return unknown(b.span(), "UNMODELED_OPERATOR"),
+        }))
+    }
+    fn method(&mut self, f: &Function, m: &syn::ExprMethodCall) -> Run {
+        if m.turbofish.is_some() {
+            return unknown(m.span(), "GENERIC_METHOD");
+        }
+        let name = m.method.to_string();
+        let receiver = self.eval(f, &m.receiver)?;
+        let at = m.span();
+        if self.program.next
+            && m.args.len() == 1
+            && matches!(
+                name.as_str(),
+                "ok_or" | "ok_or_else" | "map" | "map_err" | "and_then"
+            )
+        {
+            return self.combine(f, m, receiver);
+        }
+        match (receiver, name.as_str(), m.args.len()) {
+            (Val::Slice(key), "last", 0) if self.program.next => {
+                let len = Num::len(&key);
+                if self.compare(&len, &Num::constant(0), at)? == Equal {
+                    Ok(Val::sum("None", Val::Unit))
+                } else {
+                    let Val::Int(i) =
+                        self.integer(&len, &Num::constant(1), &syn::parse_quote!(-), at)?
+                    else {
+                        return unknown(at, "LAST_INDEX");
+                    };
+                    Ok(Val::sum("Some", Val::Int(Num::byte(&key, &i, &self.s))))
+                }
+            }
+            (Val::Sum(k, v), "copied", 0) if self.program.next && matches!(k, "Some" | "None") => {
+                Ok(Val::Sum(k, v))
+            }
+            (Val::Int(n), "count_ones" | "leading_zeros", 0) if self.program.next => {
+                self.bits(n, &name, at)
+            }
+            (Val::Int(n), "checked_mul" | "checked_div", 1) if self.program.next => {
+                let Val::Int(arg) = self.eval(f, &m.args[0])? else {
+                    return unknown(at, "INTEGER_ARGUMENT");
+                };
+                self.checked_factor(n, arg, &name, at)
+            }
+            (Val::Slice(key), "len", 0) => Ok(Val::Int(Num::len(&key))),
+            (Val::Slice(key), "is_empty", 0) => Ok(Val::Bool(
+                self.compare(&Num::len(&key), &Num::constant(0), at)? == Equal,
+            )),
+            (Val::Slice(key), "first", 0) | (Val::Slice(key), "get", 1) => {
+                let n = if m.args.is_empty() {
+                    Num::constant(0)
+                } else if let Val::Int(n) = self.eval(f, &m.args[0])? {
+                    n
+                } else {
+                    return unknown(at, "INDEX_TYPE");
+                };
+                if self.compare(&n, &Num::len(&key), at)? == Less {
+                    Ok(Val::sum("Some", Val::Int(Num::byte(&key, &n, &self.s))))
+                } else {
+                    Ok(Val::sum("None", Val::Unit))
+                }
+            }
+            (Val::Sum(tag, value), "unwrap_or", 1) => {
+                let alt = self.eval(f, &m.args[0])?;
+                if alt.id().is_some() || (self.program.next && matches!(alt, Val::Record(_))) {
+                    return unknown(at, "RESOURCE_CONTAINER");
+                }
+                if matches!(tag, "Some" | "Ok") {
+                    Ok(*value)
+                } else {
+                    Ok(alt)
+                }
+            }
+            (Val::Sum(tag, value), "unwrap", 0) => {
+                if matches!(tag, "Ok" | "Some") {
+                    Ok(*value)
+                } else {
+                    self.panic_risk(at, "UNWRAP")
+                }
+            }
+            (Val::Sum(tag, _), "is_some" | "is_none" | "is_ok" | "is_err", 0) => {
+                Ok(Val::Bool(matches!(
+                    (tag, name.as_str()),
+                    ("Some", "is_some") | ("None", "is_none") | ("Ok", "is_ok") | ("Err", "is_err")
+                )))
+            }
+            (Val::Int(n), _, 1)
+                if matches!(
+                    name.as_str(),
+                    "checked_add"
+                        | "checked_sub"
+                        | "wrapping_add"
+                        | "wrapping_sub"
+                        | "wrapping_mul"
+                        | "saturating_add"
+                        | "saturating_sub"
+                        | "saturating_mul"
+                ) =>
+            {
+                let Val::Int(b) = self.eval(f, &m.args[0])? else {
+                    return unknown(at, "INTEGER_ARGUMENT");
+                };
+                self.safe_op(n, b, &name, at)
+            }
+            _ => unknown(at, "UNSUPPORTED_EXPRESSION"),
+        }
+    }
+}

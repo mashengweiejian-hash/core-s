@@ -1,0 +1,72 @@
+name: Rust contracts
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Prepare stable Rust and fetch only locked dependencies
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+          rustup default stable
+          rustc -Vv
+          cargo -V
+          python3 --version
+          echo "CARGO_HOME=$RUNNER_TEMP/core-cargo" >> "$GITHUB_ENV"
+          export CARGO_HOME="$RUNNER_TEMP/core-cargo"
+          cargo fetch --locked
+          for manifest in examples/*/Cargo.toml; do
+            cargo fetch --locked --manifest-path "$manifest"
+          done
+          echo "CARGO_NET_OFFLINE=true" >> "$GITHUB_ENV"
+      - name: Format, lint and test the five packages offline
+        run: |
+          set -euo pipefail
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --frozen -- -D warnings
+          cargo test --workspace --frozen
+      - name: Install the subcommand in an isolated prefix
+        run: |
+          set -euo pipefail
+          cargo install --locked --offline --path crates/cargo-core --root "$RUNNER_TEMP/core-install"
+          echo "$RUNNER_TEMP/core-install/bin" >> "$GITHUB_PATH"
+      - name: SDK integrity and compatibility rules
+        run: |
+          set -euo pipefail
+          cargo core --version
+          python3 -B scripts/check_sdk.py
+      - name: Local package integrity and version-only consumer
+        run: python3 -B scripts/package_check.py
+      - name: Four independent workspaces and counterexample replay
+        run: |
+          set -euo pipefail
+          for name in starter queue-demo file-link credit; do
+            (
+              cd "examples/$name"
+              cargo fmt --all --check
+              cargo clippy --workspace --all-targets --frozen -- -D warnings
+              cargo test --workspace --frozen
+              cargo core check --json
+            )
+            python3 -B scripts/e2e.py "$name"
+          done
+          git diff --exit-code

@@ -1,0 +1,7 @@
+{
+  "symbols":["transfer::admit","transfer::frame_size","transfer::scan","leases::release_link","leases::release_file","leases::record"],
+  "bindings":["file","link","plan"],
+  "paths":["::leases::release_link","::leases::release_file"],
+  "terminals":["Released"],
+  "numeric_actions":true
+}

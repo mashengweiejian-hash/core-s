@@ -1,0 +1,179 @@
+//! Freshly resolve declarations and calls, even for cache hits.
+use super::*;
+use quote::ToTokens;
+use syn::{
+    visit::{self, Visit},
+    Expr, FnArg, Pat, Stmt, Type,
+};
+
+pub(super) struct Node {
+    pub input: String,
+    pub interface: String,
+    pub forward: Option<String>,
+    pub summary: Value,
+    pub calls: BTreeSet<String>,
+    pub opaque: bool,
+}
+struct Bindings<'a> {
+    index: &'a Index,
+    module: &'a str,
+    names: Vec<String>,
+    calls: BTreeSet<String>,
+    opaque: bool,
+}
+impl<'ast> Visit<'ast> for Bindings<'_> {
+    fn visit_path(&mut self, p: &'ast syn::Path) {
+        self.names.push(
+            self.index
+                .resolve(self.module, p)
+                .unwrap_or_else(|e| format!("?{e}")),
+        );
+        visit::visit_path(self, p);
+    }
+    fn visit_expr_call(&mut self, c: &'ast syn::ExprCall) {
+        if let Expr::Path(p) = &*c.func {
+            let target = self.index.resolve(self.module, &p.path).ok();
+            if let Some(id) = target.filter(|s| self.index.functions.contains_key(s)) {
+                self.calls.insert(id);
+            } else if !matches!(
+                p.path
+                    .segments
+                    .last()
+                    .map(|s| s.ident.to_string())
+                    .as_deref(),
+                Some("Some" | "Ok" | "Err" | "drop" | "new")
+            ) {
+                self.opaque = true;
+            }
+        } else {
+            self.opaque = true;
+        }
+        visit::visit_expr_call(self, c);
+    }
+}
+
+fn primitive(ty: &Type) -> bool {
+    matches!(ty,Type::Path(t) if t.qself.is_none()&&t.path.get_ident().is_some_and(|i|core_spec::scalar(&i.to_string())))
+}
+fn result(sig: &syn::Signature) -> bool {
+    match &sig.output {
+        syn::ReturnType::Default => true,
+        syn::ReturnType::Type(_, t) => {
+            primitive(t) || matches!(&**t,Type::Tuple(t) if t.elems.is_empty())
+        }
+    }
+}
+impl Index {
+    // Replay by interface only for a previously proved, exact scalar relay.
+    // Do not transport this shortcut into a larger caller observing its result.
+    fn relay(&self, f: &Function) -> Option<String> {
+        let c = f.contract.as_ref()?;
+        let [Stmt::Expr(expr, semi)] = &f.body.block.stmts[..] else {
+            return None;
+        };
+        let call = match expr {
+            Expr::Return(r) => r.expr.as_deref()?,
+            e if semi.is_none() => e,
+            _ => return None,
+        };
+        let Expr::Call(call) = call else { return None };
+        let Expr::Path(p) = &*call.func else {
+            return None;
+        };
+        let id = self.resolve(&f.module, &p.path).ok()?;
+        let g = self.functions.get(&id)?;
+        let d = g.contract.as_ref()?;
+        let a = &f.body.sig;
+        let b = &g.body.sig;
+        if !result(a)
+            || !result(b)
+            || !c.consume.is_empty()
+            || !d.consume.is_empty()
+            || c.no_alloc != d.no_alloc
+            || c.no_panic != d.no_panic
+            || !c.pending.is_empty()
+            || !d.pending.is_empty()
+            || a.inputs.len() != call.args.len()
+            || a.inputs.len() != b.inputs.len()
+        {
+            return None;
+        }
+        for ((x, y), arg) in a.inputs.iter().zip(&b.inputs).zip(&call.args) {
+            let (FnArg::Typed(x), FnArg::Typed(y), Expr::Path(v)) = (x, y, arg) else {
+                return None;
+            };
+            let Pat::Ident(param) = &*x.pat else {
+                return None;
+            };
+            if !primitive(&x.ty)
+                || !primitive(&y.ty)
+                || !v.path.is_ident(&param.ident)
+                || x.ty.to_token_stream().to_string() != y.ty.to_token_stream().to_string()
+            {
+                return None;
+            }
+        }
+        Some(id)
+    }
+    pub(super) fn nodes(&self) -> BTreeMap<String, Node> {
+        let layouts: Vec<_> = self
+            .layout
+            .iter()
+            .map(|(m, t)| (m, t, &self.scopes[m].aliases))
+            .collect();
+        let types = digest(json!(layouts).to_string());
+        let mut nodes = BTreeMap::new();
+        let defs = self.functions.iter().map(|(id, f)| (id.clone(), f)).chain(
+            self.drops
+                .iter()
+                .map(|(id, f)| (format!("{id}::<Drop>"), f)),
+        );
+        for (id, f) in defs {
+            let mut bind = Bindings {
+                index: self,
+                module: &f.module,
+                names: Vec::new(),
+                calls: BTreeSet::new(),
+                opaque: false,
+            };
+            bind.visit_item_fn(&f.body);
+            let input = digest(
+                json!([
+                    id,
+                    types,
+                    f.file,
+                    f.body.to_token_stream().to_string(),
+                    bind.names
+                ])
+                .to_string(),
+            );
+            let contract = f.contract.as_ref().map(|c| {
+                json!({"no_alloc":c.no_alloc,"no_panic":c.no_panic,
+                "must_consume":c.consume,"pending_l2":c.pending})
+            });
+            let sig = &f.body.sig;
+            let signature = sig.to_token_stream().to_string();
+            let visibility = f.body.vis.to_token_stream().to_string();
+            let action = self.actions.get(&id);
+            let interface =
+                digest(json!([id, types, signature, visibility, contract, action]).to_string());
+            let mut summary = json!({"id":id,"signature":signature,"visibility":visibility,
+                "span":location(&f.file,sig.ident.span()),"declared":contract,"interface":interface});
+            if let Some(action) = action {
+                summary["entry"] = json!({"version":1,"action":action});
+            }
+            nodes.insert(
+                id,
+                Node {
+                    input,
+                    interface,
+                    forward: self.relay(f),
+                    summary,
+                    calls: bind.calls,
+                    opaque: bind.opaque,
+                },
+            );
+        }
+        nodes
+    }
+}

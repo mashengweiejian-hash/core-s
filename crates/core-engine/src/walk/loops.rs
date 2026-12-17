@@ -1,0 +1,174 @@
+//! Half-open bounds evaluated once. Back edges must preserve the enclosing frame.
+//! Never extrapolate from a fixed number of concrete iterations.
+use super::*;
+use std::cmp::Ordering::{Greater, Less};
+use syn::{ExprForLoop, Pat};
+impl Machine<'_> {
+    fn direct_index(&self, l: &ExprForLoop) -> bool {
+        // An untyped literal range is certainly usize only if its unshadowed
+        // induction variable indexes a known slice/array directly.
+        let Pat::Ident(i) = &*l.pat else { return false };
+        for stmt in &l.body.stmts {
+            let expr = match stmt {
+                syn::Stmt::Local(v) => v.init.as_ref().map(|x| &*x.expr),
+                syn::Stmt::Expr(e, _) => Some(e),
+                _ => None,
+            };
+            if let Some(Expr::Index(x)) = expr {
+                if let (Expr::Path(p), Expr::Path(n)) = (&*x.expr, &*x.index) {
+                    if n.path.is_ident(&i.ident)
+                        && p.path
+                            .get_ident()
+                            .and_then(|k| self.local(&k.to_string()))
+                            .is_some_and(|a| matches!(self.s.locals[a].1, Val::Slice(_)))
+                    {
+                        return true;
+                    }
+                }
+            }
+            if matches!(stmt, syn::Stmt::Local(_)) {
+                break;
+            }
+        }
+        false
+    }
+    fn range_parts(&mut self, f: &Function, l: &ExprForLoop) -> Run<(Num, Num, Option<String>)> {
+        let at = l.span();
+        if let Expr::Range(r) = &*l.expr {
+            let (Some(start), Some(end), syn::RangeLimits::HalfOpen(_)) =
+                (&r.start, &r.end, &r.limits)
+            else {
+                return unknown(at, "LOOP_RANGE");
+            };
+            let Val::Int(lo) = self.eval(f, start)? else {
+                return unknown(at, "RANGE_ENDPOINT");
+            };
+            let Val::Int(hi) = self.eval(f, end)? else {
+                return unknown(at, "RANGE_ENDPOINT");
+            };
+            // Never widen a u8/u16/u32 range to usize. On a 64-bit host
+            // equal-width unsigned types have identical arithmetic bounds.
+            let word = Some((0, usize::MAX as i128));
+            let width = lo.range_width().or(hi.range_width());
+            if width.is_some() && width != word {
+                return unknown(at, "RANGE_WIDTH");
+            }
+            if width.is_none() && !matches!(&*l.pat, Pat::Wild(_)) && !self.direct_index(l) {
+                return unknown(at, "RANGE_INFERENCE");
+            }
+            if lo.low < 0 || hi.low < 0 || hi.high > usize::MAX as i128 {
+                return unknown(at, "RANGE_WIDTH");
+            }
+            return Ok((lo, hi, None));
+        }
+        let seq = match &*l.expr {
+            Expr::MethodCall(m)
+                if m.method == "iter" && m.args.is_empty() && m.turbofish.is_none() =>
+            {
+                self.eval(f, &m.receiver)?
+            }
+            Expr::Path(_) => self.eval(f, &l.expr)?,
+            _ => return unknown(at, "ITERATOR"),
+        };
+        let Val::Slice(k) = seq else {
+            return unknown(at, "ITERATOR");
+        };
+        Ok((Num::constant(0), Num::len(&k), Some(k)))
+    }
+    fn step(&mut self, f: &Function, l: &ExprForLoop, index: &Num, key: Option<&str>) -> Run<bool> {
+        let first = self.s.locals.len();
+        let outer = self.s.objects.clone();
+        let before = self.s.locals.clone();
+        let cells = self.s.records.clone();
+        let value = match key {
+            None => index.clone(),
+            Some(k) => {
+                let x = Num::byte(k, index, &self.s);
+                if index.exact() {
+                    x
+                } else {
+                    Num::named("u8", &self.s.domain.fresh("byte")).unwrap()
+                }
+            }
+        };
+        let pat = match &*l.pat {
+            Pat::Reference(r) if key.is_some() && r.mutability.is_none() => &*r.pat,
+            p => p,
+        };
+        match pat {
+            Pat::Ident(p) if p.by_ref.is_none() && p.subpat.is_none() => {
+                self.s.locals.push((p.ident.to_string(), Val::Int(value)))
+            }
+            Pat::Wild(_) => (),
+            _ => return unknown(l.pat.span(), "LOOP_PATTERN"),
+        }
+        let res = self.block(f, &l.body);
+        let stop = match res {
+            Ok(Val::Unit) | Err(Signal::Continue) => false,
+            Err(Signal::Break) => true,
+            Err(Signal::Return(v)) => {
+                self.cleanup(first, l.span())?;
+                return Err(Signal::Return(v));
+            }
+            Err(s) => return Err(s),
+            _ => return unknown(l.span(), "LOOP_RESULT"),
+        };
+        self.cleanup(first, l.span())?;
+        if !stop
+            && (before != self.s.locals
+                || cells != self.s.records
+                || !self.s.objects.starts_with(&outer)
+                || self.s.objects[outer.len()..]
+                    .iter()
+                    .any(|o| !o.disposed || !o.finished))
+        {
+            return unknown(l.span(), "LOOP_CARRIED_STATE");
+        }
+        Ok(stop)
+    }
+    pub(super) fn range_loop(&mut self, f: &Function, l: &ExprForLoop) -> Run {
+        let at = l.span();
+        let (lo, hi, key) = self.range_parts(f, l)?;
+        let lo = lo.narrowed(&self.s);
+        let hi = hi.narrowed(&self.s);
+        let slice = key.as_deref();
+        if lo.exact() && hi.exact() && hi.high - lo.low <= 16 {
+            for i in lo.low..hi.high {
+                if self.step(f, l, &Num::constant(i).typed("usize"), slice)? {
+                    break;
+                }
+            }
+            return Ok(Val::Unit);
+        }
+        if self.compare(&lo, &hi, at)? != Less {
+            return Ok(Val::Unit);
+        }
+        let first = lo.clone().typed("usize");
+        if self.step(f, l, &first, slice)? {
+            return Ok(Val::Unit);
+        }
+        let Val::Int(next) = self.integer(&first, &Num::constant(1), &syn::parse_quote!(+), at)?
+        else {
+            return unknown(at, "RANGE_STEP");
+        };
+        if self.compare(&next, &hi, at)? != Less {
+            return Ok(Val::Unit);
+        }
+        // Every subsequent index is strictly above the lower bound and below the
+        // evaluated upper bound. There is no carried mutable state on a back edge.
+        let idx = Num::named("usize", &self.s.domain.fresh("induction")).unwrap();
+        let (i, a) = self.points(&idx, &lo, at)?;
+        let (_, b) = self.points(&idx, &hi, at)?;
+        self.s
+            .domain
+            .assume(i, a, Greater)
+            .and_then(|_| self.s.domain.assume(i, b, Less))
+            .map_err(|_| Signal::Stop("UNKNOWN", "LOOP_INVARIANT", at))?;
+        self.s.trace.push("induction: start < i < end".into());
+        match self.step(f, l, &idx, slice) {
+            Err(Signal::Stop(_, _, _)) => unknown(at, "LOOP_WITNESS_NEEDED"),
+            Err(s) => Err(s),
+            Ok(_) => Ok(Val::Unit),
+        }
+    }
+}

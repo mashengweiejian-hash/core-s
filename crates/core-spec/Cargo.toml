@@ -1,0 +1,13 @@
+[package]
+name = "core-spec"
+version = "0.2.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Shared syntax for Rust resource, effect and behavioral contracts"
+repository = "https://github.com/mashengweiejian-hash/core-s"
+publish = false
+
+[dependencies]
+syn = { version = "=2.0.104", features = ["full"] }
+quote = "=1.0.47"
+proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }

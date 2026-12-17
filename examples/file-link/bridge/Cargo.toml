@@ -1,0 +1,13 @@
+[package]
+license = "MIT OR Apache-2.0"
+name="bridge"
+version="0.2.0"
+edition="2021"
+publish=false
+
+[package.metadata.core]
+role="cli"
+
+[dependencies]
+leases={path="../leases"}
+transfer={path="../transfer"}

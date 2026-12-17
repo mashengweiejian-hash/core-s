@@ -1,0 +1,13 @@
+[package]
+license = "MIT OR Apache-2.0"
+name="statement"
+version="0.2.0"
+edition="2021"
+publish=false
+
+[package.metadata.core]
+role="cli"
+
+[dependencies]
+amount={path="../amount"}
+wallet={path="../wallet"}

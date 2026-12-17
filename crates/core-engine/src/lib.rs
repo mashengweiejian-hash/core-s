@@ -1,0 +1,161 @@
+//! Rebind every build. Only successful L1 proof records may cross invocations.
+mod declarations;
+mod index;
+mod operations;
+mod proof;
+mod resolve;
+mod symbols;
+mod walk;
+pub use proof::Analysis;
+
+use proc_macro2::Span;
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, Clone)]
+pub struct Unit {
+    pub name: String,
+    pub src: PathBuf,
+    pub deps: BTreeMap<String, String>,
+    pub contract_macro: bool,
+    pub features: BTreeSet<String>,
+}
+#[derive(Default)]
+pub struct Report {
+    pub diagnostics: Vec<Value>,
+    pub pending: Vec<String>,
+    pub roots: usize,
+    pub checked: usize,
+    pub fault: bool,
+}
+pub fn location(file: &str, span: Span) -> Value {
+    let bytes = span.byte_range();
+    json!({"file":file,"start":bytes.start,"end":bytes.end})
+}
+impl Report {
+    pub fn issue(&mut self, code: &str, reason: &str, symbol: &str, span: Value, path: &[String]) {
+        let unknown = code == "UNKNOWN";
+        self.diagnostics.push(json!({
+            "source":"core","code":code,"reason":reason,"level":"L1","symbol":symbol,
+            "span":span,"secondary":[],"path":path,"message":reason,
+            "severity":if unknown{"unknown"}else{"error"},
+            "evidence":if unknown{"incomplete"}else{"static_path"}
+        }));
+    }
+    pub fn block(&mut self, why: &str) {
+        self.issue("UNKNOWN", why, "", location("", Span::call_site()), &[]);
+    }
+    pub fn finish(self, snapshot: &str) -> (u8, Value) {
+        let unknown = self
+            .diagnostics
+            .iter()
+            .filter(|d| d["severity"] == "unknown")
+            .count();
+        let error = self.diagnostics.iter().any(|d| d["severity"] == "error");
+        let (exit, status) = if self.fault {
+            (3, "ERROR")
+        } else if error {
+            (1, "REJECT")
+        } else if unknown > 0 || self.roots == 0 {
+            (2, "UNKNOWN")
+        } else {
+            (0, "PASS")
+        };
+        (
+            exit,
+            json!({"schema":"core.agent.v1","command":"check","snapshot":snapshot,"status":status,
+          "coverage":{"roots":self.roots,"checked":self.checked,"unknown":unknown},
+          "diagnostics":self.diagnostics,"pending_l2":self.pending}),
+        )
+    }
+}
+
+struct Function {
+    module: String,
+    file: String,
+    body: syn::ItemFn,
+    contract: Option<core_spec::Contract>,
+}
+#[derive(Default)]
+struct Scope {
+    aliases: BTreeMap<String, Vec<String>>,
+    locals: BTreeSet<String>,
+}
+#[derive(Default)]
+struct Index {
+    next: bool,
+    actions: BTreeMap<String, String>,
+    private_modules: BTreeSet<String>,
+    scopes: BTreeMap<String, Scope>,
+    functions: BTreeMap<String, Function>,
+    constants: BTreeMap<String, (String, i128)>,
+    units: BTreeMap<String, Unit>,
+    records: BTreeMap<String, BTreeMap<String, String>>,
+    resources: BTreeMap<String, declarations::Resource>,
+    enums: BTreeMap<String, BTreeSet<String>>,
+    drops: BTreeMap<String, Function>,
+    impls: Vec<(String, String, syn::ItemImpl)>,
+    files: BTreeMap<PathBuf, String>,
+    layout: Vec<(String, String)>,
+}
+pub fn check(
+    root: &Path,
+    units: Vec<Unit>,
+    sources: &BTreeMap<PathBuf, String>,
+    prior: &Value,
+    next: bool,
+    report: &mut Report,
+) -> Analysis {
+    let mut index = Index {
+        next,
+        ..Index::default()
+    };
+    for unit in units {
+        let module = unit.name.clone();
+        let src = unit.src.clone();
+        index.units.insert(module.clone(), unit);
+        index.file(root, &module, &src, report);
+    }
+    index.validate_declarations(report);
+    for (name, f) in &index.functions {
+        if let Some(c) = &f.contract {
+            report.roots += 1;
+            for p in &c.pending {
+                report.pending.push(format!("{name}: {p}"));
+            }
+            if !c.no_alloc && !c.no_panic && c.consume.is_empty() {
+                report.issue(
+                    "UNKNOWN",
+                    "UNSUPPORTED_OBLIGATION",
+                    name,
+                    location(&f.file, f.body.sig.ident.span()),
+                    &[],
+                );
+            }
+        }
+    }
+    if report.roots == 0 {
+        report.block("NO_ROOTS");
+    }
+    // Do not traverse a partial or ambiguous symbol index.
+    if report
+        .diagnostics
+        .iter()
+        .any(|d| d["severity"] != "warning")
+    {
+        return Analysis::default();
+    }
+    if !index.files.iter().all(|(p, d)| sources.get(p) == Some(d)) {
+        report.block("UNBOUND_SOURCE");
+        return Analysis::default();
+    }
+    index.certify(prior, report)
+}
+
+pub fn digest(data: impl AsRef<[u8]>) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(data))
+}

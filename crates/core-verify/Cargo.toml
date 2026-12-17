@@ -1,0 +1,14 @@
+[package]
+name = "core-verify"
+edition = "2021"
+version = "0.2.0"
+license = "MIT OR Apache-2.0"
+description = "Bounded verification, counterexample reduction and replay"
+repository = "https://github.com/mashengweiejian-hash/core-s"
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+serde = { version = "1", features = ["derive"] }
+sha2 = "=0.10.9"
+syn.workspace = true

@@ -1,0 +1,4 @@
+{
+  "symbols":["wallet::reserve","wallet::commit","wallet::cancel","wallet::post","wallet::available","wallet::committed","amount::advance","amount::debit"],
+  "bindings":[], "paths":[], "terminals":[], "numeric_actions":true
+}

@@ -1,0 +1,214 @@
+//! Demand-driven disjoint paths. A split restarts the root with one more
+//! decision. No two paths contribute parts of the same proof.
+use super::*;
+use syn::{spanned::Spanned, Expr, Type};
+mod calls;
+mod control;
+mod difference;
+mod loops;
+mod numbers;
+mod ownership;
+mod records;
+mod sums;
+mod values;
+mod witness;
+use numbers::Num;
+use ownership::Object;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Val {
+    Unit,
+    Bool(bool),
+    Int(Num),
+    Slice(String),
+    Tag(String, String),
+    Own(usize),
+    Ref(usize),
+    Record(usize),
+    Moved,
+    Sum(&'static str, Box<Val>),
+}
+impl Val {
+    fn sum(tag: &'static str, payload: Val) -> Self {
+        Self::Sum(tag, Box::new(payload))
+    }
+    fn label(&self) -> &str {
+        match self {
+            Self::Sum(k, _) => k,
+            _ => "normal",
+        }
+    }
+    fn id(&self) -> Option<usize> {
+        match self {
+            Self::Own(id) | Self::Ref(id) => Some(*id),
+            _ => None,
+        }
+    }
+}
+enum Signal {
+    Fork(usize),
+    Return(Val),
+    Break,
+    Continue,
+    Stop(&'static str, &'static str, Span),
+}
+type Run<T = Val> = Result<T, Signal>;
+fn unknown<T>(span: Span, reason: &'static str) -> Run<T> {
+    Err(Signal::Stop("UNKNOWN", reason, span))
+}
+#[derive(Default)]
+struct Frame {
+    locals: Vec<(String, Val)>,
+    domain: difference::Domain,
+    trace: Vec<String>,
+    stack: Vec<String>,
+    choices: Vec<usize>,
+    used: usize,
+    budget: usize,
+    objects: Vec<Object>,
+    records: Vec<records::Record>,
+    projected: bool,
+    checked: BTreeSet<String>,
+    edges: BTreeSet<(String, String)>,
+    depth: usize,
+    no_alloc: bool,
+    no_panic: bool,
+    owner_floor: usize,
+    file: String,
+    insertion: Option<(Span, &'static str)>,
+    witness: Option<Value>,
+    terminals: BTreeMap<String, String>,
+}
+
+struct Machine<'a> {
+    program: &'a Index,
+    s: Frame,
+}
+
+impl Index {
+    pub(super) fn analyze_root(&self, root: &str, report: &mut Report) -> proof::Evidence {
+        let f = &self.functions[root];
+        let c = f.contract.as_ref().expect("root contract");
+        let mut evidence = proof::Evidence::default();
+        let mut todo = vec![Vec::new()];
+        let mut work = 0;
+        let mut first_unknown = None;
+        while let Some(choices) = todo.pop() {
+            work += 1;
+            let mut m = Machine {
+                program: self,
+                s: Frame {
+                    choices,
+                    budget: 16384,
+                    no_alloc: c.no_alloc,
+                    no_panic: c.no_panic,
+                    file: f.file.clone(),
+                    ..Frame::default()
+                },
+            };
+            let result = if work > 16384 {
+                unknown(f.body.sig.span(), "PATH_LIMIT")
+            } else {
+                m.invoke(root, f, None)
+            };
+            evidence.visited.append(&mut m.s.checked);
+            evidence.edges.append(&mut m.s.edges);
+            evidence.depth = evidence.depth.max(m.s.depth);
+            evidence.steps = evidence.steps.max(16384 - m.s.budget);
+            match result {
+                Ok(v) => {
+                    evidence.exits.insert(v.label().to_owned());
+                    for (arg, state) in m.s.terminals {
+                        evidence.terminals.entry(arg).or_default().insert(state);
+                    }
+                }
+                Err(Signal::Fork(n)) => {
+                    for v in (0..n).rev() {
+                        let mut path = m.s.choices.clone();
+                        path.push(v);
+                        todo.push(path)
+                    }
+                }
+                Err(Signal::Stop(code, why, span)) => {
+                    let location = location(&m.s.file, span);
+                    let mut path = m.s.stack;
+                    path.extend(m.s.trace);
+                    if code == "UNKNOWN" {
+                        first_unknown.get_or_insert((why, location, path));
+                        if work > 16384 {
+                            break;
+                        }
+                    } else {
+                        report.issue(code, why, root, location, &path);
+                        if code == "MUST_EXIT" && self.next {
+                            report.diagnostics.last_mut().unwrap()["_witness"] =
+                                m.s.witness.unwrap_or_default();
+                        }
+                        first_unknown = None;
+                        break;
+                    }
+                }
+                Err(Signal::Return(_) | Signal::Break | Signal::Continue) => {
+                    report.block("UNHANDLED_EXIT");
+                    break;
+                }
+            }
+        }
+        if let Some((why, at, path)) = first_unknown {
+            report.issue("UNKNOWN", why, root, at, &path);
+        }
+        evidence
+    }
+}
+
+impl Machine<'_> {
+    fn choose(&mut self, n: usize) -> Run<usize> {
+        if n == 0 || self.s.used >= 96 {
+            return unknown(Span::call_site(), "DOMAIN_LIMIT");
+        }
+        if n == 1 {
+            return Ok(0);
+        }
+        if let Some(&i) = self.s.choices.get(self.s.used) {
+            self.s.used += 1;
+            Ok(i)
+        } else {
+            Err(Signal::Fork(n))
+        }
+    }
+    fn flag(&mut self, key: &str) -> Run<bool> {
+        let b = self.choose(2)? != 0;
+        self.s.trace.push(format!("{key}={b}"));
+        Ok(b)
+    }
+    fn local(&self, key: &str) -> Option<usize> {
+        self.s
+            .locals
+            .iter()
+            .enumerate()
+            .skip(self.s.owner_floor)
+            .rev()
+            .find(|(_, v)| v.0 == key)
+            .map(|(i, _)| i)
+    }
+    fn tick(&mut self, span: Span) -> Run<()> {
+        if self.s.budget == 0 {
+            return unknown(span, "EXPRESSION_LIMIT");
+        }
+        self.s.budget -= 1;
+        Ok(())
+    }
+    fn panic_risk<T>(&self, at: Span, why: &'static str) -> Run<T> {
+        if self.s.no_panic || self.s.objects.iter().any(|o| !o.finished) {
+            return Err(Signal::Stop("PANIC", why, at));
+        }
+        unknown(at, "UNMODELED_UNWIND")
+    }
+    fn boolean(&mut self, f: &Function, e: &Expr) -> Run<bool> {
+        if let Val::Bool(b) = self.eval(f, e)? {
+            Ok(b)
+        } else {
+            unknown(e.span(), "NON_BOOLEAN")
+        }
+    }
+}

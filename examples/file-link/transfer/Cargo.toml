@@ -1,0 +1,14 @@
+[package]
+license = "MIT OR Apache-2.0"
+name="transfer"
+version="0.2.0"
+edition="2021"
+publish=false
+
+[dependencies]
+core-contracts.workspace=true
+leases={path="../leases"}
+
+[[test]]
+name="core_verify"
+harness=false
