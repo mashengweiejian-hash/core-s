@@ -8,6 +8,7 @@ use std::{
 mod contract;
 mod domain;
 mod evidence;
+pub mod storage;
 mod worker;
 use contract::{clauses, Judge};
 use domain::*;

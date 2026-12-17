@@ -2,12 +2,11 @@
 //! precedes checking. Orphan staging files are never considered for reading.
 use crate::{snapshot::Snapshot, Error::Fault, Result};
 use core_engine::digest;
+use core_verify::storage;
 use serde_json::{json, Value};
 use std::{
     fs::{self, File},
-    io::Write,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 pub struct Store {
@@ -22,38 +21,23 @@ impl Store {
         let dir = target
             .join("core/v1")
             .join(digest(root.as_os_str().as_encoded_bytes()));
-        io(fs::create_dir_all(&dir))?;
-        let lock = io(File::options()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(dir.join("writer.lock")))?;
-        io(lock.lock())?;
+        io(storage::directory(&dir, true))?;
+        let lock = io(storage::lock(&dir.join("writer.lock")))?;
         Ok(Self { dir, _lock: lock })
     }
     fn replace(&self, data: &Value) -> Result<()> {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| Fault("CLOCK"))?
-            .as_nanos();
-        let tmp = self
-            .dir
-            .join(format!("stage-{}-{nonce}.tmp", std::process::id()));
-        let mut output = io(File::create_new(&tmp))?;
-        io(output.write_all(data.to_string().as_bytes()))?;
-        io(output.sync_all())?;
-        io(fs::rename(tmp, self.dir.join("state.json")))?;
-        io(io(File::open(&self.dir))?.sync_all())
+        io(storage::publish(
+            &self.dir.join("state.json"),
+            data.to_string().as_bytes(),
+        ))
     }
     fn read(&self, s: &Snapshot) -> (&'static str, Value) {
         let bad = ("corrupt", Value::Null);
         let file = self.dir.join("state.json");
-        if !file.exists() {
-            return ("empty", Value::Null);
-        }
-        if file.is_symlink() {
-            return bad;
+        match storage::regular(&file) {
+            Ok(false) => return ("empty", Value::Null),
+            Ok(true) => (),
+            Err(_) => return bad,
         }
         let Ok(data) = fs::read(file) else { return bad };
         let Ok(v) = serde_json::from_slice::<Value>(&data) else {

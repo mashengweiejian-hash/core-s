@@ -134,6 +134,8 @@ impl Session {
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    native::dispatch();
     let args: Vec<_> = std::env::args().skip(1).collect();
     let argv = args.strip_prefix(&["core".to_owned()]).unwrap_or(&args);
     if argv.len() == 1 && matches!(argv[0].as_str(), "--version" | "-V") {

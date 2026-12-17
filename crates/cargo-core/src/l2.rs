@@ -34,8 +34,8 @@ fn compile(p: &Project, o: &Options, s: &Snapshot, lib: &str) -> Result<PathBuf>
         "-p",
         name,
     ])
-    .args(&o.features)
-    .env("RUSTC_WORKSPACE_WRAPPER", &channel.path);
+    .args(&o.features);
+    channel.configure(&mut cmd);
     if o.release {
         cmd.arg("--release");
     }
@@ -71,7 +71,7 @@ fn compile(p: &Project, o: &Options, s: &Snapshot, lib: &str) -> Result<PathBuf>
             return Err("ADAPTER_IDENTITY");
         }
         let path = PathBuf::from(e["executable"].as_str().ok_or("NO_BINARY")?);
-        if !path.starts_with(&p.target) || path.is_symlink() || !path.is_file() {
+        if !path.starts_with(&p.target) || !core_engine::source_path(&path) || !path.is_file() {
             return Err("ADAPTER_PATH");
         }
         binary = Some(path);

@@ -38,7 +38,7 @@ fn check(p: &Project, o: &Options, s: &Snapshot, d: &Value, op: &Value) -> Optio
     }
     for src in inputs {
         let sub = src.strip_prefix(&p.root).ok()?;
-        if src.canonicalize().ok()? != src {
+        if !core_engine::source_path(&src) {
             return None;
         }
         let dst = base.join(sub);

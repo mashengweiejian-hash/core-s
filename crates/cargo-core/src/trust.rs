@@ -128,7 +128,7 @@ pub struct Sdk<'a> {
 }
 
 fn hash(path: &Path) -> Result<String> {
-    if path.canonicalize().as_deref().ok() != Some(path) {
+    if !core_engine::source_path(path) {
         return Err(Blocked("UNTRUSTED_SDK_PATH"));
     }
     fs::read(path)

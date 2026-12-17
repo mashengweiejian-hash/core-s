@@ -93,7 +93,7 @@ impl Project {
             if !names.insert(name.clone())
                 || matches!(name.as_str(), "core" | "std" | "core_contracts")
                 || !src.starts_with(&root)
-                || src.canonicalize().ok().as_deref() != Some(&src)
+                || !core_engine::source_path(&src)
             {
                 return Err(Blocked("AMBIGUOUS_UNIT"));
             }

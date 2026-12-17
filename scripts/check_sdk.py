@@ -46,11 +46,17 @@ def check():
         native = parent / "target/core/v1/native"
         require(not list(native.iterdir()), "temporary channel left behind")
         slot = native / current["snapshot"]
-        slot.symlink_to(parent, target_is_directory=True)
+        if os.name == "nt":
+            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", slot, parent], check=True)
+        else:
+            slot.symlink_to(parent, target_is_directory=True)
         blocked = t.core("check", rc=2)
         require(blocked["diagnostics"][0]["reason"] == "NATIVE_CHANNEL_DIRECTORY"
-                and slot.is_symlink() and not (parent / "env").exists(), "redirected channel")
-        slot.unlink()
+                and slot.samefile(parent) and not (parent / "env").exists() and not (parent / "core-rustc.exe").exists(), "redirected channel")
+        if os.name == "nt":
+            slot.rmdir()
+        else:
+            slot.unlink()
         legacy = t.core("check", "--rules", "v0.1")
         require(current["snapshot"] != legacy["snapshot"], "rule versions shared a snapshot")
         stale = t.core("query", t.symbol, "--snapshot", legacy["snapshot"], rc=2)

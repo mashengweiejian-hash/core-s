@@ -74,7 +74,9 @@ def check(base):
     cargo("install", "--path", str(sources / f"cargo-core-{version}"), "--locked", "--offline",
           "--root", str(prefix), cwd=client)
     env["PATH"] = str(prefix / "bin") + os.pathsep + env["PATH"]
-    require(shutil.which("cargo-core", path=env["PATH"]) == str(prefix / "bin/cargo-core"), "wrong CLI")
+    installed = prefix / "bin" / ("cargo-core.exe" if os.name == "nt" else "cargo-core")
+    found = shutil.which("cargo-core", path=env["PATH"])
+    require(found and installed.samefile(found), "wrong CLI")
     cargo("generate-lockfile", "--offline", cwd=client)
     cargo("test", "--workspace", "--frozen", cwd=client)
     for args, status in ((["check"], "PASS"), (["verify", "meter::spend", "--seed", "7"], "BOUNDED_PASS")):

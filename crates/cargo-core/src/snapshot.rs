@@ -28,7 +28,9 @@ fn hash_file(p: &Path) -> Result<String> {
 fn collect(dir: &Path, target: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
     for entry in fs::read_dir(dir).map_err(|_| Fault("SNAPSHOT_IO"))? {
         let p = entry.map_err(|_| Fault("SNAPSHOT_IO"))?.path();
-        if p.is_symlink() {
+        if core_verify::storage::redirected(
+            &fs::symlink_metadata(&p).map_err(|_| Fault("SNAPSHOT_IO"))?,
+        ) {
             return Err(Blocked("SOURCE_LINK"));
         }
         if p.is_dir() {
@@ -45,6 +47,11 @@ fn collect(dir: &Path, target: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(
 pub struct Toolchain(Value);
 impl Toolchain {
     pub fn detect(o: &Options) -> Result<Self> {
+        #[cfg(windows)]
+        let compiler = crate::native::compiler()?;
+        #[cfg(windows)]
+        let rustc = || Command::new(&compiler);
+        #[cfg(not(windows))]
         let rustc = || Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
         let version = output(rustc(), &["-vV"])?;
         let host = version
@@ -62,6 +69,8 @@ impl Toolchain {
         let mut flags = BTreeMap::new();
         for (k, v) in env::vars_os() {
             let key = k.to_string_lossy();
+            #[cfg(windows)]
+            let key = std::borrow::Cow::<str>::Owned(key.to_ascii_uppercase());
             if matches!(
                 key.as_ref(),
                 "RUSTFLAGS"
@@ -83,6 +92,11 @@ impl Toolchain {
                 flags.insert(key.into_owned(), digest(v.as_encoded_bytes()));
             }
         }
+        #[cfg(windows)]
+        flags.insert(
+            "driver_identity".into(),
+            digest(compiler.as_os_str().as_encoded_bytes()),
+        );
         let exe = hash_file(&env::current_exe().map_err(|_| Fault("SELF"))?)?;
         Ok(Self(
             json!({"rules":o.rules.name(),"engine":env!("CARGO_PKG_VERSION"),"binary":exe,"compiler":digest(&version),"cargo":digest(cargo),
@@ -99,6 +113,13 @@ pub struct Snapshot {
 impl Project {
     pub fn snapshot(&self, tool: &Toolchain) -> Result<Snapshot> {
         let mut files = self.pinned.clone();
+        #[cfg(windows)]
+        if !core_engine::source_path(&self.root)
+            || !core_engine::source_path(&self.root.join("Cargo.lock"))
+            || files.iter().any(|path| !core_engine::source_path(path))
+        {
+            return Err(Blocked("SOURCE_LINK"));
+        }
         files.insert(self.root.join("Cargo.toml"));
         let mut configs = Vec::new();
         let cwd = env::current_dir().map_err(|_| Fault("CWD"))?;
@@ -134,7 +155,7 @@ impl Project {
         let mut identities = BTreeMap::new();
         let mut inputs = BTreeSet::new();
         for dir in &self.extra {
-            if dir.is_symlink() || !dir.starts_with(&self.root) {
+            if !core_engine::source_path(dir) || !dir.starts_with(&self.root) {
                 return Err(Blocked("EXTRA_SOURCE"));
             }
             collect(dir, &self.target, &mut inputs)?;

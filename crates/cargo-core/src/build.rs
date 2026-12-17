@@ -13,11 +13,11 @@ use std::{
 };
 
 use crate::native::Channel;
-fn cargo(args: &[&str], o: &Options, channel: Option<&Path>) -> Result<Output> {
+fn cargo(args: &[&str], o: &Options, channel: Option<&Channel>) -> Result<Output> {
     let mut cmd = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     cmd.args(args).arg("--frozen");
-    if let Some(path) = channel {
-        cmd.env("RUSTC_WORKSPACE_WRAPPER", path);
+    if let Some(wrapper) = channel {
+        wrapper.configure(&mut cmd);
     }
     cmd.args(&o.features);
     if args[0] == "check" {
@@ -110,7 +110,7 @@ pub fn check(p: &Project, o: &Options, id: &str, r: &mut Report) -> Result<bool>
     let out = cargo(
         &["check", "--lib", "--message-format=json"],
         o,
-        Some(&channel.path),
+        Some(&channel),
     )?;
     let mut built = BTreeSet::new();
     let mut compiler_error = false;

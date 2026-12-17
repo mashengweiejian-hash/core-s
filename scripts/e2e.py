@@ -103,11 +103,14 @@ class Trial:
         require(self.verify(1)["l2"]["status"] == "NOT_RUN", "L2 ran without L1")
         require(self.core("query", self.symbol, "--snapshot", snap, rc=2)["status"] == "STALE", "stale")
         path.write_bytes(saved)
-        self.src.write_text(semantic)
+        self.src.write_bytes(semantic.encode())
         defect = self.verify(1)
         require(defect["status"] == "COUNTEREXAMPLE" and defect["l1"]["status"] == "PASS", "L2")
         ce = defect["l2"]["counterexample"]
         case_id = defect["l2"]["ce_id"]
+        if self.name == "starter":
+            cross = self.core("replay", case_id, "--rules", "v0.3", rc=2)
+            require(cross["l2"]["reason"] == "REPLAY_BINDING_CHANGED", "cross-rules replay")
         minimum = ce["minimal"]
         require(ce["shrink"]["confirmed"] and ce["shrink"]["shortlex_minimum"], "minimality")
         require(minimum["failure"]["root"] == ce["original"]["failure"]["root"], "origin changed")
@@ -115,7 +118,7 @@ class Trial:
             require(minimum["failure"]["observation"]["actual"]["release"] == [1, 2, 2], "double event")
         print(self.name, "COUNTEREXAMPLE", minimum["sequence"], minimum["failure"]["root"]["rule"], flush=True)
         require(self.core("replay", case_id, rc=1)["l2"]["reproduced"], "reproduction")
-        self.src.write_text(self.original)
+        self.src.write_bytes(self.original.encode())
         self.core("check")
         fixed = self.core("replay", case_id)
         require(fixed["status"] == "BOUNDED_PASS" and fixed["l2"]["ce_id"] == case_id, "replay")
