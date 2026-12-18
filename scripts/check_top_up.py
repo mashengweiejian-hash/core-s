@@ -83,4 +83,4 @@ if __name__ == "__main__":
     parser.add_argument("--evidence", type=Path)
     options = parser.parse_args()
     with tempfile.TemporaryDirectory() as d:
-        probe(Path(d), options.evidence)
+        probe(Path(d).resolve(), options.evidence)

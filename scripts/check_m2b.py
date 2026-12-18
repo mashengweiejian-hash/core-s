@@ -172,4 +172,4 @@ def main(folder):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as root:
-        main(Path(root))
+        main(Path(root).resolve())
