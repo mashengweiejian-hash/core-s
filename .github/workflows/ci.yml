@@ -41,6 +41,12 @@ jobs:
           "$PY" -B scripts/check_native.py
       - name: M2a public binding, match and cache cases
         run: "$PY -B scripts/check_m2a.py"
+      - name: M2b public writes, arithmetic and propagation
+        run: |
+          set -euo pipefail
+          rustfmt --edition 2021 --check scripts/m2b/top_up.rs
+          "$PY" -B scripts/check_m2b.py
+          "$PY" -B scripts/check_top_up.py
       - name: Local package integrity and version-only consumer
         run: "$PY -B scripts/package_check.py"
       - name: Four independent workspaces and counterexample replay

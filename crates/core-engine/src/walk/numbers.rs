@@ -8,6 +8,7 @@ use std::cmp::Ordering::{self, Equal, Greater, Less};
 use syn::BinOp;
 
 mod arithmetic;
+mod dynamic;
 mod stdlib;
 #[cfg(test)]
 mod tests;
@@ -182,50 +183,75 @@ impl Machine<'_> {
         let mut new = rhs.narrowed(&self.s);
         new.bounds = new.bounds.or(inherited);
         let fresh = self.s.domain.fresh(name);
-        if new.symbolic() {
-            let right = new.point(&mut self.s.domain).map_err(domain_error(at))?;
-            let index = self
-                .s
-                .domain
-                .intern(&fresh, new.low, new.high)
-                .map_err(domain_error(at))?;
-            self.s
-                .domain
-                .assume(Point { index, offset: 0 }, right, Equal)
-                .map_err(domain_error(at))?;
-            new.term = Some(Box::new(Term {
-                key: fresh.clone(),
-                offset: 0,
-            }));
-        }
+        let new = self.version(new, &fresh, at)?;
         self.s
             .trace
             .push(format!("write {fresh} <- {}", rhs.label()));
         self.s.locals[slot].1 = Val::Int(new);
         Ok(Val::Unit)
     }
+    pub(super) fn version(&mut self, mut new: Num, fresh: &str, at: Span) -> Run<Num> {
+        if new.symbolic() {
+            let right = new.point(&mut self.s.domain).map_err(domain_error(at))?;
+            let index = self
+                .s
+                .domain
+                .intern(fresh, new.low, new.high)
+                .map_err(domain_error(at))?;
+            self.s
+                .domain
+                .assume(Point { index, offset: 0 }, right, Equal)
+                .map_err(domain_error(at))?;
+            new.term = Some(Box::new(Term {
+                key: fresh.into(),
+                offset: 0,
+            }));
+        }
+        Ok(new)
+    }
     pub(super) fn compound(&mut self, f: &Function, b: &syn::ExprBinary) -> Run {
-        let Expr::Path(p) = &*b.left else {
-            return unknown(b.span(), "ASSIGN_TARGET");
+        let at = b.span();
+        enum Target {
+            Local(usize),
+            Leaf(usize, String),
+        }
+        // Resolve stable storage only. No user code or field load here.
+        let target = if let Expr::Path(p) = &*b.left {
+            let Some(i) = p.path.get_ident().and_then(|k| self.local(&k.to_string())) else {
+                return unknown(at, "ASSIGN_PLACE");
+            };
+            Target::Local(i)
+        } else if self.program.rules == Rules::V03 {
+            let Some((id, path)) = self.location_of(&b.left) else {
+                return unknown(at, "ASSIGN_TARGET");
+            };
+            Target::Leaf(id, path)
+        } else {
+            return unknown(at, "ASSIGN_TARGET");
         };
-        let Some(i) = p.path.get_ident().and_then(|k| self.local(&k.to_string())) else {
-            return unknown(b.span(), "ASSIGN_PLACE");
-        };
-        // Rust evaluates the RHS first for primitive compound assignments.
+        // Primitive assignment evaluates the RHS first. It may replace a
+        // parent. Read the current version only after successful evaluation.
         let Val::Int(rhs) = self.eval(f, &b.right)? else {
-            return unknown(b.span(), "ASSIGN_TYPE");
+            return unknown(at, "ASSIGN_TYPE");
         };
-        let Val::Int(lhs) = self.s.locals[i].1.clone() else {
-            return unknown(b.span(), "ASSIGN_TYPE");
+        let left = match &target {
+            Target::Leaf(id, path) => self.read_leaf(*id, path, at)?,
+            Target::Local(i) => self.s.locals[*i].1.clone(),
+        };
+        let Val::Int(lhs) = left else {
+            return unknown(at, "ASSIGN_TYPE");
         };
         let op: BinOp = if matches!(b.op, BinOp::AddAssign(_)) {
             syn::parse_quote!(+)
         } else {
             syn::parse_quote!(-)
         };
-        let Val::Int(res) = self.integer(&lhs, &rhs, &op, b.span())? else {
-            return unknown(b.span(), "ASSIGN_TYPE");
+        let Val::Int(value) = self.integer(&lhs, &rhs, &op, at)? else {
+            return unknown(at, "ASSIGN_TYPE");
         };
-        self.write_number(i, res, b.span())
+        match target {
+            Target::Leaf(id, path) => self.write_field(id, path, Val::Int(value), at),
+            Target::Local(i) => self.write_number(i, value, at),
+        }
     }
 }

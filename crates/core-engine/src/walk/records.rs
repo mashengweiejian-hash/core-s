@@ -3,7 +3,34 @@
 use super::*;
 use syn::{ExprField, Member};
 #[derive(Clone, Default, PartialEq)]
-pub(super) struct Record(BTreeMap<String, (String, Val)>);
+pub(super) struct Record(BTreeMap<String, (String, Val)>, String);
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Place {
+    root: usize,
+    path: String,
+}
+
+impl Place {
+    fn covers(&self, other: &Self) -> bool {
+        self.root == other.root
+            && (self.path.is_empty()
+                || self.path == other.path
+                || other
+                    .path
+                    .strip_prefix(&self.path)
+                    .is_some_and(|s| s.starts_with('.')))
+    }
+}
+fn join(base: &str, leaf: &str) -> String {
+    if base.is_empty() {
+        leaf.to_owned()
+    } else if leaf.is_empty() {
+        base.to_owned()
+    } else {
+        format!("{base}.{leaf}")
+    }
+}
 impl Record {
     pub(super) fn nested(&self) -> bool {
         self.0.keys().any(|k| k.contains('.'))
@@ -14,6 +41,15 @@ impl Machine<'_> {
         let Type::Path(t) = ty else {
             return unknown(ty.span(), "RECORD_TYPE");
         };
+        if self.program.rules == Rules::V03 {
+            if let Some(ty) = t.path.get_ident().map(ToString::to_string) {
+                if let Some(n) = Num::named(&ty, key) {
+                    let mut record = Record(BTreeMap::new(), key.to_owned());
+                    record.0.insert(String::new(), (ty, Val::Int(n)));
+                    return Ok(self.register(record));
+                }
+            }
+        }
         let target = self
             .program
             .resolve(&f.module, &t.path)
@@ -21,11 +57,54 @@ impl Machine<'_> {
         if !self.program.records.contains_key(&target) {
             return unknown(ty.span(), "UNSUPPORTED_SIGNATURE");
         }
-        let mut record = Record::default();
+        let mut record = Record(BTreeMap::new(), key.to_owned());
         self.layout(&target, key, "", &mut record, ty.span())?;
-        let id = self.s.records.len();
+        Ok(self.register(record))
+    }
+    fn register(&mut self, record: Record) -> Val {
+        let root = self.s.records.len();
         self.s.records.push(record);
-        Ok(Val::Record(id))
+        Val::Record(Place {
+            root,
+            path: String::new(),
+        })
+    }
+    pub(super) fn check_disjoint(args: &[Val], at: Span) -> Run<()> {
+        for (i, arg) in args.iter().enumerate() {
+            if let Val::Record(place) = arg {
+                if args[..i]
+                    .iter()
+                    .any(|v| matches!(v,Val::Record(p) if p.covers(place)||place.covers(p)))
+                {
+                    return unknown(at, "OVERLAPPING_MUT");
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn referent(&self, expr: &Expr) -> Option<(usize, String)> {
+        let Expr::Path(p) = expr else { return None };
+        let i = self.local(&p.path.get_ident()?.to_string())?;
+        let Val::Record(place) = &self.s.locals[i].1 else {
+            return None;
+        };
+        Some((place.root, place.path.clone()))
+    }
+    pub(super) fn location_of(&self, expr: &Expr) -> Option<(usize, String)> {
+        match expr {
+            Expr::Field(field) => self.projection(field),
+            Expr::Unary(u) if matches!(u.op, syn::UnOp::Deref(_)) => self.referent(&u.expr),
+            Expr::Paren(p) => self.location_of(&p.expr),
+            _ => None,
+        }
+    }
+    pub(super) fn borrow_mut(&self, expr: &Expr) -> Run {
+        if self.program.rules == Rules::V03 {
+            if let Some((root, path)) = self.location_of(expr) {
+                return Ok(Val::Record(Place { root, path }));
+            }
+        }
+        Ok(Val::Ref(self.place(expr)?))
     }
     fn layout(
         &mut self,
@@ -74,12 +153,9 @@ impl Machine<'_> {
             names.push(n.to_string());
             match &*current.base {
                 Expr::Path(p) if p.qself.is_none() => {
-                    let slot = self.local(&p.path.get_ident()?.to_string())?;
-                    let Val::Record(id) = self.s.locals[slot].1 else {
-                        return None;
-                    };
+                    let (root, base) = self.referent(&current.base)?;
                     names.reverse();
-                    return Some((id, names.join(".")));
+                    return Some((root, join(&base, &names.join("."))));
                 }
                 Expr::Field(n) if self.program.rules.supports_v2() && names.len() < 3 => {
                     current = n
@@ -96,14 +172,24 @@ impl Machine<'_> {
         }
     }
     pub(super) fn write_field(&mut self, id: usize, name: String, value: Val, at: Span) -> Run {
-        let Some((width, old)) = self.s.records[id].0.get_mut(&name) else {
+        let Some((width, _)) = self.s.records[id].0.get(&name) else {
             return unknown(at, "RECORD_FIELD");
         };
-        *old = match value {
-            Val::Int(n) if width != "bool" => Val::Int(n.typed(width)),
+        let next = match value {
+            Val::Int(n) if width != "bool" => {
+                let typed = n.typed(width);
+                if self.program.rules == Rules::V03 {
+                    let key = join(&self.s.records[id].1, &name);
+                    let fresh = self.s.domain.fresh(&key);
+                    Val::Int(self.version(typed, &fresh, at)?)
+                } else {
+                    Val::Int(typed)
+                }
+            }
             Val::Bool(b) if width == "bool" => Val::Bool(b),
             _ => return unknown(at, "RECORD_VALUE"),
         };
+        self.s.records[id].0.get_mut(&name).unwrap().1 = next;
         self.s.projected |= name.contains('.');
         Ok(Val::Unit)
     }
@@ -121,7 +207,7 @@ impl Machine<'_> {
             let Member::Named(n) = &field.member else {
                 return unknown(field.span(), "RECORD_MEMBER");
             };
-            let path = format!("{prefix}.{n}");
+            let path = join(prefix, &n.to_string());
             if let Expr::Struct(child) = &field.expr {
                 self.gather(f, &path, child, values)?
             } else {
@@ -141,10 +227,9 @@ impl Machine<'_> {
         self.gather(f, prefix, s, &mut values)?;
         let child = format!("{prefix}.");
         if values.is_empty()
-            || self.s.records[id]
-                .0
-                .keys()
-                .any(|name| name.starts_with(&child) && !values.contains_key(name))
+            || self.s.records[id].0.keys().any(|name| {
+                (prefix.is_empty() || name.starts_with(&child)) && !values.contains_key(name)
+            })
         {
             return unknown(s.span(), "PARTIAL_RECORD");
         }
@@ -152,5 +237,33 @@ impl Machine<'_> {
             self.write_field(id, name, v, s.span())?;
         }
         Ok(Val::Unit)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mutable_overlap_uses_whole_segments_and_root_identity() {
+        let p = |root, path: &str| {
+            Val::Record(Place {
+                root,
+                path: path.into(),
+            })
+        };
+        for (path, allowed) in [
+            ("a", false),
+            ("", false),
+            ("a.b", false),
+            ("a.bc", true),
+            ("a.b.c", false),
+            ("a.c", true),
+        ] {
+            let args = [p(0, "a.b"), p(0, path), p(1, "a.b")];
+            assert_eq!(
+                Machine::check_disjoint(&args, Span::call_site()).is_ok(),
+                allowed
+            );
+        }
     }
 }

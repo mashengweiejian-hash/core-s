@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
+mod sums;
 const MAX_SYMBOLS: usize = 48;
 type Limit = Result<(), &'static str>;
 
@@ -11,6 +12,8 @@ pub(super) struct Domain {
     names: BTreeMap<String, usize>,
     d: Vec<Vec<i128>>,
     generation: usize,
+    sums: Vec<sums::Sum>,
+    revisions: usize,
 }
 impl Default for Domain {
     fn default() -> Self {
@@ -18,6 +21,8 @@ impl Default for Domain {
             names: BTreeMap::new(),
             d: vec![vec![0]],
             generation: 0,
+            sums: vec![],
+            revisions: 0,
         }
     }
 }
@@ -75,6 +80,7 @@ impl Domain {
         if self.d[y][x] + limit < 0 {
             return Err("INFEASIBLE_BOUND");
         }
+        self.revisions += 1;
         for i in 0..self.d.len() {
             let left = self.d[i][x] + limit;
             for j in 0..self.d.len() {
@@ -99,7 +105,8 @@ impl Domain {
                 self.tighten(a.index, b.index, delta)?;
                 self.tighten(b.index, a.index, -delta)
             }
-        }
+        }?;
+        self.close_sums()
     }
     pub fn possible(&self, a: Point, b: Point, order: Ordering) -> bool {
         let (low, high) = self.range(a, b);

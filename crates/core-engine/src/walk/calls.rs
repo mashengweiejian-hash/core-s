@@ -3,7 +3,7 @@ use crate::resolve::ALLOC;
 use syn::visit::Visit;
 use syn::{ExprCall, FnArg, GenericArgument, Pat, PathArguments};
 
-fn plain_sum<'a>(
+pub(super) fn plain_sum<'a>(
     index: &Index,
     f: &Function,
     path: &'a syn::Path,
@@ -219,7 +219,7 @@ impl Machine<'_> {
         }
         if root {
             self.finish_root(end)?;
-            if self.program.rules.supports_v2()
+            if self.program.rules == Rules::V02
                 && !self.s.projected
                 && self.s.records.iter().any(|r| r.nested())
             {
@@ -328,12 +328,15 @@ impl Machine<'_> {
                 return unknown(c.span(), "MISSING_CONTRACT");
             }
         }
+        if self.program.rules == Rules::V03 {
+            Self::check_disjoint(&args, c.span())?;
+        }
         self.invoke(&target, g, Some(args))
     }
 }
 // Only scalar values, unit and fully indexed fieldless enums can be copied
 // out of a sum. The canonical enum path also anchors identity for `?`.
-fn payload(index: &Index, f: &Function, t: &Type) -> Option<String> {
+pub(super) fn payload(index: &Index, f: &Function, t: &Type) -> Option<String> {
     if simple(t) {
         return Some(quote::ToTokens::to_token_stream(t).to_string());
     }
@@ -361,68 +364,5 @@ impl<'ast> Visit<'ast> for BodyGuard {
     }
     fn visit_item(&mut self, _: &'ast syn::Item) {
         self.0 = Some("BLOCK_ITEM")
-    }
-}
-
-fn error_ty(index: &Index, f: &Function, t: &Type) -> Option<String> {
-    let Type::Path(p) = t else { return None };
-    if index.rules == Rules::V03 && plain_sum(index, f, &p.path, "Option").is_some() {
-        return Some("::Option".into());
-    }
-    let args = plain_sum(index, f, &p.path, "Result")?;
-    let ty = *args.get(1)?;
-    payload(index, f, ty)
-}
-fn output(index: &Index, f: &Function) -> Option<String> {
-    if let syn::ReturnType::Type(_, ty) = &f.body.sig.output {
-        error_ty(index, f, ty)
-    } else {
-        None
-    }
-}
-impl Machine<'_> {
-    pub(super) fn same_error(&self, f: &Function, operand: &Expr) -> bool {
-        let Some(dest) = output(self.program, f) else {
-            return false;
-        };
-        // Rust has already type-checked this body. Option propagation has no
-        // user conversion. eval still requires a modeled Some or None value.
-        if dest == "::Option" {
-            return true;
-        }
-        let source = match operand {
-            Expr::Path(p) => {
-                let Some(key) = p.path.get_ident() else {
-                    return false;
-                };
-                if self.s.locals[self.s.owner_floor..]
-                    .iter()
-                    .filter(|(s, _)| key == s)
-                    .count()
-                    != 1
-                {
-                    return false;
-                }
-                f.body.sig.inputs.iter().find_map(|a| match a {
-                    FnArg::Typed(t) if matches!(t.pat.as_ref(),Pat::Ident(p) if &p.ident==key) => {
-                        error_ty(self.program, f, &t.ty)
-                    }
-                    _ => None,
-                })
-            }
-            Expr::Call(c) => {
-                let Expr::Path(path) = &*c.func else {
-                    return false;
-                };
-                self.program
-                    .resolve(&f.module, &path.path)
-                    .ok()
-                    .and_then(|id| self.program.functions.get(&id))
-                    .and_then(|g| output(self.program, g))
-            }
-            Expr::Paren(p) => return self.same_error(f, &p.expr),
-            _ => None,
-        };
-        source == Some(dest)
     }
 }

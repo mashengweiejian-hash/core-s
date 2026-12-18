@@ -1,7 +1,7 @@
 use super::*;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Mode {
+pub(super) enum Mode {
     Plain,
     Checked,
     Saturating,
@@ -114,6 +114,13 @@ impl Machine<'_> {
         if a.exact() && matches!(op, BinOp::Add(_)) {
             return self.shift(&b, a.low, bounds, Mode::Plain, at);
         }
+        if self.program.rules == Rules::V03
+            && a.symbolic()
+            && b.symbolic()
+            && matches!(op, BinOp::Add(_) | BinOp::Sub(_))
+        {
+            return self.dynamic(&a, &b, matches!(op, BinOp::Sub(_)), Mode::Plain, at);
+        }
         let (low, high) = match op {
             BinOp::Sub(_) if a.symbolic() && b.symbolic() => {
                 let (x, y) = self.points(&a, &b, at)?;
@@ -215,6 +222,9 @@ impl Machine<'_> {
         }
         if !sub && n.exact() {
             return self.shift(&b, n.low, bounds, mode, at);
+        }
+        if self.program.rules == Rules::V03 {
+            return self.dynamic(&n, &b, sub, mode, at);
         }
         if mode == Mode::Checked {
             return unknown(at, "NON_CONSTANT_OFFSET");

@@ -9,6 +9,7 @@ mod loops;
 mod numbers;
 mod ownership;
 mod patterns;
+mod propagation;
 mod records;
 mod sums;
 mod values;
@@ -25,7 +26,7 @@ enum Val {
     Tag(String, String),
     Own(usize),
     Ref(usize),
-    Record(usize),
+    Record(records::Place),
     Moved,
     Sum(&'static str, Box<Val>),
 }
@@ -94,6 +95,8 @@ impl Index {
         let mut todo = vec![Vec::new()];
         let mut work = 0;
         let mut first_unknown = None;
+        let mut nested = false;
+        let mut projected = false;
         while let Some(choices) = todo.pop() {
             work += 1;
             let mut m = Machine {
@@ -118,6 +121,10 @@ impl Index {
             evidence.steps = evidence.steps.max(16384 - m.s.budget);
             match result {
                 Ok(v) => {
+                    if self.rules == Rules::V03 {
+                        nested |= m.s.records.iter().any(|r| r.nested());
+                        projected |= m.s.projected;
+                    }
                     evidence.exits.insert(v.label().to_owned());
                     for (arg, state) in m.s.terminals {
                         evidence.terminals.entry(arg).or_default().insert(state);
@@ -154,6 +161,19 @@ impl Index {
                     break;
                 }
             }
+        }
+        if nested
+            && !projected
+            && first_unknown.is_none()
+            && !report.diagnostics.iter().any(|d| d["symbol"] == root)
+        {
+            report.issue(
+                "UNKNOWN",
+                "RECORD_FIELD",
+                root,
+                location(&f.file, f.body.block.brace_token.span.close()),
+                &[root.to_owned()],
+            );
         }
         if let Some((why, at, path)) = first_unknown {
             report.issue("UNKNOWN", why, root, at, &path);

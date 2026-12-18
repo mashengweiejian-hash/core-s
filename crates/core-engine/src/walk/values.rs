@@ -66,6 +66,12 @@ impl Machine<'_> {
     }
 
     pub(super) fn eval(&mut self, f: &Function, e: &Expr) -> Run {
+        self.eval_value(f, e, true)
+    }
+
+    // Dynamic checked arithmetic is accepted in value position. Preserve
+    // the legacy refusal when the entire Option is silently discarded.
+    pub(super) fn eval_value(&mut self, f: &Function, e: &Expr, used: bool) -> Run {
         self.tick(e.span())?;
         match e {
             Expr::Path(p) => self.read(f, p),
@@ -81,7 +87,7 @@ impl Machine<'_> {
                 _ => unknown(l.span(), "LITERAL"),
             },
             Expr::Struct(s) => self.construct(f, s),
-            Expr::Paren(p) => self.eval(f, &p.expr),
+            Expr::Paren(p) => self.eval_value(f, &p.expr, used),
             Expr::Block(b) if b.label.is_none() => self.block(f, &b.block),
             Expr::ForLoop(l) if self.program.rules.supports_v2() && l.label.is_none() => {
                 self.range_loop(f, l)
@@ -98,7 +104,7 @@ impl Machine<'_> {
             Expr::Match(m) => self.switch(f, m),
             Expr::Assign(a) => self.assign(f, a),
             Expr::Field(field) => self.state_value(field),
-            Expr::Reference(r) if r.mutability.is_some() => Ok(Val::Ref(self.place(&r.expr)?)),
+            Expr::Reference(r) if r.mutability.is_some() => self.borrow_mut(&r.expr),
             Expr::Call(c) => self.call(f, c),
             Expr::Return(ret) => {
                 let v = match &ret.expr {
@@ -112,10 +118,10 @@ impl Machine<'_> {
                 Err(Signal::Return(v))
             }
             Expr::Try(t) => {
-                if !self.same_error(f, &t.expr) {
+                let Some(conversion) = self.propagation(f, &t.expr) else {
                     return unknown(t.span(), "ERROR_CONVERSION");
-                }
-                let v = self.eval(f, &t.expr)?;
+                };
+                let v = conversion.apply(self.eval(f, &t.expr)?, t.span())?;
                 self.s
                     .trace
                     .push(format!("?@{} {}", t.span().start().line, v.label()));
@@ -156,6 +162,12 @@ impl Machine<'_> {
                 {
                     match self.eval(f, &u.expr)? {
                         Val::Int(n) => Ok(Val::Int(n)),
+                        Val::Record(_) if self.program.rules == Rules::V03 => {
+                            let Some((id, name)) = self.referent(&u.expr) else {
+                                return unknown(u.span(), "DEREFERENCE");
+                            };
+                            self.read_leaf(id, &name, u.span())
+                        }
                         _ => unknown(u.span(), "DEREFERENCE"),
                     }
                 }
@@ -181,7 +193,7 @@ impl Machine<'_> {
                     unknown(i.span(), "INDEX_TYPE")
                 }
             }
-            Expr::MethodCall(m) => self.method(f, m),
+            Expr::MethodCall(m) => self.method(f, m, used),
             Expr::Macro(m) if m.mac.path.is_ident("panic") && m.mac.tokens.is_empty() => {
                 self.panic_risk(e.span(), "EXPLICIT_PANIC")
             }
@@ -229,7 +241,7 @@ impl Machine<'_> {
             _ => return unknown(b.span(), "UNMODELED_OPERATOR"),
         }))
     }
-    fn method(&mut self, f: &Function, m: &syn::ExprMethodCall) -> Run {
+    fn method(&mut self, f: &Function, m: &syn::ExprMethodCall, used: bool) -> Run {
         if m.turbofish.is_some() {
             return unknown(m.span(), "GENERIC_METHOD");
         }
@@ -335,6 +347,14 @@ impl Machine<'_> {
                 let Val::Int(b) = self.eval(f, &m.args[0])? else {
                     return unknown(at, "INTEGER_ARGUMENT");
                 };
+                if !used
+                    && self.program.rules == Rules::V03
+                    && matches!(name.as_str(), "checked_add" | "checked_sub")
+                    && !b.narrowed(&self.s).exact()
+                    && !(name == "checked_add" && n.narrowed(&self.s).exact())
+                {
+                    return unknown(at, "NON_CONSTANT_OFFSET");
+                }
                 self.safe_op(n, b, &name, at)
             }
             _ => unknown(at, "UNSUPPORTED_EXPRESSION"),

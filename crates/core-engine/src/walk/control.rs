@@ -24,7 +24,12 @@ impl Machine<'_> {
                     let Some(init) = &l.init else {
                         return unknown(l.span(), "UNINITIALIZED");
                     };
-                    let v = self.eval(f, &init.expr)?;
+                    let pat = if let Pat::Type(t) = &l.pat {
+                        &*t.pat
+                    } else {
+                        &l.pat
+                    };
+                    let v = self.eval_value(f, &init.expr, !matches!(pat, Pat::Wild(_)))?;
                     if let Some((_, alt)) = &init.diverge {
                         if !matches!(v, Val::Sum(..)) {
                             return unknown(l.span(), "LET_ELSE");
@@ -67,8 +72,9 @@ impl Machine<'_> {
                     }
                 }
                 Stmt::Expr(e, semi) => {
-                    let value = self.eval(f, e)?;
-                    if semi.is_none() && n + 1 == b.stmts.len() {
+                    let tail = semi.is_none() && n + 1 == b.stmts.len();
+                    let value = self.eval_value(f, e, tail)?;
+                    if tail {
                         return Ok(value);
                     }
                     self.dispose(value, e.span())?;

@@ -84,7 +84,15 @@ impl Machine<'_> {
         ))
     }
     pub(super) fn assign(&mut self, f: &Function, a: &syn::ExprAssign) -> Run {
-        if self.program.rules.supports_v2() {
+        if self.program.rules == Rules::V03 {
+            if let Some((root, path)) = self.location_of(&a.left) {
+                if let Expr::Struct(s) = &*a.right {
+                    return self.replace_branch(f, root, &path, s);
+                }
+                let v = self.eval(f, &a.right)?;
+                return self.write_field(root, path, v, a.span());
+            }
+        } else if self.program.rules.supports_v2() {
             if let (Expr::Field(field), Expr::Struct(s)) = (&*a.left, &*a.right) {
                 if let Some((id, name)) = self.projection(field) {
                     return self.replace_branch(f, id, &name, s);
