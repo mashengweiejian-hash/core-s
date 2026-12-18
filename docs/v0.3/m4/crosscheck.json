@@ -1,0 +1,41 @@
+{
+  "mac": {
+    "registration": "2149dba2f41af185a81e0f51a1df3fb83c959a3821a358c83b882980d620c49a",
+    "opening": "9b9593aeb935b4219d81c82cf0e8397791e61e4340f99bf7de52a64da79163e9",
+    "raw_manifest": "7d33df7124e8f31202cb2306735ee4f0365bd033302c107ea3deaf13c2ab6a14",
+    "sealed": "2026-12-18T13:38:52.487654+00:00",
+    "generated": "2026-12-18T13:42:15.645532+00:00",
+    "ended": "2026-12-18T14:31:41.220339+00:00",
+    "candidate": "17cdc90cb45b3098f1ed1ccc4b0219d1889648249e7b9348624367b1047b77d3",
+    "hot_success": [
+      2.1972920000000045,
+      2.077458999999976
+    ]
+  },
+  "linux": {
+    "registration": "2149dba2f41af185a81e0f51a1df3fb83c959a3821a358c83b882980d620c49a",
+    "opening": "9b9593aeb935b4219d81c82cf0e8397791e61e4340f99bf7de52a64da79163e9",
+    "raw_manifest": "5019a7b4187b2088b70975424579ff78e2969a0cce88b81e51df201a24e28f79",
+    "sealed": "2026-12-18T13:39:28.532069+00:00",
+    "generated": "2026-12-18T13:42:23.048025+00:00",
+    "ended": "2026-12-18T14:21:25.012997+00:00",
+    "candidate": "91960da67855940d35b17a3c50061ce69f48887ed6e73dc8b869b42bd72b2acc",
+    "hot_success": [
+      1.6499660000000063,
+      4.058492999999999
+    ]
+  },
+  "windows": {
+    "registration": "2149dba2f41af185a81e0f51a1df3fb83c959a3821a358c83b882980d620c49a",
+    "opening": "9b9593aeb935b4219d81c82cf0e8397791e61e4340f99bf7de52a64da79163e9",
+    "raw_manifest": "09a5643bea7b421a61c3da4d04741cbc7e2e0c03f7c9507c4ea51ac4eeb2ab56",
+    "sealed": "2026-12-18T13:41:06.614031+00:00",
+    "generated": "2026-12-18T13:42:25.987579+00:00",
+    "ended": "2026-12-18T14:23:57.175143+00:00",
+    "candidate": "a1e0e953d678eff9ef7d98315aa33295662549b7a38d036680defa0e32ed2fa0",
+    "hot_success": [
+      22.206200000000024,
+      7.439700000000016
+    ]
+  }
+}

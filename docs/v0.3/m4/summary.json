@@ -1,0 +1,141 @@
+{
+  "cases": [
+    "90a1bf94e8521da8b5f4b9b8e3a9a4d63a1d23f46dccf5340076222400b7222b"
+  ],
+  "truth": [
+    "b7bf6e867876da9e8772dbc70d0c08f2421783e5876fcc0bc28f2803808a4ba6"
+  ],
+  "platforms": {
+    "mac": {
+      "matrix": {
+        "G1": 8,
+        "G3": 70,
+        "G4": 24
+      },
+      "unchanged": true,
+      "complete": true,
+      "blocker_stage": null,
+      "last": [],
+      "differences": {
+        "UNKNOWN -> PASS": 27,
+        "UNKNOWN -> REJECT": 26,
+        "UNKNOWN -> UNKNOWN": 13,
+        "PASS -> PASS": 1,
+        "REJECT -> REJECT": 2,
+        "PASS -> UNKNOWN": 1
+      },
+      "suites": [
+        "sdk",
+        "rules",
+        "native",
+        "m2a",
+        "m2b",
+        "top_up",
+        "m2c",
+        "slices",
+        "m3",
+        "demos",
+        "v0.1",
+        "v0.2",
+        "v0.3"
+      ],
+      "history": {
+        "v0.1": {
+          "compared": 448,
+          "differences": []
+        },
+        "v0.2": {
+          "compared": 520,
+          "differences": []
+        },
+        "v0.3": {
+          "compared": 520,
+          "differences": []
+        }
+      },
+      "pairs": 117
+    },
+    "linux": {
+      "matrix": {
+        "G1": 8,
+        "G3": 70,
+        "G4": 24
+      },
+      "unchanged": true,
+      "complete": true,
+      "blocker_stage": null,
+      "last": [],
+      "differences": {
+        "UNKNOWN -> PASS": 27,
+        "UNKNOWN -> REJECT": 26,
+        "UNKNOWN -> UNKNOWN": 13,
+        "PASS -> PASS": 1,
+        "REJECT -> REJECT": 2,
+        "PASS -> UNKNOWN": 1
+      },
+      "suites": [
+        "sdk",
+        "rules",
+        "native",
+        "m2a",
+        "m2b",
+        "top_up",
+        "m2c",
+        "slices",
+        "m3",
+        "demos",
+        "v0.1",
+        "v0.3",
+        "v0.2"
+      ],
+      "history": {
+        "v0.1": {
+          "compared": 448,
+          "differences": []
+        },
+        "v0.2": {
+          "compared": 520,
+          "differences": []
+        },
+        "v0.3": {
+          "compared": 520,
+          "differences": []
+        }
+      },
+      "pairs": 117
+    },
+    "windows": {
+      "matrix": {
+        "G1": 8,
+        "G3": 70,
+        "G4": 24
+      },
+      "unchanged": true,
+      "complete": true,
+      "blocker_stage": null,
+      "last": [],
+      "differences": {
+        "UNKNOWN -> PASS": 27,
+        "UNKNOWN -> REJECT": 26,
+        "UNKNOWN -> UNKNOWN": 13,
+        "PASS -> PASS": 1,
+        "REJECT -> REJECT": 2,
+        "PASS -> UNKNOWN": 1
+      },
+      "suites": [
+        "sdk",
+        "rules",
+        "native",
+        "m2a",
+        "m2b",
+        "top_up",
+        "m2c",
+        "slices",
+        "m3",
+        "demos"
+      ],
+      "history": {},
+      "pairs": 117
+    }
+  }
+}
