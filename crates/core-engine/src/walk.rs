@@ -3,6 +3,7 @@
 use super::*;
 use syn::{spanned::Spanned, Expr, Type};
 mod calls;
+pub(super) use calls::plain_sum;
 mod control;
 mod difference;
 mod fold;
@@ -152,7 +153,9 @@ impl Index {
                         }
                     } else {
                         report.issue(code, why, root, location, &path);
-                        if code == "MUST_EXIT" && self.rules.supports_v2() {
+                        if (code == "MUST_EXIT" && self.rules.supports_v2())
+                            || (matches!(code, "ALLOC" | "PANIC") && self.replacements.is_some())
+                        {
                             report.diagnostics.last_mut().unwrap()["_witness"] =
                                 m.s.witness.unwrap_or_default();
                         }

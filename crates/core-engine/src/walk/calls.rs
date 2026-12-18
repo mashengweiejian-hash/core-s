@@ -3,7 +3,7 @@ use crate::resolve::ALLOC;
 use syn::visit::Visit;
 use syn::{ExprCall, FnArg, GenericArgument, Pat, PathArguments};
 
-pub(super) fn plain_sum<'a>(
+pub(crate) fn plain_sum<'a>(
     index: &Index,
     f: &Function,
     path: &'a syn::Path,
@@ -246,6 +246,9 @@ impl Machine<'_> {
             return unknown(c.span(), "SHADOWED_CALL");
         }
         // Complex temporary ordering in multi-argument calls is outside this release.
+        let direct = (self.program.replacements.is_some() && self.s.stack.len() == 1)
+            .then(|| self.live_call(f, c))
+            .flatten();
         let mut args = vec![];
         for e in &c.args {
             if args.iter().any(|v: &Val| v.id().is_some())
@@ -324,7 +327,15 @@ impl Machine<'_> {
         if self.program.rules == Rules::V03 {
             Self::check_disjoint(&args, c.span())?;
         }
-        self.invoke(&target, g, Some(args))
+        self.check_site(&target, c.span(), &args)?;
+        let result = self.invoke(&target, g, Some(args));
+        if matches!(result, Err(Signal::Stop("PANIC" | "ALLOC", _, _))) {
+            if let Some(mut site) = direct {
+                site["target"] = json!(target);
+                self.s.witness = Some(site);
+            }
+        }
+        result
     }
 }
 // Only scalar values, unit and fully indexed fieldless enums can be copied

@@ -39,7 +39,7 @@ fn cargo(args: &[&str], o: &Options, channel: Option<&Channel>) -> Result<Output
     if let Some(path) = &o.manifest {
         cmd.arg("--manifest-path").arg(path);
     }
-    cmd.output().map_err(|_| Fault("CARGO_START"))
+    crate::timed::output(cmd, o).map_err(|_| Fault("CARGO_START"))
 }
 pub fn metadata(o: &Options) -> Result<Project> {
     let output = cargo(&["metadata", "--format-version=1"], o, None)?;

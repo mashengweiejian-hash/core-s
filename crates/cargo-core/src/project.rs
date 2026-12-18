@@ -15,6 +15,7 @@ pub struct Project {
     pub pinned: BTreeSet<PathBuf>,
     pub target: PathBuf,
     pub graph: String,
+    pub replacements: Value,
     pub extra: BTreeSet<PathBuf>,
     pub adapters: BTreeMap<String, (String, String, PathBuf)>,
 }
@@ -222,6 +223,8 @@ impl Project {
             adapters,
             pinned: pinned_files,
             target: PathBuf::from(text(&m["target_directory"])?),
+            // Cargo already includes the root manifest in the input snapshot.
+            replacements: m["metadata"]["core"]["replacements"].clone(),
             graph: core_engine::digest(
                 serde_json::json!([
                     m["workspace_root"],

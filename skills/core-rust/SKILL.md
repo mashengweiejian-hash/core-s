@@ -41,3 +41,13 @@ python3 -I "$broker" replay "$ce_id"
 python3 -I "$broker" verify "$symbol" --seed 7
 ~~~
 原编号只能在保留同一路径、同一证据存储及兼容绑定时复用。改名后检查编译期 entry，旧编号若失效必须如实记录。受信执行方最后运行 `cargo test --workspace --frozen` 及项目原有静态检查。0 表示该命令通过，BOUNDED_PASS 只覆盖实际序列。1 表示拒绝或发现反例，2 表示未知、过期或绑定问题，3 表示工具或投影故障。私有诊断由本地维护者处理。
+
+## 开发版 M3 的受限建议
+
+仅对受信执行方的单次 check 启用新视图，其他命令继续使用原协议。不要跨规则复用快照。
+
+~~~sh
+CORE_AGENT_SCHEMA=core.agent.v2 python3 -I "$broker" check
+~~~
+
+仅接受公开策略授权的 `core.public.v2` 字段。用 `insert` 归还资源，用 `replace` 替换调用并保留实参顺序和错误传播。若状态为 `incomplete` 或 `disabled`，不能断言没有可用操作。`UNVERIFIED` 仍需行为验证，`BOUNDED_PASS` 仅覆盖适配器指定的输入域。由受信执行方复核快照、目标调用和修改，再按相同规则重跑 L1 与 L2。禁止根据候选列表自动覆盖源码或回传原始诊断。

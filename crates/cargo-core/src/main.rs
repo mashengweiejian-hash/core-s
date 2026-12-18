@@ -7,6 +7,7 @@ mod preview;
 mod project;
 mod snapshot;
 mod store;
+mod timed;
 mod trust;
 use core_engine::{Analysis, Report};
 use options::Options;
@@ -54,17 +55,19 @@ impl Session {
         };
         let r = &mut self.report;
         if build::check(&p, o, &s.id, r)? {
-            self.analysis = core_engine::check(
+            self.analysis = core_engine::check_with_operations(
                 &p.root,
                 p.units.values().cloned().collect(),
                 &s.sources,
                 &prior["database"],
                 o.rules,
+                o.agent_v2
+                    .then(|| core_engine::Advice::Discover(p.replacements.clone())),
                 r,
             );
         }
         if o.rules.supports_v2() {
-            preview::verify(&p, o, &s, r, &mut self.analysis.stats);
+            preview::verify(&p, o, &s, &tools, r, &mut self.analysis);
         }
         let end = build::metadata(o).map_err(|_| Error::Blocked("STALE"))?;
         if end.target != p.target
@@ -165,6 +168,9 @@ fn main() -> ExitCode {
         }
     };
     let (mut code, mut body) = job.report.finish(&job.id);
+    if o.agent_v2 {
+        body["schema"] = json!("core.agent.v2");
+    }
     body["command"] = json!(o.command);
     if job.stale {
         body["status"] = json!("STALE");

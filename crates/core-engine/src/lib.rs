@@ -1,4 +1,5 @@
 //! Rebind every build. Only successful L1 proof records may cross invocations.
+mod alternatives;
 mod declarations;
 mod imports;
 mod index;
@@ -94,6 +95,8 @@ struct Scope {
 #[derive(Default)]
 struct Index {
     rules: Rules,
+    replacements: Option<Value>,
+    trial: Option<CallCheck>,
     actions: BTreeMap<String, String>,
     private_modules: BTreeSet<String>,
     leaves: Vec<(String, String, Value)>,
@@ -117,10 +120,61 @@ pub fn check(
     rules: Rules,
     report: &mut Report,
 ) -> Analysis {
+    check_with_operations(root, units, sources, prior, rules, None, report)
+}
+
+/// Transient, path-local evidence. Neither variant can enter the ledger.
+pub enum Advice {
+    Discover(Value),
+    Recheck {
+        scope: String,
+        offset: usize,
+        symbol: String,
+        nonzero: Vec<usize>,
+    },
+}
+
+struct CallCheck {
+    scope: String,
+    offset: usize,
+    symbol: String,
+    nonzero: Vec<usize>,
+    seen: std::cell::Cell<bool>,
+}
+
+/// Only the explicitly negotiated view requests additional call witnesses.
+/// The policy never participates in the proof, ledger or reuse decision.
+pub fn check_with_operations(
+    root: &Path,
+    units: Vec<Unit>,
+    sources: &BTreeMap<PathBuf, String>,
+    prior: &Value,
+    rules: Rules,
+    advice: Option<Advice>,
+    report: &mut Report,
+) -> Analysis {
     let mut index = Index {
         rules,
         ..Index::default()
     };
+    match advice.filter(|_| rules == Rules::V03) {
+        Some(Advice::Discover(rows)) => index.replacements = Some(rows),
+        Some(Advice::Recheck {
+            scope,
+            offset,
+            symbol,
+            nonzero,
+        }) => {
+            index.trial = Some(CallCheck {
+                scope,
+                offset,
+                symbol,
+                nonzero,
+                seen: Default::default(),
+            })
+        }
+        None => (),
+    }
     for unit in units {
         let module = unit.name.clone();
         let src = unit.src.clone();
@@ -161,7 +215,19 @@ pub fn check(
         report.block("UNBOUND_SOURCE");
         return Analysis::default();
     }
-    index.certify(prior, report)
+    let result = index.certify(
+        if index.trial.is_some() {
+            &Value::Null
+        } else {
+            prior
+        },
+        report,
+    );
+    if index.trial.is_some_and(|check| !check.seen.get()) {
+        report.block("PREVIEW_SITE_NOT_EXECUTED");
+        return Analysis::default();
+    }
+    result
 }
 
 pub fn digest(data: impl AsRef<[u8]>) -> String {

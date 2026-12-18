@@ -13,9 +13,10 @@ pub struct Worker {
     tx: Sender<String>,
     rx: Receiver<Result<Value>>,
     end: Instant,
+    deadline: Option<Instant>,
 }
 impl Worker {
-    pub fn start(bin: &Path, dir: &Path) -> Result<(Self, Domain)> {
+    pub fn start(bin: &Path, dir: &Path, deadline: Option<Instant>) -> Result<(Self, Domain)> {
         let mut child = Command::new(bin)
             .current_dir(dir)
             .arg("--core-verify-v1")
@@ -55,11 +56,13 @@ impl Worker {
                 }
             }
         });
+        let end = Instant::now() + Duration::from_secs(60);
         let worker = Self {
             child,
             tx,
             rx,
-            end: Instant::now() + Duration::from_secs(60),
+            end: deadline.map_or(end, |d| d.min(end)),
+            deadline,
         };
         let domain = serde_json::from_value(worker.receive()?).map_err(|_| "ADAPTER_DOMAIN")?;
         Ok((worker, domain))
@@ -84,7 +87,7 @@ impl Worker {
         let (dummy, _) = mpsc::channel();
         self.tx = dummy;
         let end = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < end {
+        while Instant::now() < self.deadline.map_or(end, |d| d.min(end)) {
             if let Some(status) = self.child.try_wait().map_err(|_| "ADAPTER_EXIT")? {
                 return if status.success() {
                     Ok(())

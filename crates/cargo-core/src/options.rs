@@ -20,6 +20,12 @@ pub struct Options {
     pub preview_target: Option<std::path::PathBuf>,
     pub allowed: std::collections::BTreeSet<String>,
     pub seed: Option<u64>,
+    pub agent_v2: bool,
+    pub disabled: bool,
+    pub limit: Option<usize>,
+    pub timeout_ms: Option<u64>,
+    pub policy: Option<serde_json::Value>,
+    pub deadline: Option<std::time::Instant>,
 }
 
 impl Options {
@@ -81,10 +87,40 @@ impl Options {
                 "--allow-operation" => {
                     o.allowed.insert(value()?);
                 }
+                "--schema" if !o.agent_v2 && value()? == "core.agent.v2" => o.agent_v2 = true,
+                "--no-suggestions" => o.disabled = true,
+                "--preview-limit" if o.limit.is_none() => {
+                    o.limit = Some(
+                        value()?
+                            .parse()
+                            .ok()
+                            .filter(|n| *n <= 8)
+                            .ok_or(Fault("BAD_LIMIT"))?,
+                    )
+                }
+                "--preview-timeout-ms" if o.timeout_ms.is_none() => {
+                    o.timeout_ms = Some(
+                        value()?
+                            .parse()
+                            .ok()
+                            .filter(|n| *n <= 120000)
+                            .ok_or(Fault("BAD_TIMEOUT"))?,
+                    )
+                }
+                "--operation-policy" if o.policy.is_none() => {
+                    o.policy =
+                        Some(serde_json::from_str(&value()?).map_err(|_| Fault("BAD_POLICY"))?);
+                }
                 "--stats" => o.stats = true,
                 "--cold" => o.cold = true,
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
+        }
+        if (o.agent_v2 || o.disabled)
+            && (o.rules != core_engine::Rules::V03 || o.command != "check")
+            || (!o.agent_v2 && (o.limit.is_some() || o.policy.is_some() || o.timeout_ms.is_some()))
+        {
+            return Err(Fault("AGENT_VERSION"));
         }
         if !json {
             return Err(Fault("EXPECTED_JSON"));

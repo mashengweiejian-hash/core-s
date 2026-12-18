@@ -45,7 +45,7 @@ fn compile(p: &Project, o: &Options, s: &Snapshot, lib: &str) -> Result<PathBuf>
     if let Some(path) = &o.manifest {
         cmd.arg("--manifest-path").arg(path);
     }
-    let out = cmd.output().map_err(|_| "ADAPTER_BUILD_IO")?;
+    let out = crate::timed::output(cmd, o).map_err(|_| "ADAPTER_BUILD_IO")?;
     if !out.status.success() {
         return Err("ADAPTER_BUILD_FAILED");
     }
@@ -144,22 +144,25 @@ fn inner(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Result<Outcome> 
         .or_else(|| saved.as_ref()?.get("seed")?.as_u64())
         .ok_or("NO_SEED")?;
     let binary = compile(p, o, s, lib)?;
-    let result = core_verify::run(&Request {
-        binary: &binary,
-        cwd: dir,
-        subject: id,
-        snapshot: &s.id,
-        identity: &identity,
-        source: &source,
-        seed,
-        replay: saved.as_ref(),
-    })?;
+    let result = core_verify::run_until(
+        &Request {
+            binary: &binary,
+            cwd: dir,
+            subject: id,
+            snapshot: &s.id,
+            identity: &identity,
+            source: &source,
+            seed,
+            replay: saved.as_ref(),
+        },
+        o.deadline,
+    )?;
     let mut data = result.details;
     data["status"] = json!(result.status);
     if !sym["entry"].is_null() {
         data["entry"] = sym["entry"].clone();
     }
-    if let Some(record) = result.record {
+    if let Some(record) = result.record.filter(|_| o.preview_target.is_none()) {
         let ce = save(&store, &record)?;
         data["ce_id"] = json!(ce);
         data["command"] = json!(format!("cargo core replay {ce} --json"));

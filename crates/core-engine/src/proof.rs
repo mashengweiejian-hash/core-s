@@ -23,6 +23,7 @@ struct Ledger {
 #[derive(Default)]
 pub struct Analysis {
     pub database: Value,
+    pub root_ids: BTreeSet<String>,
     pub stats: Value,
 }
 
@@ -132,6 +133,9 @@ impl Index {
                 if self.rules.supports_v2() && issue["code"] == "MUST_EXIT" {
                     self.suggest(&mut issue, &pass.proofs, &pass.failed);
                 }
+                if let Some(policy) = &self.replacements {
+                    self.decorate(&mut issue, policy, &pass.proofs, &pass.failed);
+                }
                 r.diagnostics.push(issue);
             }
         }
@@ -154,8 +158,10 @@ impl Index {
         }
         let stats = json!({"executed":pass.executed,"visited":pass.visited,"reused":pass.reused,
             "invalidated":invalidated,"added":inputs.keys().filter(|k|!old.inputs.contains_key(*k)).collect::<Vec<_>>()});
+        let root_ids = pass.proofs.keys().cloned().collect();
         if !pass.failed.is_empty() {
             return Analysis {
+                root_ids,
                 database: Value::Null,
                 stats,
             };
@@ -167,6 +173,7 @@ impl Index {
         };
         let symbols = summaries(nodes, &ledger);
         Analysis {
+            root_ids,
             database: json!({"ledger":ledger,"symbols":symbols}),
             stats,
         }

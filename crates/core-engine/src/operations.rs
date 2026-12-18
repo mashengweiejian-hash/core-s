@@ -3,13 +3,13 @@
 use super::*;
 use syn::{FnArg, Pat, Type, Visibility};
 
-fn param(p: &FnArg) -> Option<(String, &Type)> {
+pub(super) fn param(p: &FnArg) -> Option<(String, &Type)> {
     let FnArg::Typed(t) = p else { return None };
     let Pat::Ident(i) = &*t.pat else { return None };
     Some((i.ident.to_string(), &t.ty))
 }
 impl Index {
-    fn ty_key(&self, f: &Function, t: &Type) -> Option<String> {
+    pub(super) fn ty_key(&self, f: &Function, t: &Type) -> Option<String> {
         match t {
             Type::Reference(r) => Some(format!(
                 "&{}{}",
@@ -30,7 +30,7 @@ impl Index {
             _ => None,
         }
     }
-    fn public_path(&self, site: &Function, key: &str) -> Option<String> {
+    pub(super) fn public_path(&self, site: &Function, key: &str) -> Option<String> {
         if self
             .private_modules
             .iter()

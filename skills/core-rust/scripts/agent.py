@@ -108,7 +108,73 @@ def l2_view(raw, rules):
     return info
 
 
+EFFECTS = {"no_alloc", "no_panic", "must_consume"}
+
+
+def canonical(rows):
+    # Filter first. Neither multiplicity nor internal traversal order is public.
+    return [json.loads(v) for v in sorted({json.dumps(x, sort_keys=True) for x in rows})]
+
+
+def suggestions(d, rules):
+    kind = "insert" if d["code"] == "MUST_EXIT" else "replace"
+    required = {"MUST_EXIT": "must_consume", "ALLOC": "no_alloc", "PANIC": "no_panic"}[d["code"]]
+    for op in d["available_operations"]:
+        if (op.get("symbol") not in rules["symbols"] or op.get("call_path") not in rules["paths"]
+                or op.get("kind") != kind or op.get("behavior") not in ("UNVERIFIED", "BOUNDED_PASS")):
+            continue
+        args, effects = op.get("arguments"), op.get("guarantees")
+        if (type(args) is not list or not set(args) <= rules["bindings"] or type(effects) is not list
+                or required not in effects or not set(effects) <= EFFECTS):
+            continue
+        if kind == "insert":
+            safe = operations({"available_operations": [op]}, rules)
+            if not safe:
+                continue
+            row = safe[0]
+        else:
+            if type(op.get("propagate")) is not bool:
+                continue
+            row = dict(symbol=op["symbol"], call_path=op["call_path"], arguments=args,
+                       propagate=op["propagate"])
+            if "nonzero" in op:
+                bounds = op["nonzero"]
+                if type(bounds) is not list or not all(type(i) is int and 0 <= i < len(args) for i in bounds):
+                    continue
+                row["nonzero"] = sorted(set(bounds))
+        row.update(kind=kind, guarantees=sorted(set(effects)), behavior=op["behavior"])
+        yield row
+
+
+def public_v2(j, rules):
+    require(j["command"] == "check" and j["status"] in STATUS)
+    errors = []
+    for d in j["diagnostics"]:
+        if d["severity"] == "warning":
+            continue
+        if d["source"] == "rustc":
+            errors.append({"code": "RUSTC"})
+            continue
+        if d.get("public_root") is not True or d.get("symbol") not in rules["symbols"]:
+            continue
+        item = {"symbol": d["symbol"], "code": d["code"] if d["code"] in CODES else "OTHER"}
+        if item["code"] in ("MUST_EXIT", "PANIC", "ALLOC"):
+            state = d.get("operations_status")
+            require(state in ("complete", "incomplete", "disabled"))
+            item.update(operation_scope="permitted_subset", operations_status=state,
+                        available_operations=canonical(suggestions(d, rules))
+                        if d.get("public_site") is True and state == "complete" else [])
+        errors.append(item)
+    out = dict(schema="core.public.v2", command="check", status=j["status"],
+               diagnostics=canonical(errors))
+    if valid(SNAPSHOT, j.get("snapshot")):
+        out["snapshot"] = j["snapshot"]
+    return out
+
+
 def project(j, rules):
+    if j["schema"] == "core.agent.v2":
+        return public_v2(j, rules)
     require(j["schema"] == "core.agent.v1" and j["command"] in COMMANDS and j["status"] in STATUS)
     out = dict(schema="core.public.v1", command=j["command"], status=j["status"])
     if valid(SNAPSHOT, j.get("snapshot")):
@@ -155,11 +221,20 @@ def run(argv):
     if rest:
         require(len(rest) == 2 and rest[0] == "--snapshot" and valid(SNAPSHOT, rest[1]))
         args.extend(rest)
+    version = os.environ.get("CORE_AGENT_SCHEMA", "core.agent.v1")
+    require(version in ("core.agent.v1", "core.agent.v2"))
+    if version == "core.agent.v2":
+        require(command == "check")
+        grant = {k: sorted(rules[k]) for k in ("symbols", "bindings", "paths", "terminals")}
+        args.extend(["--rules", "v0.3", "--schema", version, "--operation-policy",
+                     json.dumps(grant, separators=(",", ":"))])
     p = subprocess.run(["cargo", "core", *args, "--json"], capture_output=True,
                        stdin=subprocess.DEVNULL, timeout=180,
                        env=dict(os.environ, CARGO_NET_OFFLINE="true"))
     require(p.returncode in (0, 1, 2, 3))
-    value = project(json.loads(p.stdout), rules)
+    raw = json.loads(p.stdout)
+    require(raw["schema"] == version)
+    value = project(raw, rules)
     require(value["command"] == command)
     require((p.returncode == 0) == (value["status"] in {"PASS", "BOUNDED_PASS"}))
     return p.returncode, value

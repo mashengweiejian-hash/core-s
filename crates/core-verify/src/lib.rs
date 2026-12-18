@@ -135,8 +135,12 @@ fn search(
 }
 
 pub fn run(req: &Request) -> Result<Response> {
+    run_until(req, None)
+}
+
+pub fn run_until(req: &Request, deadline: Option<std::time::Instant>) -> Result<Response> {
     let terms = clauses(req.source)?;
-    let (worker, domain) = Worker::start(req.binary, req.cwd)?;
+    let (worker, domain) = Worker::start(req.binary, req.cwd, deadline)?;
     let alphabet = domain.alphabet(req.subject)?;
     let mut judge = Judge {
         subject: req.subject,

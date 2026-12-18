@@ -53,6 +53,11 @@ jobs:
           rustfmt --edition 2021 --check scripts/m2c/separator.rs scripts/m2c/net.rs
           "$PY" -B scripts/check_m2c.py
           "$PY" -B scripts/check_slices.py
+      - name: M3 public operations, isolated previews and private substitution
+        run: |
+          set -euo pipefail
+          rustfmt --edition 2021 --check scripts/m3/observe.rs
+          "$PY" -B scripts/check_m3.py
       - name: Local package integrity and version-only consumer
         run: "$PY -B scripts/package_check.py"
       - name: Four independent workspaces and counterexample replay
