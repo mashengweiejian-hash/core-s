@@ -54,15 +54,15 @@ impl Machine<'_> {
                                         .domain
                                         .intern(&name, size as i128, size as i128)
                                         .map_err(|why| Signal::Stop("UNKNOWN", why, a.span()))?;
-                                    return Ok(Val::Slice(key.into()));
+                                    return Ok(Val::Slice(key.into(), Kind::Array));
                                 }
                             }
                         }
                     }
                 }
                 if let Type::Slice(s) = r.elem.as_ref() {
-                    if matches!(s.elem.as_ref(),Type::Path(p) if p.path.is_ident("u8")) {
-                        return Ok(Val::Slice(key.into()));
+                    if let Some(kind) = Kind::element(&s.elem, self.program.rules) {
+                        return Ok(Val::Slice(key.into(), kind));
                     }
                 }
                 return unknown(ty.span(), "UNSUPPORTED_SLICE");
@@ -294,17 +294,10 @@ impl Machine<'_> {
             self.dispose(args.pop().unwrap(), c.span())?;
             return Ok(Val::Unit);
         }
-        let target = if matches!(
-            parts.join("::").as_str(),
-            "Box::new" | "std::boxed::Box::new"
-        ) && p.path.leading_colon.is_none()
-        {
-            ALLOC.to_owned()
-        } else {
-            self.program
-                .resolve(&f.module, &p.path)
-                .map_err(|why| Signal::Stop("UNKNOWN", why, c.span()))?
-        };
+        let target = self
+            .program
+            .call_target(&f.module, &p.path)
+            .map_err(|why| Signal::Stop("UNKNOWN", why, c.span()))?;
         if target == ALLOC {
             self.s.stack.push(target);
             if self.s.no_alloc {

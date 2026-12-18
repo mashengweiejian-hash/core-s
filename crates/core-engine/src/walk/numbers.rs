@@ -68,8 +68,11 @@ impl Num {
         n
     }
     pub fn byte(slice: &str, index: &Self, s: &Frame) -> Self {
+        Self::element("u8", slice, index, s)
+    }
+    pub fn element(ty: &str, slice: &str, index: &Self, s: &Frame) -> Self {
         let i = index.narrowed(s);
-        let mut n = Self::named("u8", &format!("{slice}[{}]", i.low)).unwrap();
+        let mut n = Self::named(ty, &format!("{slice}[{}]", i.low)).unwrap();
         if !i.exact() {
             n.term = None
         }

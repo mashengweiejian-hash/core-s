@@ -4,6 +4,25 @@ use syn::{Path, PathArguments};
 pub(super) const ALLOC: &str = "::std::boxed::Box::new";
 
 impl Index {
+    // Both the window grammar and the evaluator use the same reserved Box
+    // identity. Preserve the prelude shortcut of the older rule sets.
+    pub(super) fn call_target(&self, module: &str, path: &Path) -> Result<String, &'static str> {
+        if path.leading_colon.is_none() {
+            let parts = path
+                .segments
+                .iter()
+                .map(|s| s.ident.to_string())
+                .collect::<Vec<_>>();
+            if matches!(
+                parts.join("::").as_str(),
+                "Box::new" | "std::boxed::Box::new"
+            ) {
+                return Ok(ALLOC.into());
+            }
+        }
+        self.resolve(module, path)
+    }
+
     // The prefix selects exactly one package/module. A miss is never
     // retried against the workspace by the final segment of the name.
     pub(super) fn resolve(&self, module: &str, path: &Path) -> Result<String, &'static str> {

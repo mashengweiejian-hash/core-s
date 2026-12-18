@@ -184,9 +184,16 @@ impl Machine<'_> {
             Expr::Index(i) => {
                 let seq = self.eval(f, &i.expr)?;
                 let idx = self.eval(f, &i.index)?;
-                if let (Val::Slice(key), Val::Int(n)) = (seq, idx) {
+                if let (Val::Slice(key, kind), Val::Int(n)) = (seq, idx) {
                     if self.compare(&n, &Num::len(&key), i.span())? == Less {
-                        return Ok(Val::Int(Num::byte(&key, &n, &self.s)));
+                        // For a non-singleton index, no other read can be
+                        // assumed to select the same element. Keep its full
+                        // scalar range with a fresh comparison coordinate.
+                        if matches!(kind, Kind::Window(_)) && !n.narrowed(&self.s).exact() {
+                            let id = self.s.domain.fresh("window-item");
+                            return Ok(Val::Int(Num::named(kind.ty(), &id).unwrap()));
+                        }
+                        return Ok(Val::Int(Num::element(kind.ty(), &key, &n, &self.s)));
                     }
                     self.panic_risk(i.span(), "OUT_OF_BOUNDS")
                 } else {
@@ -194,7 +201,10 @@ impl Machine<'_> {
                 }
             }
             Expr::MethodCall(m) => self.method(f, m, used),
-            Expr::Macro(m) if m.mac.path.is_ident("panic") && m.mac.tokens.is_empty() => {
+            Expr::Macro(m)
+                if (m.mac.path.is_ident("panic") && m.mac.tokens.is_empty())
+                    || self.window_panic(&m.mac) =>
+            {
                 self.panic_risk(e.span(), "EXPLICIT_PANIC")
             }
             _ => unknown(e.span(), "UNSUPPORTED_EXPRESSION"),
@@ -210,6 +220,9 @@ impl Machine<'_> {
                 return Ok(a);
             }
             _ => {}
+        }
+        if let Val::Slice(key, Kind::Window(ty)) = &a {
+            return self.window_eq(key, ty, b);
         }
         let rhs = self.eval(f, &b.right)?;
         let ord = match (&a, &rhs) {
@@ -246,6 +259,17 @@ impl Machine<'_> {
             return unknown(m.span(), "GENERIC_METHOD");
         }
         let name = m.method.to_string();
+        if self.program.rules == Rules::V03 {
+            match name.as_str() {
+                "any" => return self.window_any(f, m),
+                "try_fold" => return self.try_fold(f, m),
+                "windows" => {
+                    self.window_source(f, m)?;
+                    return unknown(m.span(), "STORED_ITERATOR");
+                }
+                _ => {}
+            }
+        }
         let receiver = self.eval(f, &m.receiver)?;
         let at = m.span();
         if self.program.rules.supports_v2()
@@ -258,7 +282,9 @@ impl Machine<'_> {
             return self.combine(f, m, receiver);
         }
         match (receiver, name.as_str(), m.args.len()) {
-            (Val::Slice(key), "last", 0) if self.program.rules.supports_v2() => {
+            (Val::Slice(key, Kind::Array | Kind::Bytes), "last", 0)
+                if self.program.rules.supports_v2() =>
+            {
                 let len = Num::len(&key);
                 if self.compare(&len, &Num::constant(0), at)? == Equal {
                     Ok(Val::sum("None", Val::Unit))
@@ -287,11 +313,11 @@ impl Machine<'_> {
                 };
                 self.checked_factor(n, arg, &name, at)
             }
-            (Val::Slice(key), "len", 0) => Ok(Val::Int(Num::len(&key))),
-            (Val::Slice(key), "is_empty", 0) => Ok(Val::Bool(
+            (Val::Slice(key, _), "len", 0) => Ok(Val::Int(Num::len(&key))),
+            (Val::Slice(key, _), "is_empty", 0) => Ok(Val::Bool(
                 self.compare(&Num::len(&key), &Num::constant(0), at)? == Equal,
             )),
-            (Val::Slice(key), "first", 0) | (Val::Slice(key), "get", 1) => {
+            (Val::Slice(key, kind), "first", 0) | (Val::Slice(key, kind), "get", 1) => {
                 let n = if m.args.is_empty() {
                     Num::constant(0)
                 } else if let Val::Int(n) = self.eval(f, &m.args[0])? {
@@ -300,7 +326,10 @@ impl Machine<'_> {
                     return unknown(at, "INDEX_TYPE");
                 };
                 if self.compare(&n, &Num::len(&key), at)? == Less {
-                    Ok(Val::sum("Some", Val::Int(Num::byte(&key, &n, &self.s))))
+                    Ok(Val::sum(
+                        "Some",
+                        Val::Int(Num::element(kind.ty(), &key, &n, &self.s)),
+                    ))
                 } else {
                     Ok(Val::sum("None", Val::Unit))
                 }

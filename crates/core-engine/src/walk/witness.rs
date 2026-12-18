@@ -18,7 +18,7 @@ impl Machine<'_> {
             if n < f.body.sig.inputs.len()
                 && matches!(
                     val,
-                    Val::Int(_) | Val::Bool(_) | Val::Slice(_) | Val::Record(_)
+                    Val::Int(_) | Val::Bool(_) | Val::Slice(..) | Val::Record(_)
                 )
             {
                 live.push(n);

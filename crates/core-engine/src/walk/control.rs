@@ -79,7 +79,10 @@ impl Machine<'_> {
                     }
                     self.dispose(value, e.span())?;
                 }
-                Stmt::Macro(m) if m.mac.path.is_ident("panic") && m.mac.tokens.is_empty() => {
+                Stmt::Macro(m)
+                    if (m.mac.path.is_ident("panic") && m.mac.tokens.is_empty())
+                        || self.window_panic(&m.mac) =>
+                {
                     return self.panic_risk(m.span(), "EXPLICIT_PANIC")
                 }
                 _ => return unknown(s.span(), "UNSUPPORTED_STATEMENT"),

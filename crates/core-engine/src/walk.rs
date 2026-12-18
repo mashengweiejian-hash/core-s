@@ -5,6 +5,8 @@ use syn::{spanned::Spanned, Expr, Type};
 mod calls;
 mod control;
 mod difference;
+mod fold;
+mod iterators;
 mod loops;
 mod numbers;
 mod ownership;
@@ -13,7 +15,9 @@ mod propagation;
 mod records;
 mod sums;
 mod values;
+mod windows;
 mod witness;
+use iterators::Kind;
 use numbers::Num;
 use ownership::Object;
 
@@ -22,7 +26,7 @@ enum Val {
     Unit,
     Bool(bool),
     Int(Num),
-    Slice(String),
+    Slice(String, iterators::Kind),
     Tag(String, String),
     Own(usize),
     Ref(usize),

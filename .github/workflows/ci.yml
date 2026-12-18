@@ -47,6 +47,12 @@ jobs:
           rustfmt --edition 2021 --check scripts/m2b/top_up.rs
           "$PY" -B scripts/check_m2b.py
           "$PY" -B scripts/check_top_up.py
+      - name: M2c public window and reduction proofs and independent references
+        run: |
+          set -euo pipefail
+          rustfmt --edition 2021 --check scripts/m2c/separator.rs scripts/m2c/net.rs
+          "$PY" -B scripts/check_m2c.py
+          "$PY" -B scripts/check_slices.py
       - name: Local package integrity and version-only consumer
         run: "$PY -B scripts/package_check.py"
       - name: Four independent workspaces and counterexample replay

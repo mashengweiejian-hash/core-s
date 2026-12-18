@@ -20,7 +20,7 @@ impl Machine<'_> {
                         && p.path
                             .get_ident()
                             .and_then(|k| self.local(&k.to_string()))
-                            .is_some_and(|a| matches!(self.s.locals[a].1, Val::Slice(_)))
+                            .is_some_and(|a| matches!(self.s.locals[a].1, Val::Slice(..)))
                     {
                         return true;
                     }
@@ -70,7 +70,7 @@ impl Machine<'_> {
             Expr::Path(_) => self.eval(f, &l.expr)?,
             _ => return unknown(at, "ITERATOR"),
         };
-        let Val::Slice(k) = seq else {
+        let Val::Slice(k, Kind::Bytes | Kind::Array) = seq else {
             return unknown(at, "ITERATOR");
         };
         Ok((Num::constant(0), Num::len(&k), Some(k)))
