@@ -112,7 +112,7 @@ class Cases:
 
     def apply(self, name, src, site, op, scope, roots):
         with tempfile.TemporaryDirectory() as folder:
-            folder = Path(folder)
+            folder = Path(folder).resolve()
             work = folder / "examples" / self.t.work.name
             shutil.copytree(self.t.work, work)
             shutil.copytree(self.folder / "crates", folder / "crates")
@@ -351,7 +351,7 @@ def main():
     opts = parser.parse_args()
     for group in [paths, conditions, observe, privacy, business]:
         with tempfile.TemporaryDirectory() as tmp:
-            group(Cases(Path(tmp), group == business))
+            group(Cases(Path(tmp).resolve(), group == business))
     if opts.evidence:
         with opts.evidence.open("x", encoding="utf8") as output:
             json.dump(STATS, output, indent=2)
