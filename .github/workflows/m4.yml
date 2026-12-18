@@ -1,0 +1,58 @@
+name: M4 locked verification
+on:
+  push:
+    branches: [dev/v0.3-m4]
+    paths: [scripts/m4/registration.json]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sealed:
+    if: github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arm: linux
+            python: python3
+          - os: windows-latest
+            arm: windows
+            python: python
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 230
+    env:
+      PY: ${{ matrix.python }}
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch locked dependencies
+        run: '"$PY" -B scripts/ci.py prepare'
+      - name: Audit source, test packages, install and seal once
+        run: '"$PY" -Bu scripts/m4/seal.py'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: locks-${{ matrix.arm }}
+          path: ${{ runner.temp }}/m4/lock
+          if-no-files-found: error
+          retention-days: 10
+      - name: Wait for all three locks and examine with original binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$PY" -Bu scripts/m4/examine.py'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: observations-${{ matrix.arm }}
+          path: ${{ runner.temp }}/m4/out
+          if-no-files-found: error
+          retention-days: 10
