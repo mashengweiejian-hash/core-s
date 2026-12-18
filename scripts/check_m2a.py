@@ -183,6 +183,10 @@ also={path="bravo", package="other-bank"}"""))
              RUN+"{match 2u8{K=>panic!(),_=>{}}}")
         case("rebind-constant", "mod a{pub const A:u8=1;pub const B:u8=2;} use a::{B as K};"+
              RUN+"{match 2u8{K=>panic!(),_=>{}}}", "PANIC", trace=("arm 0",), fresh=True)
+        case("mutable-copy", SAFE+"pub fn run(x:Result<u8,u8>)->u8{match x{"
+             "Ok(mut n)|Err(mut n) if n<255=>{n=n+1;n},_=>0}}")
+        case("reassigned-copy", SAFE+"pub fn run(y:u8){if let Some(mut x)=y.checked_add(2){"
+             "x=0;if x<=y{panic!()}}}", "PANIC", trace=("write",))
         case("bool-or", SAFE+"pub fn run(b:bool){match b{true|false if b=>{},false|true=>{}}}")
         case("const", "const K:u8=9;"+SAFE+"pub fn run(x:Option<u8>){match x{Some(K)=>panic!(),_=>{}}}",
              "PANIC")

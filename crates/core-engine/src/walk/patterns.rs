@@ -101,7 +101,9 @@ impl Index {
     fn test(&self, f: &Function, p: &Pat, inner: bool) -> Run<Test> {
         match p {
             Pat::Wild(_) => Ok(Test::Any),
-            Pat::Ident(i) if i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none() => {
+            // `mut x` owns a local copy. Only `ref` and `ref mut` introduce
+            // aliases. Rustc checks that or-patterns agree on binding modes.
+            Pat::Ident(i) if i.by_ref.is_none() && i.subpat.is_none() => {
                 self.path_test(f, &syn::Path::from(i.ident.clone()), true)
             }
             Pat::Path(p) if p.qself.is_none() => self.path_test(f, &p.path, false),
