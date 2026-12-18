@@ -30,6 +30,18 @@ impl<'ast> Visit<'ast> for Bindings<'_> {
         );
         visit::visit_path(self, p);
     }
+    fn visit_pat_ident(&mut self, p: &'ast syn::PatIdent) {
+        // syn represents bare constants and imported unit variants as identifiers.
+        if self.index.rules == Rules::V03 {
+            if let Ok(key) = self
+                .index
+                .resolve(self.module, &syn::Path::from(p.ident.clone()))
+            {
+                self.names.push(key);
+            }
+        }
+        visit::visit_pat_ident(self, p);
+    }
     fn visit_expr_call(&mut self, c: &'ast syn::ExprCall) {
         if let Expr::Path(p) = &*c.func {
             let target = self.index.resolve(self.module, &p.path).ok();

@@ -3,11 +3,25 @@ use crate::resolve::ALLOC;
 use syn::visit::Visit;
 use syn::{ExprCall, FnArg, GenericArgument, Pat, PathArguments};
 
-fn plain_sum<'a>(path: &'a syn::Path, tag: &str) -> Option<Vec<&'a Type>> {
-    if path.segments.len() != 1 || path.leading_colon.is_some() || path.segments[0].ident != tag {
+fn plain_sum<'a>(
+    index: &Index,
+    f: &Function,
+    path: &'a syn::Path,
+    tag: &str,
+) -> Option<Vec<&'a Type>> {
+    if index.rules == Rules::V03 {
+        let mut base = path.clone();
+        base.segments.last_mut()?.arguments = PathArguments::None;
+        if index.resolve(&f.module, &base).ok()? != format!("::{tag}") {
+            return None;
+        }
+    } else if path.segments.len() != 1
+        || path.leading_colon.is_some()
+        || path.segments[0].ident != tag
+    {
         return None;
     }
-    let PathArguments::AngleBracketed(args) = &path.segments[0].arguments else {
+    let PathArguments::AngleBracketed(args) = &path.segments.last()?.arguments else {
         return None;
     };
     args.args
@@ -66,16 +80,18 @@ impl Machine<'_> {
                         return Ok(Val::Unit);
                     }
                 }
-                if let Some(args) = plain_sum(p, "Result") {
-                    if args.len() != 2 || !args.iter().all(|t| simple(t)) {
+                if let Some(args) = plain_sum(self.program, f, p, "Result") {
+                    if args.len() != 2
+                        || !args.iter().all(|t| payload(self.program, f, t).is_some())
+                    {
                         return unknown(t.span(), "RESULT_PAYLOAD");
                     }
                     let ok = self.flag(&format!("{key}.is_ok"))?;
                     let payload = self.input(f, args[usize::from(!ok)], key)?;
                     return Ok(Val::sum(if ok { "Ok" } else { "Err" }, payload));
                 }
-                if let Some(args) = plain_sum(p, "Option") {
-                    if args.len() != 1 || !simple(args[0]) {
+                if let Some(args) = plain_sum(self.program, f, p, "Option") {
+                    if args.len() != 1 || payload(self.program, f, args[0]).is_none() {
                         return unknown(t.span(), "OPTION_PAYLOAD");
                     }
                     if self.flag(&format!("{key}.is_some"))? {
@@ -239,16 +255,28 @@ impl Machine<'_> {
             }
             args.push(self.eval(f, e)?);
         }
-        if let Some(name) = p.path.get_ident() {
-            for tag in ["Some", "Ok", "Err"] {
-                if name == tag && args.len() == 1 {
-                    let value = args.pop().unwrap();
-                    if value.id().is_some() || matches!(value, Val::Record(_)) {
-                        return unknown(c.span(), "RESOURCE_CONTAINER");
-                    }
-                    return Ok(Val::sum(tag, value));
+        let constructor = if self.program.rules == Rules::V03 {
+            match self.program.resolve(&f.module, &p.path).as_deref() {
+                Ok("::Option::Some") => Some("Some"),
+                Ok("::Result::Ok") => Some("Ok"),
+                Ok("::Result::Err") => Some("Err"),
+                Ok("::drop") if args.len() == 1 => {
+                    self.dispose(args.pop().unwrap(), c.span())?;
+                    return Ok(Val::Unit);
                 }
+                _ => None,
             }
+        } else {
+            ["Some", "Ok", "Err"]
+                .into_iter()
+                .find(|name| p.path.is_ident(*name))
+        };
+        if let Some(tag) = constructor.filter(|_| args.len() == 1) {
+            let value = args.pop().unwrap();
+            if value.id().is_some() || matches!(value, Val::Record(_)) {
+                return unknown(c.span(), "RESOURCE_CONTAINER");
+            }
+            return Ok(Val::sum(tag, value));
         }
         let parts: Vec<_> = p
             .path
@@ -303,6 +331,23 @@ impl Machine<'_> {
         self.invoke(&target, g, Some(args))
     }
 }
+// Only scalar values, unit and fully indexed fieldless enums can be copied
+// out of a sum. The canonical enum path also anchors identity for `?`.
+fn payload(index: &Index, f: &Function, t: &Type) -> Option<String> {
+    if simple(t) {
+        return Some(quote::ToTokens::to_token_stream(t).to_string());
+    }
+    if index.rules == Rules::V03 {
+        if let Type::Path(p) = t {
+            let id = index.resolve(&f.module, &p.path).ok()?;
+            if p.qself.is_none() && index.enums.contains_key(&id) {
+                return Some(id);
+            }
+        }
+    }
+    None
+}
+
 fn simple(t: &Type) -> bool {
     matches!(t,Type::Tuple(x) if x.elems.is_empty())
         || matches!(t,Type::Path(x) if x.path.get_ident().is_some_and(|i|core_spec::scalar(&i.to_string())))
@@ -319,22 +364,32 @@ impl<'ast> Visit<'ast> for BodyGuard {
     }
 }
 
-fn error_ty(t: &Type) -> Option<String> {
+fn error_ty(index: &Index, f: &Function, t: &Type) -> Option<String> {
     let Type::Path(p) = t else { return None };
-    let args = plain_sum(&p.path, "Result")?;
+    if index.rules == Rules::V03 && plain_sum(index, f, &p.path, "Option").is_some() {
+        return Some("::Option".into());
+    }
+    let args = plain_sum(index, f, &p.path, "Result")?;
     let ty = *args.get(1)?;
-    simple(ty).then(|| quote::ToTokens::to_token_stream(ty).to_string())
+    payload(index, f, ty)
 }
-fn output(f: &Function) -> Option<String> {
+fn output(index: &Index, f: &Function) -> Option<String> {
     if let syn::ReturnType::Type(_, ty) = &f.body.sig.output {
-        error_ty(ty)
+        error_ty(index, f, ty)
     } else {
         None
     }
 }
 impl Machine<'_> {
     pub(super) fn same_error(&self, f: &Function, operand: &Expr) -> bool {
-        let Some(dest) = output(f) else { return false };
+        let Some(dest) = output(self.program, f) else {
+            return false;
+        };
+        // Rust has already type-checked this body. Option propagation has no
+        // user conversion. eval still requires a modeled Some or None value.
+        if dest == "::Option" {
+            return true;
+        }
         let source = match operand {
             Expr::Path(p) => {
                 let Some(key) = p.path.get_ident() else {
@@ -350,7 +405,7 @@ impl Machine<'_> {
                 }
                 f.body.sig.inputs.iter().find_map(|a| match a {
                     FnArg::Typed(t) if matches!(t.pat.as_ref(),Pat::Ident(p) if &p.ident==key) => {
-                        error_ty(&t.ty)
+                        error_ty(self.program, f, &t.ty)
                     }
                     _ => None,
                 })
@@ -363,7 +418,7 @@ impl Machine<'_> {
                     .resolve(&f.module, &path.path)
                     .ok()
                     .and_then(|id| self.program.functions.get(&id))
-                    .and_then(output)
+                    .and_then(|g| output(self.program, g))
             }
             Expr::Paren(p) => return self.same_error(f, &p.expr),
             _ => None,

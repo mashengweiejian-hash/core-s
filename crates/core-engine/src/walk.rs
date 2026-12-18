@@ -8,6 +8,7 @@ mod difference;
 mod loops;
 mod numbers;
 mod ownership;
+mod patterns;
 mod records;
 mod sums;
 mod values;

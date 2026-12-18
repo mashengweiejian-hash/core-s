@@ -16,11 +16,19 @@ impl Machine<'_> {
                     _ => Ok(v.clone()),
                 };
             }
-            if key == "None" {
+            if key == "None" && self.program.rules != Rules::V03 {
                 return Ok(Val::sum("None", Val::Unit));
             }
         }
         if let Ok(id) = self.program.resolve(&f.module, &p.path) {
+            if self.program.rules == Rules::V03 {
+                if id == "::Option::None" {
+                    return Ok(Val::sum("None", Val::Unit));
+                }
+                if let Some((ty, tag)) = self.program.variant(&id) {
+                    return Ok(Val::Tag(ty.into(), tag.into()));
+                }
+            }
             if let Some((ty, k)) = self.program.constants.get(&id) {
                 return Ok(Val::Int(Num::constant(*k).typed(ty)));
             }
@@ -113,6 +121,11 @@ impl Machine<'_> {
                     .push(format!("?@{} {}", t.span().start().line, v.label()));
                 match v {
                     Val::Sum("Ok", payload) => Ok(*payload),
+                    Val::Sum("Some", payload) if self.program.rules == Rules::V03 => Ok(*payload),
+                    Val::Sum("None", _) if self.program.rules == Rules::V03 => {
+                        self.s.insertion = Some((t.span(), "try"));
+                        Err(Signal::Return(v))
+                    }
                     Val::Sum("Err", _) => {
                         self.s.insertion = Some((t.span(), "try"));
                         Err(Signal::Return(v))

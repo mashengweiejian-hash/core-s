@@ -21,14 +21,35 @@ impl Index {
         let first = parts.first().ok_or("EMPTY_PATH")?;
         let scope = &self.scopes[module];
         let mut imported = false;
+        let grouped = scope.grouped.get(first);
+        if let Some((canonical, _)) = grouped {
+            if parts.len() == 1 {
+                return Ok(canonical.clone());
+            }
+        }
         if let Some(prefix) = scope.aliases.get(first) {
             let mut target = prefix.clone();
             target.extend(parts.into_iter().skip(1));
             parts = target;
             imported = true;
         }
+        self.resolve_parts(module, parts, imported && grouped.is_none())
+    }
+
+    pub(super) fn resolve_parts(
+        &self,
+        module: &str,
+        mut parts: Vec<String>,
+        imported: bool,
+    ) -> Result<String, &'static str> {
+        let scope = &self.scopes[module];
         let krate = module.split("::").next().unwrap();
         let deps = &self.units[krate].deps;
+        if self.rules == super::Rules::V03 && !deps.contains_key(&parts[0]) {
+            if let Some(key) = standard(&parts) {
+                return Ok(key.into());
+            }
+        }
         let absolute = parts[0].is_empty();
         if absolute {
             if parts.join("::") == ALLOC {
@@ -73,5 +94,39 @@ impl Index {
         } else {
             format!("{base}::{}", parts[i..].join("::"))
         })
+    }
+}
+
+// Exact identities only. The synthetic leading :: cannot collide with a Cargo unit.
+pub(super) fn standard(parts: &[String]) -> Option<&'static str> {
+    let path = parts.join("::");
+    let qualified = path.strip_prefix("::").unwrap_or(&path);
+    if let Some(p) = qualified
+        .strip_prefix("core::")
+        .or_else(|| qualified.strip_prefix("std::"))
+    {
+        return match p {
+            "option" => Some("::core::option"),
+            "result" => Some("::core::result"),
+            "option::Option" => Some("::Option"),
+            "option::Option::Some" => Some("::Option::Some"),
+            "option::Option::None" => Some("::Option::None"),
+            "result::Result" => Some("::Result"),
+            "result::Result::Ok" => Some("::Result::Ok"),
+            "result::Result::Err" => Some("::Result::Err"),
+            "boxed::Box" if qualified.starts_with("std::") => Some("::std::boxed::Box"),
+            "boxed::Box::new" if qualified.starts_with("std::") => Some(ALLOC),
+            "mem::drop" => Some("::drop"),
+            _ => None,
+        };
+    }
+    match path.as_str() {
+        "Option" => Some("::Option"),
+        "Some" | "Option::Some" => Some("::Option::Some"),
+        "None" | "Option::None" => Some("::Option::None"),
+        "Result" => Some("::Result"),
+        "Ok" | "Result::Ok" => Some("::Result::Ok"),
+        "Err" | "Result::Err" => Some("::Result::Err"),
+        _ => None,
     }
 }

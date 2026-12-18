@@ -1,5 +1,6 @@
 //! Rebind every build. Only successful L1 proof records may cross invocations.
 mod declarations;
+mod imports;
 mod index;
 mod operations;
 mod proof;
@@ -85,6 +86,8 @@ struct Function {
 }
 #[derive(Default)]
 struct Scope {
+    // Alias -> canonical Cargo symbol and the source interval of this leaf.
+    grouped: BTreeMap<String, (String, Value)>,
     aliases: BTreeMap<String, Vec<String>>,
     locals: BTreeSet<String>,
 }
@@ -93,6 +96,7 @@ struct Index {
     rules: Rules,
     actions: BTreeMap<String, String>,
     private_modules: BTreeSet<String>,
+    leaves: Vec<(String, String, Value)>,
     scopes: BTreeMap<String, Scope>,
     functions: BTreeMap<String, Function>,
     constants: BTreeMap<String, (String, i128)>,
@@ -123,6 +127,7 @@ pub fn check(
         index.units.insert(module.clone(), unit);
         index.file(root, &module, &src, report);
     }
+    index.bind_groups(report);
     index.validate_declarations(report);
     for (name, f) in &index.functions {
         if let Some(c) = &f.contract {

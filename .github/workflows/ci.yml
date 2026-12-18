@@ -39,6 +39,8 @@ jobs:
           "$PY" -B scripts/check_sdk.py
           "$PY" -B scripts/check_rules.py
           "$PY" -B scripts/check_native.py
+      - name: M2a public binding, match and cache cases
+        run: "$PY -B scripts/check_m2a.py"
       - name: Local package integrity and version-only consumer
         run: "$PY -B scripts/package_check.py"
       - name: Four independent workspaces and counterexample replay

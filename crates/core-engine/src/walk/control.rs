@@ -111,6 +111,10 @@ impl Machine<'_> {
         }
     }
     fn pattern(&mut self, f: &Function, p: &Pat, v: &Val) -> Run<bool> {
+        if self.program.rules == Rules::V03 {
+            let alternatives = self.program.alternatives(f, p)?;
+            return self.select(&alternatives, v, p.span());
+        }
         match (p, v) {
             (Pat::Wild(_), _) => Ok(true),
             (Pat::Lit(l), Val::Bool(b)) => {
@@ -172,7 +176,7 @@ impl Machine<'_> {
     pub(super) fn switch(&mut self, f: &Function, e: &syn::ExprMatch) -> Run {
         if e.arms
             .iter()
-            .any(|a| a.guard.is_some() || !a.attrs.is_empty())
+            .any(|a| (self.program.rules != Rules::V03 && a.guard.is_some()) || !a.attrs.is_empty())
         {
             return unknown(e.span(), "MATCH_GUARD");
         }
@@ -180,9 +184,31 @@ impl Machine<'_> {
         if value.id().is_some() {
             return unknown(e.span(), "RESOURCE_PATTERN");
         }
+        let plans = if self.program.rules == Rules::V03 {
+            Some(self.program.match_plan(f, e, &value)?)
+        } else {
+            None
+        };
         for (i, arm) in e.arms.iter().enumerate() {
             let base = self.s.locals.len();
-            if self.pattern(f, &arm.pat, &value)? {
+            let matched = if let Some(tests) = &plans {
+                self.select(&tests[i], &value, arm.pat.span())?
+            } else {
+                self.pattern(f, &arm.pat, &value)?
+            };
+            if matched {
+                if let Some((_, guard)) = &arm.guard {
+                    let pass = self.boolean(f, guard)?;
+                    self.s.trace.push(format!(
+                        "guard@{} arm {i}={pass}",
+                        guard.span().start().line
+                    ));
+                    if !pass {
+                        // Drop the pattern bindings, retain the path constraints.
+                        self.cleanup(base, arm.span())?;
+                        continue;
+                    }
+                }
                 self.s
                     .trace
                     .push(format!("match@{} arm {i}", e.span().start().line));

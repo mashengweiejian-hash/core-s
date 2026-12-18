@@ -1,5 +1,5 @@
 use super::*;
-use syn::{spanned::Spanned, Item, UseTree, Visibility};
+use syn::{spanned::Spanned, Item, Visibility};
 
 use core_spec::scalar;
 use quote::ToTokens;
@@ -24,23 +24,6 @@ fn plain(a: &syn::Attribute) -> bool {
     a.path().is_ident("doc")
         && matches!(&a.meta,syn::Meta::NameValue(m) if matches!(&m.value,syn::Expr::Lit(_)))
 }
-fn import(tree: &UseTree, mut parts: Vec<String>) -> Option<(String, Vec<String>)> {
-    let (leaf, alias) = match tree {
-        UseTree::Path(p) => {
-            parts.push(p.ident.to_string());
-            return import(&p.tree, parts);
-        }
-        UseTree::Name(n) => (&n.ident, &n.ident),
-        UseTree::Rename(r) => (&r.ident, &r.rename),
-        _ => return None,
-    };
-    if leaf == "self" || alias == "_" {
-        return None;
-    }
-    parts.push(leaf.to_string());
-    Some((alias.to_string(), parts))
-}
-
 impl Index {
     pub(super) fn file(&mut self, root: &Path, module: &str, src: &Path, r: &mut Report) {
         let Ok(relative) = src.strip_prefix(root) else {
@@ -203,15 +186,58 @@ impl Index {
                     if u.leading_colon.is_some() {
                         parts.push(String::new());
                     }
-                    let Some((alias, target)) = import(&u.tree, parts) else {
-                        block(r, "UNSUPPORTED_IMPORT");
-                        continue;
-                    };
-                    if reserved(&alias)
-                        || scope.locals.contains(&alias)
-                        || scope.aliases.insert(alias, target).is_some()
+                    let mut leaves = Vec::new();
+                    if let Err(span) =
+                        imports::flatten(&u.tree, parts, self.rules, false, &mut leaves)
                     {
-                        block(r, "SHADOWED_IMPORT");
+                        if self.rules == Rules::V03 {
+                            r.issue(
+                                "UNKNOWN",
+                                "UNSUPPORTED_IMPORT",
+                                module,
+                                location(file, span),
+                                &[],
+                            );
+                        } else {
+                            block(r, "UNSUPPORTED_IMPORT");
+                        }
+                        continue;
+                    }
+                    for imports::Leaf {
+                        alias,
+                        parts,
+                        span,
+                        grouped,
+                    } in leaves
+                    {
+                        let same_dep = grouped
+                            && self.units[krate].deps.contains_key(&alias)
+                            && parts.join("::").trim_start_matches("::") == alias;
+                        let same_builtin = grouped
+                            && !self.units[krate].deps.contains_key(&parts[0])
+                            && resolve::standard(&parts).is_some_and(|key| {
+                                key.rsplit("::").next() == Some(alias.as_str())
+                                    && !self.units[krate].deps.contains_key(&alias)
+                            });
+                        if (reserved(&alias) && !same_dep && !same_builtin)
+                            || scope.locals.contains(&alias)
+                            || scope.aliases.insert(alias.clone(), parts).is_some()
+                        {
+                            if grouped {
+                                r.issue(
+                                    "UNKNOWN",
+                                    "SHADOWED_IMPORT",
+                                    module,
+                                    location(file, span),
+                                    &[],
+                                );
+                            } else {
+                                block(r, "SHADOWED_IMPORT");
+                            }
+                        } else if grouped {
+                            self.leaves
+                                .push((module.into(), alias, location(file, span)));
+                        }
                     }
                 }
                 Item::Mod(m) => {
