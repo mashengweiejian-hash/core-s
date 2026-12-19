@@ -1,0 +1,46 @@
+name: M1 isolation and arithmetic
+on:
+  push:
+    branches: [dev/v0.4-m0-m1]
+    paths:
+      - 'crates/**'
+      - 'scripts/v04/**'
+      - '.github/workflows/m1-controls.yml'
+permissions:
+  contents: read
+jobs:
+  controls:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+      CARGO_BUILD_JOBS: '2'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: "$PY -B scripts/ci.py prepare"
+      - run: "$PY -B scripts/ci.py install"
+      - name: Public arithmetic, ordinary Rust plus incremental and clean L1
+        run: "$PY -Bu scripts/v04/arithmetic.py"
+      - name: Native event witnesses, cold identity checks, capacity and integrity
+        run: |
+          set -euo pipefail
+          rustfmt --edition 2021 --check scripts/v04/cargo_observer.rs
+          "$PY" -Bu scripts/v04/redirect.py "$RUNNER_TEMP/x" "$RUNNER_TEMP/core-install/bin"
+          "$PY" -Bu scripts/v04/validate.py "$RUNNER_TEMP/p" "$RUNNER_TEMP/core-install/bin"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: controls-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/p/report/events.jsonl
+            ${{ runner.temp }}/x/report/events.jsonl
+          if-no-files-found: error
