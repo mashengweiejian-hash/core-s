@@ -22,7 +22,7 @@ pub(super) fn flatten(
             parts.push(p.ident.to_string());
             return flatten(&p.tree, parts, rules, grouped, out);
         }
-        UseTree::Group(g) if rules == Rules::V03 && !g.items.is_empty() => {
+        UseTree::Group(g) if rules.supports_v3() && !g.items.is_empty() => {
             for child in &g.items {
                 flatten(child, parts.clone(), rules, true, out)?;
             }

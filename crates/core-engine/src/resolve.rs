@@ -64,7 +64,7 @@ impl Index {
         let scope = &self.scopes[module];
         let krate = module.split("::").next().unwrap();
         let deps = &self.units[krate].deps;
-        if self.rules == super::Rules::V03 && !deps.contains_key(&parts[0]) {
+        if self.rules.supports_v3() && !deps.contains_key(&parts[0]) {
             if let Some(key) = standard(&parts) {
                 return Ok(key.into());
             }

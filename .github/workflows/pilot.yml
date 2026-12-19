@@ -1,0 +1,60 @@
+name: M0 baseline and isolated M1 experiment
+on:
+  push:
+    branches: [dev/v0.4-m0-m1]
+    paths:
+      - '.github/workflows/pilot.yml'
+      - 'scripts/v04/pilot.py'
+      - 'scripts/v04/transfer.py'
+      - 'scripts/v04/rustc_observer.rs'
+      - 'scripts/v04/measure.rs'
+      - 'scripts/v04/freeze.py'
+permissions:
+  contents: read
+
+jobs:
+  migration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+      PYTHONUTF8: '1'
+      CARGO_BUILD_JOBS: '2'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: "$PY -B scripts/ci.py prepare"
+      - name: Verify release objects and export public inputs
+        run: "$PY -B scripts/v04/freeze.py $RUNNER_TEMP/g0"
+      - name: Single and double candidate transfer, two interleaved series
+        run: "$PY -Bu scripts/v04/pilot.py $RUNNER_TEMP/g0/source $RUNNER_TEMP/p"
+      - name: Save public receipts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: baseline-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/g0/baseline.json
+            ${{ runner.temp }}/p/report
+            ${{ runner.temp }}/p/site/*.json
+          if-no-files-found: error
+      - name: Frozen Unix history
+        if: runner.os != 'Windows' && !cancelled()
+        run: |
+          "$PY" -Bu scripts/v04/history.py "$RUNNER_TEMP/g0" "$RUNNER_TEMP/g0/source" "$RUNNER_TEMP/p/release/bin/cargo-core" canonical v0.1 v0.2 v0.3
+      - name: Save historical comparisons
+        if: runner.os != 'Windows' && !cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: g0-history
+          path: ${{ runner.temp }}/g0/canonical/*.jsonl
+          if-no-files-found: warn

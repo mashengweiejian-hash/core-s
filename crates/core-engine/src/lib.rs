@@ -157,7 +157,7 @@ pub fn check_with_operations(
         rules,
         ..Index::default()
     };
-    match advice.filter(|_| rules == Rules::V03) {
+    match advice.filter(|_| rules.supports_v3()) {
         Some(Advice::Discover(rows)) => index.replacements = Some(rows),
         Some(Advice::Recheck {
             scope,

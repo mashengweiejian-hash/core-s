@@ -17,7 +17,7 @@ impl Kind {
         let ty = p.path.get_ident()?.to_string();
         if ty == "u8" {
             Some(Self::Bytes)
-        } else if rules == Rules::V03 && p.qself.is_none() {
+        } else if rules.supports_v3() && p.qself.is_none() {
             Num::named(&ty, "")?;
             Some(Self::Integer(ty))
         } else {

@@ -126,7 +126,7 @@ impl Index {
             evidence.steps = evidence.steps.max(16384 - m.s.budget);
             match result {
                 Ok(v) => {
-                    if self.rules == Rules::V03 {
+                    if self.rules.supports_v3() {
                         nested |= m.s.records.iter().any(|r| r.nested());
                         projected |= m.s.projected;
                     }

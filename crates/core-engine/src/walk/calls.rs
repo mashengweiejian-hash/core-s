@@ -9,7 +9,7 @@ pub(crate) fn plain_sum<'a>(
     path: &'a syn::Path,
     tag: &str,
 ) -> Option<Vec<&'a Type>> {
-    if index.rules == Rules::V03 {
+    if index.rules.supports_v3() {
         let mut base = path.clone();
         base.segments.last_mut()?.arguments = PathArguments::None;
         if index.resolve(&f.module, &base).ok()? != format!("::{tag}") {
@@ -258,7 +258,7 @@ impl Machine<'_> {
             }
             args.push(self.eval(f, e)?);
         }
-        let constructor = if self.program.rules == Rules::V03 {
+        let constructor = if self.program.rules.supports_v3() {
             match self.program.resolve(&f.module, &p.path).as_deref() {
                 Ok("::Option::Some") => Some("Some"),
                 Ok("::Result::Ok") => Some("Ok"),
@@ -324,7 +324,7 @@ impl Machine<'_> {
                 return unknown(c.span(), "MISSING_CONTRACT");
             }
         }
-        if self.program.rules == Rules::V03 {
+        if self.program.rules.supports_v3() {
             Self::check_disjoint(&args, c.span())?;
         }
         self.check_site(&target, c.span(), &args)?;
@@ -344,7 +344,7 @@ pub(super) fn payload(index: &Index, f: &Function, t: &Type) -> Option<String> {
     if simple(t) {
         return Some(quote::ToTokens::to_token_stream(t).to_string());
     }
-    if index.rules == Rules::V03 {
+    if index.rules.supports_v3() {
         if let Type::Path(p) = t {
             let id = index.resolve(&f.module, &p.path).ok()?;
             if p.qself.is_none() && index.enums.contains_key(&id) {

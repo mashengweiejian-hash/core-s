@@ -120,7 +120,7 @@ impl Machine<'_> {
         }
     }
     fn pattern(&mut self, f: &Function, p: &Pat, v: &Val) -> Run<bool> {
-        if self.program.rules == Rules::V03 {
+        if self.program.rules.supports_v3() {
             let alternatives = self.program.alternatives(f, p)?;
             return self.select(&alternatives, v, p.span());
         }
@@ -183,17 +183,16 @@ impl Machine<'_> {
         }
     }
     pub(super) fn switch(&mut self, f: &Function, e: &syn::ExprMatch) -> Run {
-        if e.arms
-            .iter()
-            .any(|a| (self.program.rules != Rules::V03 && a.guard.is_some()) || !a.attrs.is_empty())
-        {
+        if e.arms.iter().any(|a| {
+            (!self.program.rules.supports_v3() && a.guard.is_some()) || !a.attrs.is_empty()
+        }) {
             return unknown(e.span(), "MATCH_GUARD");
         }
         let value = self.eval(f, &e.expr)?;
         if value.id().is_some() {
             return unknown(e.span(), "RESOURCE_PATTERN");
         }
-        let plans = if self.program.rules == Rules::V03 {
+        let plans = if self.program.rules.supports_v3() {
             Some(self.program.match_plan(f, e, &value)?)
         } else {
             None

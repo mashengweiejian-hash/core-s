@@ -116,8 +116,7 @@ impl Options {
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
         }
-        if (o.agent_v2 || o.disabled)
-            && (o.rules != core_engine::Rules::V03 || o.command != "check")
+        if (o.agent_v2 || o.disabled) && (!o.rules.supports_v3() || o.command != "check")
             || (!o.agent_v2 && (o.limit.is_some() || o.policy.is_some() || o.timeout_ms.is_some()))
         {
             return Err(Fault("AGENT_VERSION"));

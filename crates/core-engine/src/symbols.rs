@@ -32,7 +32,7 @@ impl<'ast> Visit<'ast> for Bindings<'_> {
     }
     fn visit_pat_ident(&mut self, p: &'ast syn::PatIdent) {
         // syn represents bare constants and imported unit variants as identifiers.
-        if self.index.rules == Rules::V03 {
+        if self.index.rules.supports_v3() {
             if let Ok(key) = self
                 .index
                 .resolve(self.module, &syn::Path::from(p.ident.clone()))

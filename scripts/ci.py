@@ -51,6 +51,7 @@ def demos():
         call("cargo", "core", "check", "--json", cwd=cwd)
         call(sys.executable, "-B", "scripts/e2e.py", name)
         call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.2")
+        call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.4")
     call("git", "diff", "--exit-code")
 
 
@@ -59,7 +60,7 @@ def history():
     def run_version(version):
         call(sys.executable, "-B", "scripts/regress.py", "--rules", version)
     with ThreadPoolExecutor(max_workers=3) as pool:
-        list(pool.map(run_version, ("v0.1", "v0.2", "v0.3")))
+        list(pool.map(run_version, ("v0.1", "v0.2", "v0.3", "v0.4")))
 
 
 if __name__ == "__main__":

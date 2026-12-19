@@ -190,7 +190,7 @@ impl Index {
                     if let Err(span) =
                         imports::flatten(&u.tree, parts, self.rules, false, &mut leaves)
                     {
-                        if self.rules == Rules::V03 {
+                        if self.rules.supports_v3() {
                             r.issue(
                                 "UNKNOWN",
                                 "UNSUPPORTED_IMPORT",

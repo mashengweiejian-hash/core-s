@@ -154,7 +154,7 @@ class Trial:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", choices=EXAMPLES, nargs="?", help="omit to run all four projects")
-    parser.add_argument("--rules", choices=("v0.2", "v0.3"))
+    parser.add_argument("--rules", choices=("v0.2", "v0.3", "v0.4"))
     args = parser.parse_args()
     for name in ([args.name] if args.name else EXAMPLES):
         with tempfile.TemporaryDirectory(prefix="core-demo-") as tmp:

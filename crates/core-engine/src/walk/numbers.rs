@@ -224,7 +224,7 @@ impl Machine<'_> {
                 return unknown(at, "ASSIGN_PLACE");
             };
             Target::Local(i)
-        } else if self.program.rules == Rules::V03 {
+        } else if self.program.rules.supports_v3() {
             let Some((id, path)) = self.location_of(&b.left) else {
                 return unknown(at, "ASSIGN_TARGET");
             };
