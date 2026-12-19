@@ -1,0 +1,67 @@
+name: M1 production measurements
+on:
+  push:
+    branches: [dev/v0.4-m0-m1]
+    paths:
+      - 'crates/**'
+      - 'scripts/v04/bench.py'
+      - '.github/workflows/m1.yml'
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        group: [cost, replay]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 110
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+      PYTHONUTF8: '1'
+      CARGO_BUILD_JOBS: '2'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: "$PY -B scripts/ci.py prepare"
+      - name: Check release, install both separately
+        run: |
+          set -eu
+          "$PY" -B scripts/v04/freeze.py "$RUNNER_TEMP/g"
+          cargo install --locked --offline --root "$RUNNER_TEMP/r" --path "$RUNNER_TEMP/g/source/crates/cargo-core"
+          cargo install --locked --offline --root "$RUNNER_TEMP/c" --path crates/cargo-core
+      - name: M1 subset of G5, 117 interleaved pairs
+        if: matrix.group == 'cost'
+        run: |
+          "$PY" -Bu scripts/v04/bench.py "$RUNNER_TEMP/m" "$RUNNER_TEMP/r/bin" "$RUNNER_TEMP/c/bin"
+      - name: Published 102 only, archived SDK
+        if: matrix.group == 'replay'
+        run: |
+          set -eu
+          exe=cargo-core
+          if [[ "$RUNNER_OS" == Windows ]]; then exe=cargo-core.exe; fi
+          "$PY" -Bu scripts/v04/public.py "$RUNNER_TEMP/old" "$RUNNER_TEMP/r/bin/$exe" v0.3
+          "$PY" -Bu scripts/v04/public.py "$RUNNER_TEMP/a" "$RUNNER_TEMP/c/bin/$exe" v0.3
+          "$PY" -Bu scripts/v04/public.py "$RUNNER_TEMP/b" "$RUNNER_TEMP/c/bin/$exe" v0.4
+      - name: Candidate versus the original Unix G2 oracle
+        if: matrix.group == 'replay' && runner.os == 'Linux'
+        run: |
+          "$PY" -Bu scripts/v04/history.py "$RUNNER_TEMP/g" . "$RUNNER_TEMP/c/bin/cargo-core" actual v0.1 v0.2 v0.3 v0.4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: m1-${{ matrix.group }}-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/g/baseline.json
+            ${{ runner.temp }}/m/report
+            ${{ runner.temp }}/g/actual/*.jsonl
+            ${{ runner.temp }}/old/out/decisions.jsonl
+            ${{ runner.temp }}/a/out/decisions.jsonl
+            ${{ runner.temp }}/b/out/decisions.jsonl
