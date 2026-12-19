@@ -7,9 +7,50 @@ import subprocess
 import sys
 import time
 
-from views import Lab, FLAGS, check, DEB
+from views import Lab, FLAGS, DEB
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from watch import Watch, calibrate
+
+
+SOURCES = ('disabled', 'unsupported', 'unavailable', 'built', 'hit')
+STAGES = set("""
+    off key home pool obtain producer graph prepare check build pack
+    finish script artifact filename walk depth member count payload size manifest
+    rebind store deadline unpack ready built fallback
+    missing malformed before_start before_arrived before_done before_output
+""".split())
+
+
+def save(x, phase, raw, rc, fallback='missing'):
+    """Append a closed projection before any verdict, including on malformed output."""
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError):
+        value = {}
+        if raw:
+            fallback = 'malformed'
+    def obj(v):
+        return v if isinstance(v, dict) else {}
+    def number(v):
+        return v if type(v) is int and 0 <= v < 1 << 63 else None
+    def category(v, choices, default):
+        return v if isinstance(v, str) and v in choices else default
+
+    doc = obj(value)
+    rows = doc.get('preview_cache')
+    count = len(rows) if isinstance(rows, list) else None
+    row = obj(rows[0]) if count == 1 else {}
+    source = category(row.get('source'), SOURCES, 'missing')
+    stage = category(row.get('stage'), STAGES, fallback)
+    counters = {k:number(row.get(k)) for k in ('fresh','image_bytes','prepare_us','copy_us')}
+    builds = obj(obj(doc.get('cache')).get('advice')).get('adapter_builds')
+    record = dict(case='mixed-preview', phase=category(phase, ('warm','off','on'), 'other'),
+                  source=source, stage=stage, rows=count, code=number(rc),
+                  adapter_builds=number(builds), **counters)
+    with (x.out/'events.jsonl').open('a', encoding='utf-8') as f:
+        print(json.dumps(record, separators=(',',':')), file=f, flush=True)
+        os.fsync(f.fileno())
+    return doc
 
 
 def run(x):
@@ -31,7 +72,13 @@ def run(x):
     x.env.update(CARGO=str(observer), BASE_CARGO=str(Path(shutil.which("cargo")).absolute()), BARRIER=str(barrier))
     for marker in ("ack", "allow"):
         (barrier/marker).touch()
-    warm = check(x, "--preview-stats")
+    try:
+        p = x.run(x.cli, 'check', '--preview-stats', '--json', *FLAGS, '--stats', check=False)
+    except BaseException:
+        save(x, 'warm', None, None, 'before_output')
+        raise
+    warm = save(x, 'warm', p.stdout, p.returncode)
+    assert warm['effective_exit_code'] == p.returncode
     assert warm['cache']['advice']['adapter_builds'] == 1
     calibrate(x.work)
     cold = observe(x, regular, barrier, False)
@@ -47,6 +94,10 @@ def observe(x, regular, barrier, reuse):
     proc = subprocess.Popen([x.cli, 'check', '--json', '--stats', '--preview-stats', *FLAGS, *extra],
                             env=x.env, cwd=x.app, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
+    phase = 'on' if reuse else 'off'
+    waiting = 'before_arrived'
+    recorded = False
+
     def wait(marker):
         start = time.monotonic()
         while not (barrier / marker).is_file():
@@ -58,21 +109,28 @@ def observe(x, regular, barrier, reuse):
         witnesses = [Watch(path) for path in (regular, x.home/'.core-s-material-v1', x.home/'.core-s-pins-v1')]
         try:
             (barrier/'ack').touch()
+            waiting = 'before_done'
             wait('done')
-            for i, w in enumerate(witnesses):
-                assert not w.changed(), ('regular', 'materials', 'pins')[i]
+            writes = [w.changed() for w in witnesses]
         finally:
             for w in witnesses:
                 w.close()
             (barrier/'allow').touch()
+        waiting = 'before_output'
         raw, _ = proc.communicate(timeout=240)
-        assert not watch.changed()
+        app_write = watch.changed()
+        doc = save(x, phase, raw, proc.returncode)
+        recorded = True
+        for i, changed in enumerate(writes):
+            assert not changed, ('regular', 'materials', 'pins')[i]
+        assert not app_write
     finally:
         watch.close()
         if proc.poll() is None:
             proc.kill()
             proc.wait()
-    doc = json.loads(raw)
+        if not recorded:
+            save(x, phase, None, proc.returncode, waiting)
     assert proc.returncode == 1 and len(doc['preview_cache']) == 1
     assert doc['preview_cache'][0]['source'] == ('hit' if reuse else 'disabled')
     assert doc['cache']['advice']['adapter_builds'] == 1

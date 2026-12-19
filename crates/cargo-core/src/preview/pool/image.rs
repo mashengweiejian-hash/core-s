@@ -120,7 +120,13 @@ fn member(path: &str) -> bool {
         && hash.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn walk(base: &Path, dir: &Path, found: &mut Vec<(SystemTime, String, PathBuf)>) -> Option<()> {
+fn walk(
+    base: &Path,
+    dir: &Path,
+    found: &mut Vec<(SystemTime, String, PathBuf)>,
+    stage: &mut &'static str,
+) -> Option<()> {
+    *stage = "walk";
     for entry in fs::read_dir(dir).ok()? {
         let p = entry.ok()?.path();
         let m = fs::symlink_metadata(&p).ok()?;
@@ -130,22 +136,32 @@ fn walk(base: &Path, dir: &Path, found: &mut Vec<(SystemTime, String, PathBuf)>)
             continue;
         }
         if m.is_dir() {
+            *stage = "depth";
             let depth = sub.split('/').count();
             require(depth <= 5 || depth == 6 && sub.ends_with("/run/out"))?;
-            walk(base, &p, found)?;
+            walk(base, &p, found, stage)?;
         } else {
             require(m.is_file())?;
             if sub.ends_with("/stderr") && m.len() == 0 {
                 continue;
             }
-            require(member(&sub) && found.len() < 256)?;
+            *stage = "member";
+            require(member(&sub))?;
+            *stage = "count";
+            require(found.len() < 256)?;
             found.push((m.modified().ok()?, sub, p));
         }
+        *stage = "walk";
     }
     Some(())
 }
 
-pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) -> Option<Vec<u8>> {
+pub(super) fn pack(
+    target: &Path,
+    stdout: &[u8],
+    packages: &BTreeSet<String>,
+    stage: &mut &'static str,
+) -> Option<Vec<u8>> {
     let mut recorded = BTreeSet::new();
     let mut required = BTreeSet::new();
     let mut scripts = 0;
@@ -155,6 +171,7 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
         let e: Value = serde_json::from_slice(line).ok()?;
         match e["reason"].as_str()? {
             "build-finished" => {
+                *stage = "finish";
                 require(e["success"] == true)?;
                 let mut names = NAMES.to_vec();
                 if packages.len() >= 8 {
@@ -176,6 +193,7 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
                 finished += 1;
             }
             "build-script-executed" => {
+                *stage = "script";
                 require(
                     packages.contains(e["package_id"].as_str()?)
                         && e["linked_libs"] == json!([])
@@ -185,6 +203,7 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
                 scripts += 1;
             }
             "compiler-artifact" => {
+                *stage = "artifact";
                 let name = e["target"]["name"].as_str()?;
                 if name == "core_pool_probe" {
                     continue;
@@ -199,6 +218,7 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
                             .insert((name.replace('_', "-"), e["package_id"].as_str()?.to_owned())),
                     )?;
                 }
+                *stage = "filename";
                 for value in e["filenames"].as_array()? {
                     let path = Path::new(value.as_str()?)
                         .strip_prefix(target)
@@ -220,13 +240,14 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
         &["build"]
     };
     for dir in dirs {
-        walk(target, &target.join("debug").join(dir), &mut found)?;
+        walk(target, &target.join("debug").join(dir), &mut found, stage)?;
     }
     found.sort();
     let mut payload = Vec::new();
     let mut fields = Vec::new();
     let mut names = BTreeSet::new();
     for (_, sub, path) in found {
+        *stage = "payload";
         require(names.insert(sub.to_ascii_lowercase()))?;
         required.remove(&sub);
         let f = fs::read(path).ok()?;
@@ -239,10 +260,12 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
                     == json!({"$message_type":"unused_extern","lint_level":"force-warn","unused_extern_names":[]}),
             )?;
         }
+        *stage = "size";
         require(((payload.len() + f.len()) as u64) < store::ITEM)?;
         fields.push((sub, f.len(), digest(&f)));
         payload.extend_from_slice(&f);
     }
+    *stage = "manifest";
     require(required.is_empty())?;
     let mut out = serde_json::to_vec(&fields).ok()?;
     out.push(b'\n');

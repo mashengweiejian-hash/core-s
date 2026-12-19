@@ -204,7 +204,13 @@ fn materials(p: &Project) -> BTreeSet<String> {
     set
 }
 
-fn make(o: &Options, dir: &Path, sdk: &Path, packages: &BTreeSet<String>) -> Option<Vec<u8>> {
+fn make(
+    o: &Options,
+    dir: &Path,
+    sdk: &Path,
+    packages: &BTreeSet<String>,
+    stage: &mut &'static str,
+) -> Option<Vec<u8>> {
     let derive = match packages.len() {
         FULL => "serde={version=\"=1.0.230\",features=[\"derive\"]}\nserde_json=\"=1.0.154\"",
         8 => "serde_derive=\"=1.0.230\"",
@@ -241,8 +247,10 @@ core-contracts={{path="{path}",version="=0.3.0"}}
         let out = crate::timed::output(cmd, &config).ok()?;
         out.status.success().then_some(out.stdout)
     };
+    *stage = "prepare";
     cargo(&["generate-lockfile", "--offline"])?;
     if o.agent_v3 {
+        *stage = "graph";
         let graph: Value =
             serde_json::from_slice(&cargo(&["metadata", "--format-version=1", "--frozen"])?)
                 .ok()?;
@@ -256,10 +264,12 @@ core-contracts={{path="{path}",version="=0.3.0"}}
             .collect();
         require(resolved == *packages)?;
     }
+    *stage = "check";
     let mut stdout = cargo(&["check", "--lib", "--frozen", "--message-format=json"])?;
     if packages.len() == FULL {
         // A linked, dependency-only producer supplies rlibs for test --no-run.
         // No user code, dev adapter or proof is ever a producer input.
+        *stage = "build";
         stdout.extend(cargo(&[
             "build",
             "--lib",
@@ -267,7 +277,8 @@ core-contracts={{path="{path}",version="=0.3.0"}}
             "--message-format=json",
         ])?);
     }
-    image::pack(&target, &stdout, packages)
+    *stage = "pack";
+    image::pack(&target, &stdout, packages, stage)
 }
 
 #[derive(Default)]
@@ -283,6 +294,8 @@ impl Preview<'_> {
         } else {
             "unsupported"
         };
+        // Fixed diagnostic vocabulary only. No paths, keys or error text.
+        let mut stage = if o.cache_off { "off" } else { "key" };
         let mut bytes = 0;
         let mut copy = 0;
         let p = self.original;
@@ -293,18 +306,27 @@ impl Preview<'_> {
             }
             let (k, sdk) = key(p, snap, o)?;
             status = "unavailable";
+            stage = "home";
             let home = env::home_dir()?;
+            stage = "pool";
             let pool = store::Pool::open(&home, &p.root, &p.target)?;
+            stage = "obtain";
             let (raw, hit) = pool.obtain(&k, || {
-                let pack = make(o, dir, &sdk, &materials(p))?;
+                stage = "producer";
+                let pack = make(o, dir, &sdk, &materials(p), &mut stage)?;
+                stage = "rebind";
                 require(key(p, &p.snapshot(self.tools).ok()?, o)?.0 == k)?;
+                stage = "store";
                 Some(pack)
             })?;
+            stage = "deadline";
             require(Instant::now() < self.deadline)?;
             let begin = Instant::now();
             bytes = raw.len();
+            stage = "unpack";
             image::unpack(&raw, o.preview_target.as_deref()?, materials(p).len())?;
             copy = begin.elapsed().as_micros();
+            stage = if hit { "ready" } else { "built" };
             status = if hit { "hit" } else { "built" };
             Some(())
         };
@@ -313,6 +335,11 @@ impl Preview<'_> {
             .rows
             .push(json!({"source":status,"image_bytes":bytes,
             "prepare_us":start.elapsed().as_micros()-copy,"copy_us":copy}));
+        if o.agent_v3 && o.preview_stats {
+            if let Some(row) = self.meter.rows.last_mut() {
+                row["stage"] = json!(stage);
+            }
+        }
         // A failed extraction never contributes a partial target to Cargo.
         require(ok || !o.preview_target.as_ref()?.try_exists().ok()?)
     }

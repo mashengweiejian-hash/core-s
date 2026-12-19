@@ -3,7 +3,11 @@ use super::*;
 use std::mem::{size_of, size_of_val};
 use std::{
     ffi::c_void,
-    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle},
+    os::windows::{
+        ffi::OsStrExt,
+        fs::OpenOptionsExt,
+        io::{AsRawHandle, FromRawHandle},
+    },
     ptr,
 };
 
@@ -47,6 +51,15 @@ extern "system" {
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateDirectoryW(p: *const u16, attrs: *const Security) -> i32;
+    fn CreateFileW(
+        name: *const u16,
+        access: u32,
+        share: u32,
+        security: *const Security,
+        disposition: u32,
+        flags: u32,
+        template: Handle,
+    ) -> Handle;
     fn GetFileInformationByHandle(h: Handle, info: *mut u32) -> i32;
     fn LocalFree(p: Handle) -> Handle;
 }
@@ -111,46 +124,65 @@ fn owner_only(file: &File) -> Option<()> {
     }
 }
 
+// The token default owner can be a group even with a private parent ACL.
+// Supply owner and protected DACL atomically, before opening a writable handle.
+fn descriptor(directory: bool) -> Option<Local> {
+    let words = token()?;
+    let mut sid = ptr::null_mut();
+
+    // SAFETY: NUL-terminated strings, current user SID and both allocated
+    // descriptors live through the synchronous call. No inherited grants.
+    unsafe {
+        require(
+            ConvertSidToStringSidW(
+                words.as_ptr().byte_add(words[0]).cast_mut().cast(),
+                &mut sid,
+            ) != 0,
+        )?;
+        let _sid = Local(sid.cast());
+        let mut len = 0;
+        while *sid.add(len) != 0 {
+            len += 1;
+        }
+        let s = String::from_utf16(std::slice::from_raw_parts(sid, len)).ok()?;
+        let flags = if directory { "OICI" } else { "" };
+        let text: Vec<_> = format!("O:{s}D:P(A;{flags};FA;;;{s})\0")
+            .encode_utf16()
+            .collect();
+        let mut desc = ptr::null_mut();
+        require(
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                text.as_ptr(),
+                1,
+                &mut desc,
+                ptr::null_mut(),
+            ) != 0,
+        )?;
+        Some(Local(desc))
+    }
+}
+
+fn attributes(desc: &Local) -> Security {
+    Security {
+        size: size_of::<Security>() as u32,
+        descriptor: desc.0,
+        inherit: 0,
+    }
+}
+
+fn wide_name(path: &Path) -> Option<Vec<u16>> {
+    let mut name: Vec<_> = path.as_os_str().encode_wide().collect();
+    require(path.is_absolute() && !name.contains(&0))?;
+    name.push(0);
+    Some(name)
+}
+
 pub(super) fn directory(path: &Path) -> Option<()> {
     if !path.try_exists().ok()? {
-        let words = token()?;
-        let mut sid = ptr::null_mut();
-        let name: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
-        // SAFETY: NUL-terminated strings, current user SID and both allocated
-        // descriptors live through the synchronous call. No inherited grants.
-        unsafe {
-            require(
-                ConvertSidToStringSidW(
-                    words.as_ptr().byte_add(words[0]).cast_mut().cast(),
-                    &mut sid,
-                ) != 0,
-            )?;
-            let _sid = Local(sid.cast());
-            let mut len = 0;
-            while *sid.add(len) != 0 {
-                len += 1;
-            }
-            let s = String::from_utf16(std::slice::from_raw_parts(sid, len)).ok()?;
-            let text: Vec<_> = format!("O:{s}D:P(A;OICI;FA;;;{s})\0")
-                .encode_utf16()
-                .collect();
-            let mut desc = ptr::null_mut();
-            require(
-                ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                    text.as_ptr(),
-                    1,
-                    &mut desc,
-                    ptr::null_mut(),
-                ) != 0,
-            )?;
-            let _guard = Local(desc);
-            let attrs = Security {
-                size: size_of::<Security>() as u32,
-                descriptor: desc,
-                inherit: 0,
-            };
-            require(CreateDirectoryW(name.as_ptr(), &attrs) != 0)?;
-        }
+        let name = wide_name(path)?;
+        let desc = descriptor(true)?;
+        // SAFETY: name and descriptor remain live for this synchronous call.
+        require(unsafe { CreateDirectoryW(name.as_ptr(), &attributes(&desc)) } != 0)?;
     }
     storage::directory(path, false).ok()?;
     let dir = File::options()
@@ -173,12 +205,34 @@ pub(super) fn record(file: &File, sealed: bool) -> Option<String> {
 }
 
 pub(super) fn open(path: &Path, create: bool) -> Option<File> {
+    const OPEN_REPARSE_POINT: u32 = 0x00200000;
+    const SHARE_READ_DELETE: u32 = 5;
+    if create {
+        const GENERIC_READ_WRITE: u32 = 0xc0000000;
+        const CREATE_NEW: u32 = 1;
+        let name = wide_name(path)?;
+        let desc = descriptor(false)?;
+        // SAFETY: no borrowing beyond CreateFileW. CREATE_NEW cannot adopt
+        // an existing file. The returned handle is transferred exactly once.
+        let handle = unsafe {
+            CreateFileW(
+                name.as_ptr(),
+                GENERIC_READ_WRITE,
+                SHARE_READ_DELETE,
+                &attributes(&desc),
+                CREATE_NEW,
+                OPEN_REPARSE_POINT,
+                ptr::null_mut(),
+            )
+        };
+        require(handle != -1isize as Handle && !handle.is_null())?;
+        // SAFETY: the valid, newly owned synchronous handle has no other owner.
+        return Some(unsafe { File::from_raw_handle(handle) });
+    }
     File::options()
         .read(true)
-        .write(create)
-        .create_new(create)
-        .custom_flags(0x00200000)
-        .share_mode(5)
+        .custom_flags(OPEN_REPARSE_POINT)
+        .share_mode(SHARE_READ_DELETE)
         .open(path)
         .ok()
 }
