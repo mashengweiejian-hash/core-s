@@ -32,11 +32,29 @@ def wrapper_probe(t, parent, snapshot):
             require(p.returncode == 0, "native wrapper probe failed")
 
 
+def previous_sdks():
+    """Exercise exact reviewed 0.2 manifests with the same SDK source."""
+    for version in ("0.2.0", "0.2.1"):
+        with tempfile.TemporaryDirectory(prefix="paired-sdk-") as tmp:
+            parent = Path(tmp).resolve()
+            t = Trial(parent, "starter")
+            for path in (t.work / "Cargo.toml", t.work / "Cargo.lock",
+                         parent / "crates/core-contracts/Cargo.toml",
+                         parent / "crates/core-spec/Cargo.toml"):
+                raw = path.read_bytes()
+                require(b'0.3.0"' in raw, "version fixture")
+                path.write_bytes(raw.replace(b'0.3.0"', version.encode() + b'"'))
+            t.cargo("check", "--workspace", "--frozen")
+            for rules in ("v0.2", "v0.3"):
+                require(t.core("check", "--rules", rules)["status"] == "PASS", version)
+            print("Prior SDK pair accepted", version, flush=True)
+
+
 def check():
     with tempfile.TemporaryDirectory(prefix="sdk-test-") as tmp:
         parent = Path(tmp).resolve()
         t = Trial(parent, "starter")
-        # entry is v0.2-only. Compare rule sets on the same v0.1-compatible source.
+        # entry was introduced in v0.2. Compare rule sets on the same v0.1-compatible source.
         require(t.core("check", "--rules", "v0.1", rc=2)["diagnostics"][0]["reason"]
                 == "UNSUPPORTED_ATTRIBUTE", "legacy entry")
         common = t.original.replace("#[core_contracts::entry(use_units)]\n", "")
@@ -80,7 +98,8 @@ def check():
         for signature, expression in (("u32", "let _ = n.count_ones();"), ("usize", "for _ in 0..n {}")):
             t.src.write_text(common + "\n#[core_contracts::contract(no_alloc, no_panic)]\n"
                              + f"pub fn extra(n: {signature}) {{ {expression} }}\n")
-            require(t.core("check")["status"] == "PASS", "v0.2 regression")
+            require(t.core("check")["status"] == "PASS", "default regression")
+            require(t.core("check", "--rules", "v0.2")["status"] == "PASS", "v0.2 regression")
             require(t.core("check", "--rules", "v0.1", rc=2)["status"] == "UNKNOWN", "v0.1 drift")
         # A changed snapshot must force native recompilation even with the same size and mtime.
         t.src.write_text(common)
@@ -105,3 +124,4 @@ def check():
 
 if __name__ == "__main__":
     check()
+    previous_sdks()

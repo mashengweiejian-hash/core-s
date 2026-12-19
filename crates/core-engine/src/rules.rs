@@ -2,8 +2,8 @@
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Rules {
     V01,
-    #[default]
     V02,
+    #[default]
     V03,
 }
 
@@ -23,7 +23,7 @@ impl Rules {
             Self::V03 => "v0.3",
         }
     }
-    // M0/M1 intentionally add no new language semantics.
+    // Resource advice and entry bindings are available from v0.2 onward.
     pub fn supports_v2(self) -> bool {
         matches!(self, Self::V02 | Self::V03)
     }
@@ -34,7 +34,7 @@ mod tests {
     use super::Rules;
     #[test]
     fn stable_default_and_explicit_versions() {
-        assert_eq!(Rules::default(), Rules::V02);
+        assert_eq!(Rules::default(), Rules::V03);
         for version in [Rules::V01, Rules::V02, Rules::V03] {
             assert_eq!(Rules::parse(version.name()), Some(version));
         }

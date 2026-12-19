@@ -1,6 +1,6 @@
 # Core S
 
-**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.2.1](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.2.1)
+**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.3.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.3.0)
 
 Core S helps Rust developers and AI coding agents find leaked resources, hidden allocations, and paths that can panic. It checks contracts along control-flow paths in a restricted subset of Rust and shrinks behavioral failures into short, replayable sequences. Run it with `cargo core` alongside your existing `cargo test` workflow.
 
@@ -28,7 +28,7 @@ Core S compiles and statically checks the candidates in `available_operations`. 
 You'll need Git, a recent stable Rust toolchain with Cargo, a native linker, and Python 3.10+ for the demos and agent scripts. Install from source. The five internal packages are currently available from this repository only. Initial build time depends on your machine and network.
 
 ```sh
-git clone --branch v0.2.1 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.3.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo install --locked --path crates/cargo-core
 cargo core --version
@@ -56,7 +56,7 @@ Start with a small Cargo workspace containing the library you want to check. Wit
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.2.1" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.3.0" }
 ```
 
 ```rust
@@ -99,11 +99,32 @@ The examples have 23 checked roots. File and network I/O, surrounding CLIs, refe
 
 See the [study design and preregistered decisions](docs/evidence.md). These observations come from frozen research builds. Release compatibility is tested separately.
 
-## Platforms and maintenance
+## Choosing a check mode
 
-Use **v0.2.1** on Linux x86_64 GNU and macOS on Apple Silicon. It includes the Linux fix that preserves the name `env` when Cargo invokes the compiler wrapper. Keep the CLI and the SDK on the same release when upgrading. Native Windows support is planned.
+The default rules are **`v0.3`**. Use `--rules v0.1` or `--rules v0.2` to reproduce older decisions. Keep the same rule version across a check, query, verification and replay. The JSON schema still defaults to `core.agent.v1`.
 
-[Linux CI](.github/workflows/ci.yml) and local macOS acceptance cover four examples, counterexample replay, and 48,300 bounded verification attempts per platform. The verifier runs Cargo and project adapters. Use trusted projects or a separate restricted environment.
+```sh
+cargo core check --json --no-suggestions
+cargo core check --json --schema core.agent.v2
+```
+
+Use the first command for fast feedback while editing. The second requests the optional v2 check view. It distinguishes resource cleanup (`insert`) from direct call replacements (`replace`) for `ALLOC` and `PANIC`. Declare [which calls serve the same purpose](docs/v0.3/M3.md) in the workspace manifest. Core S checks candidates in a temporary copy. Review their behavior before editing. Neither command changes the L1 verdict.
+
+## Platforms and release evidence
+
+Core S runs on Linux x86_64 GNU, macOS on Apple Silicon and native Windows x86_64 MSVC. Windows needs the MSVC build tools and no WSL or administrator privileges. Use `python` in place of `python3` if needed. The [CI workflow](.github/workflows/ci.yml) checks the four workspaces, including 48,300 bounded attempts per rule set. Cargo and test adapters execute project code. Use a trusted workspace or a restricted environment.
+
+The [locked M4 evaluation](https://github.com/mashengweiejian-hash/core-s/blob/95da66d190ceff19b4d81a43076e5b021f0a027a/docs/v0.3/m4/REPORT.md) tested commit `679ddb2` with explicit `--rules v0.3` before the release switch. Linux and Windows ran on GitHub Actions. macOS ran locally on Apple Silicon.
+
+| Measurement | Observation |
+|---|---|
+| Shared holdout | **102/102 on each platform** across 8 native, 70 semantic and 24 operation cases. All platforms used the same cases. |
+| Semantic decisions | `UNKNOWN` fell from 66 to 14 out of 70, a **78.79%** net reduction versus v0.2. One previously passing case became unknown. |
+| Application code | L1 certified unchanged bodies of `transfer::has_separator`, `wallet::top_up` and `wallet::net` in annotated copies. Independent references checked their behavior. |
+| Regression | No drift across 1,473 primary G2 checks on each Unix host. Windows ran the applicable suite. |
+| Warm passing checks | Median latency rose **0.8% to 5.1%** across two batches per host. Linux and macOS used v0.2.1 as the baseline. Windows used M1 (`362fda9 --rules v0.2`) because v0.2.1 could not validate the SDK path there. |
+
+Two limits matter in daily use. Warm checks with one or two resource candidates took **about 3–7 seconds** at the median due to isolated rebuilds. Prefer `--no-suggestions` for frequent checks. Safe build reuse is a priority. Repeated dynamic arithmetic on a single path can exhaust `DYNAMIC_LIMIT` and return `UNKNOWN` even for safe code.
 
 [Architecture and boundaries](docs/architecture.md) · [CLI and protocol](docs/protocol.md) · [Build and test](docs/build.md) · [Changelog](CHANGELOG.md) · *Detailed guides are in Chinese.*
 

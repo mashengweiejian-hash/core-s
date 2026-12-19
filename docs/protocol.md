@@ -1,4 +1,12 @@
-# 契约、命令和反例协议
+# Contracts and CLI protocol · 契约、命令和反例协议
+
+## v0.3.0
+
+Rules and JSON versions are independent. The default pair is `v0.3` with `core.agent.v1`. Select `--rules v0.1` or `--rules v0.2` explicitly for older workspaces. Use one rule version across all five commands. A stale snapshot has no reusable result. Exit codes remain 0 for success, 1 for a violation or counterexample, 2 for insufficient or stale evidence, and 3 for tool errors.
+
+Only `check` under v0.3 accepts `--schema core.agent.v2` and `--no-suggestions`. The first requests [operation details](v0.3/M3.md), the second skips previews. Neither edits the source or changes the L1 verdict. Limit raw JSON to trusted clients. The public broker emits `core.public.v1` by default or `core.public.v2` for an explicitly negotiated check.
+
+默认组合为 `v0.3` 规则与 `core.agent.v1` 输出。旧工程可显式选择 `--rules v0.1` 或 `--rules v0.2`。五条命令应保持同一规则，切换后重新获取快照。`v0.1` 不支持 `entry`。
 
 ## 最小接入
 
@@ -38,7 +46,7 @@ cargo core impact meter::spend --snapshot "$snapshot" --json
 cargo core verify meter::spend --seed 7 --snapshot "$snapshot" --json
 ```
 
-- `check` 合并编译器与静态诊断。`--stats` 返回缓存与预演信息。`--cold` 在不使用持久检查缓存的情况下复检。可选择 `--rules v0.1` 或 `--rules v0.2`。
+- `check` 合并编译器与静态诊断。`--stats` 返回缓存与预演信息。`--cold` 在不使用持久检查缓存的情况下复检。规则选择和协议版本彼此独立。
 - `query` 查签名与证据，`impact` 查调用关系和变更影响。优先用完整符号。若收到 `STALE`，先重新检查并获取新快照。未认证的外围符号不能用来证明路径安全。
 - `verify` 先执行 L1。若静态检查未通过则 `l2.status = NOT_RUN`。找到反例后记录 `l2.ce_id`，用 `cargo core replay "$ce_id" --json` 复现。修改源码后重新检查并使用原编号重放，最后再跑原种子。不要复用修改之前的 `--snapshot`。
 - `replay` 检查保存的那一条序列。`reproduced` 表示相同失败根，`different_failure` 表示另一失败。符号、输入域或验证绑定变化可能导致旧编号不可用。
@@ -50,7 +58,27 @@ cargo core verify meter::spend --seed 7 --snapshot "$snapshot" --json
 | 2 | UNKNOWN、STALE、符号不明确或缺失 | 补齐证据、更新快照或缩小受检范围 |
 | 3 | ERROR | 核对参数、工具环境与存储，保留错误类别 |
 
-## 读懂资源建议
+## 选择候选视图
+
+```sh
+cargo core check --json --no-suggestions
+cargo core check --json --schema core.agent.v2
+```
+
+以上两个开关仅限 v0.3 的 `check`，可以组合。前者跳过预演，后者请求扩展字段。`core.agent.v2` 中 `kind=insert` 表示 `MUST_EXIT` 归还操作，`kind=replace` 仅针对可定位直接调用上的 `ALLOC` 或 `PANIC`。在工作区根清单中声明经项目确认用途一致的替代关系，例如将普通递增切换成可通过 `?` 传播错误的受检递增。
+
+```toml
+[[workspace.metadata.core.replacements]]
+from = "meter::inc"
+to = "meter::next"
+propagate = true
+```
+
+若返回形状一致可省略 `propagate`。清单参与快照。按原顺序保留实参并保证只求值一次，遵守可见性与资源要求。候选经过隔离编译和静态复核，预演不会自动修复源码。`behavior=UNVERIFIED` 仍需验证行为，`BOUNDED_PASS` 只覆盖适配器的有界验证。命中反例的候选会被移除。
+
+`operations_status` 为 `complete` 时仅代表完成受限搜索，`incomplete` 表示证据或预算不足，`disabled` 表示已禁用。v1 继续使用 `unavailable` 表示无法提供建议。请勿把空集合解读成无解。原始 JSON 只供本地可信执行方使用，隔离助手按[技能说明](../skills/core-rust/SKILL.md)读取公开视图。
+
+## 读懂资源建议（默认 v1）
 
 以下是 `file-link` 取消分支的一条实际候选，摘自 `diagnostics[].available_operations`。
 

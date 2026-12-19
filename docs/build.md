@@ -1,6 +1,6 @@
 # 从干净源码验收
 
-首批平台目标是 macOS arm64 和 Linux x86_64 GNU。使用近期稳定版 Rust、rustfmt、Clippy、链接器和 Python 3.10 或以上。源码应保留 LF 换行和相对符号链接。文件锁与 TCP 回环测试需要临时目录写权限及本机回环权限。原生 Windows 尚未适配 Unix 快照通道。
+支持 macOS arm64、Linux x86_64 GNU 和 Windows x86_64 MSVC。使用近期稳定版 Rust、rustfmt、Clippy、链接器和 Python 3.10 或以上。源码应保留 LF 换行。文件锁与 TCP 回环测试需要临时目录写权限及本机回环权限。下列示例使用 Unix shell，Windows 可直接使用 CI 对应的 Python 命令和原生 MSVC 工具链。
 
 ## 获取依赖
 
@@ -26,6 +26,9 @@ cargo install --locked --offline --path crates/cargo-core --root "$prefix"
 export PATH="$prefix/bin:$PATH"
 cargo core --version
 python3 -B scripts/check_sdk.py
+for suite in rules native m2a m2b top_up m2c slices m3; do
+  python3 -B "scripts/check_$suite.py"
+done
 for name in starter queue-demo file-link credit; do
   (
     cd "examples/$name"
@@ -35,17 +38,19 @@ for name in starter queue-demo file-link credit; do
     cargo core check --json
   )
   python3 -B scripts/e2e.py "$name"
+  python3 -B scripts/e2e.py "$name" --rules v0.2
 done
+python3 -B scripts/ci.py history  # Unix only
 python3 -B scripts/package_check.py
 ```
 
 - [SDK 检查](../scripts/check_sdk.py) 修改临时副本的源码、清单与构建目标，要求不受信输入被拒。同时检查规则切换、失效快照与隔离输出。
 - [端到端测试](../scripts/e2e.py) 在每个副本中检查静态违规时 L2 被拦截、过期快照不可查询、同因反例缩减、修复前复现和修复后重放。各业务入口的种子固定为 7。对真实项目使用单独的目标目录并保留反例，演示临时目录会在结束后释放。
 - [本地打包验收](../scripts/package_check.py) 只在临时目录中准备锁定的第三方依赖和五个包。依次执行 Cargo 打包及解包编译校验，核对两份许可，从打包后的 CLI 安装，以仅声明版本号的消费端测试宏、静态检查和反例协议。脚本允许未提交的源码参与本地审核，不能代替对最终提交的复核。它不上传文件，也不修改全局 Cargo 配置。
-- [CI](../.github/workflows/ci.yml) 对两种 runner 先获取依赖，再限制 Cargo 离线执行。`CARGO_NET_OFFLINE` 仅约束 Cargo，网络隔离仍由运行环境负责。工作流只有仓库读取权限，无发布步骤。
+- [CI](../.github/workflows/ci.yml) 对三种 runner 先获取依赖，再限制 Cargo 离线执行。`CARGO_NET_OFFLINE` 仅约束 Cargo，网络隔离仍由运行环境负责。工作流只有仓库读取权限，无发布步骤。
 
 ## 升级和回退
 
-在业务工程中同时更新 CLI 和 `core-contracts`，核实 `cargo tree --locked` 选中的 `core-spec`。重新生成并审查锁文件，先做一次 `cargo core check --cold --json`，再执行常规检查、重放和全量行为验证。旧编号只在绑定相容时重用。回退时恢复原工具、SDK、源码与锁文件，重新认证。`--rules v0.1` 只改变检查语义。
+在业务工程中同时更新 CLI 和 `core-contracts`，核实 `cargo tree --locked` 选中的 `core-spec`。重新生成并审查锁文件，先做一次 `cargo core check --cold --json`，再执行常规检查、重放和全量行为验证。旧编号只在绑定相容时重用。回退时恢复原工具、SDK、源码与锁文件，重新认证。默认规则为 `v0.3`。`--rules v0.1` 和 `--rules v0.2` 只选择检查规则，无法回退 SDK 或工具版本。
 
 五个包保留 `publish = false`，本地开发使用 Cargo 的[路径和版本双重声明](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#multiple-locations)。实际公开前应核对包名归属、许可主体、平台结果与仓库链接。若 Cargo 版本或清单变更导致规范化打包摘要改变，应复核差异并更新[受信配对](../crates/cargo-core/src/trust.rs)，再次跑全套测试。不要从待检工程自动学习新的信任值。

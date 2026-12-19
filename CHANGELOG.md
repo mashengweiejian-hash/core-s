@@ -1,4 +1,30 @@
-# 变更记录
+# Changelog · 变更记录
+
+## 0.3.0
+
+### English
+
+Core S now checks Rust contracts on native Windows x86_64 MSVC alongside Linux x86_64 GNU and Apple Silicon macOS.
+
+- **Upgrade** the CLI and SDK together. The five crates and four example workspaces use 0.3.0. Reviewed older SDK pairs remain trusted. The default rules are `v0.3`. Use `--rules v0.1` or `--rules v0.2` for previous semantics. Exit codes are unchanged.
+- **Check more Rust** with grouped imports, restricted matches, nested field updates, guarded integer arithmetic, limited error conversion, fixed windows and checked signed reductions.
+- **Choose the feedback**. The default `core.agent.v1` remains compatible. Use `cargo core check --json --schema core.agent.v2` to distinguish cleanup insertions from explicitly declared alternatives for `ALLOC` and `PANIC`. Review each edit and verify behavior.
+
+[Locked M4 results](https://github.com/mashengweiejian-hash/core-s/blob/95da66d190ceff19b4d81a43076e5b021f0a027a/docs/v0.3/m4/REPORT.md) for `679ddb2` with `--rules v0.3` show 102/102 shared cases on each platform. On 70 semantic cases, `UNKNOWN` fell from 66 to 14 (−78.79%). Three unchanged function bodies (`has_separator`, `top_up`, `net`) passed L1 in annotated copies. Linux and local Apple Silicon macOS each had zero drift on 1,473 G2 checks. Windows ran its applicable suite.
+
+Warm passing checks took 0.8%–5.1% longer at the median. Linux and macOS used v0.2.1 as baseline. Windows used M1 (`362fda9 --rules v0.2`) because v0.2.1 stopped at SDK path validation. One or two isolated resource previews took about 3–7 seconds. Use `cargo core check --json --no-suggestions` for frequent checks. Safe build reuse is planned. Repeated dynamic arithmetic can exhaust `DYNAMIC_LIMIT` and produce `UNKNOWN` even on safe paths.
+
+### 简体中文
+
+Core S 新增 Windows x86_64 MSVC 原生支持，继续支持 Linux x86_64 GNU 与 Apple Silicon macOS。
+
+- **升级**时建议同步更新 CLI 与 SDK。五包和四工程统一为 0.3.0，保留旧版受信配对。默认规则改为 `v0.3`，可通过 `--rules v0.1` 或 `--rules v0.2` 复现旧语义，退出码不变。
+- **检查范围**扩展到分组导入、受限匹配、嵌套写入、有守卫的整数运算、受限错误转换、固定窗口与有符号安全归约。
+- **反馈选择**保留默认 `core.agent.v1`。使用 `cargo core check --json --schema core.agent.v2`，区分资源归还插入与项目显式声明的 `ALLOC`、`PANIC` 替代操作。每次修改仍需审查和验证业务行为。
+
+[M4 锁后实测](https://github.com/mashengweiejian-hash/core-s/blob/95da66d190ceff19b4d81a43076e5b021f0a027a/docs/v0.3/m4/REPORT.md) 使用 `679ddb2` 与 `--rules v0.3`，三端共享现场各 102/102。70 个语义现场的 `UNKNOWN` 从 66 降到 14（净降 78.79%）。`has_separator`、`top_up`、`net` 在副本中保持原函数体并通过 L1。Linux 和本机 Apple Silicon macOS 各 1,473 项 G2 主项零漂移。Windows 执行适用矩阵。
+
+成功热检中位数增加 0.8%–5.1%。Linux 与 macOS 对照 v0.2.1。Windows 上 v0.2.1 在 SDK 路径校验处停止，仅与 M1（`362fda9 --rules v0.2`）对照。单、双资源候选隔离预演耗时约 3–7 秒，高频检查建议用 `cargo core check --json --no-suggestions`，下一步优先优化安全构建复用。重复动态运算可能耗尽 `DYNAMIC_LIMIT`，安全路径也会保守返回 `UNKNOWN`。
 
 ## 0.2.1 · 2026-12-17
 

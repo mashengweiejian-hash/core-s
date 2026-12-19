@@ -41,6 +41,33 @@ struct Pair {
 }
 const PAIRS: &[Pair] = &[
     Pair {
+        version: "0.3.0",
+        packaged: false,
+        contracts: Identity {
+            manifest: "117399dcd117ffeb9bc577200918ce68d879083c77a38494222239524fbc7379",
+            source: MACRO_SRC,
+        },
+        spec: Identity {
+            manifest: "874cdacc7a25c93c74c006d8fb3dd890823ca3f2fc93b8ef3b25eb09638bca7f",
+            source: SPEC_SRC,
+        },
+    },
+    // Normalized by Cargo. This pair pins the exact reviewed manifest and source,
+    // independently of whether a local registry substitutes for crates.io.
+    Pair {
+        version: "0.3.0",
+        packaged: true,
+        contracts: Identity {
+            manifest: "53c076062952a9323030edde258b9f0ac687fe28d55d62b9b36ad24fbd208a9c",
+            source: MACRO_SRC,
+        },
+        spec: Identity {
+            manifest: "c04fd85a1d4ad2bddf648d1c8a12c49a2a2bcb93f379f9da1611a4588d3015bc",
+            source: SPEC_SRC,
+        },
+    },
+    // Retain both reviewed 0.2.1 layouts for existing consumers.
+    Pair {
         version: "0.2.1",
         packaged: false,
         contracts: Identity {

@@ -1,6 +1,6 @@
 [package]
 name = "core-contracts"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Rust contract attributes and typed verification bindings"
@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 syn = { version = "=2.0.104", features = ["full"] }
-core-spec = { path = "../core-spec", version = "=0.2.1" }
+core-spec = { path = "../core-spec", version = "=0.3.0" }
 
 [lib]
 proc-macro = true

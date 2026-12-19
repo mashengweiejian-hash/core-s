@@ -1,6 +1,6 @@
 # Core S
 
-[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.2.1](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.2.1)
+[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.3.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.3.0)
 
 Core S 帮助 Rust 开发者和 AI 编程助手找出漏还的资源、隐藏分配和可能触发 panic 的路径。它在受限 Rust 子集上检查契约，并把业务违规缩减成可重放的短序列。通过 `cargo core` 使用，业务工程仍可独立运行 `cargo test`。
 
@@ -28,7 +28,7 @@ return Err(1);
 准备 Git、带 Cargo 的近期稳定版 Rust、本机链接器和 Python 3.10+。Python 用于演示与 Agent 脚本。下面从源码安装，五个内部包均未发布到 crates.io。首次编译耗时取决于网络和机器。
 
 ```sh
-git clone --branch v0.2.1 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.3.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo install --locked --path crates/cargo-core
 cargo core --version
@@ -56,7 +56,7 @@ cargo core verify meter::spend --seed 7 --json
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.2.1" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.3.0" }
 ```
 
 ```rust
@@ -99,11 +99,32 @@ pub fn next(n: u32) -> Result<u32, u8> {
 
 详见[实验口径和预注册结论](docs/evidence.md)。数字来自研发阶段的冻结工具，发行源码的兼容性另行测试。
 
-## 平台与维护
+## 如何选择检查模式
 
-Linux x86_64 GNU 和 macOS Apple Silicon 用户请使用 **v0.2.1**。该版本已修复 Linux 兼容性问题，Cargo 调用编译器包装器时会保留 `env` 文件名。升级时建议 CLI 和 SDK 使用同一发行版本。Windows 原生支持列入后续计划。
+默认规则为 **`v0.3`**。可用 `--rules v0.1` 或 `--rules v0.2` 复现旧判定。检查、查询、验证和重放应使用同一规则版本。JSON 协议仍默认使用 `core.agent.v1`。
 
-[Linux CI](.github/workflows/ci.yml) 与 macOS 本机验收均覆盖四个示例、反例重放和每个平台 48,300 次有界验证。验证器会执行 Cargo 和项目适配器，请仅在可信工程或独立受限环境使用。
+```sh
+cargo core check --json --no-suggestions
+cargo core check --json --schema core.agent.v2
+```
+
+日常编辑优先用第一条。第二条显式请求 v2 检查视图，区分资源归还（`insert`）与 `ALLOC`、`PANIC` 直接调用替换（`replace`）。请在工作区清单中[声明用途相同的接口](docs/v0.3/M3.md)。Core S 在临时副本中检查候选，实际修改前仍需复核行为。两条命令均保留原 L1 裁决。
+
+## 平台与发行证据
+
+支持 Linux x86_64 GNU、Apple Silicon macOS 和 Windows x86_64 MSVC 原生环境。Windows 需安装 MSVC 构建工具，无需 WSL 或管理员权限，必要时将 `python3` 换成 `python`。[CI 工作流](.github/workflows/ci.yml) 覆盖四个工程，每套示例规则执行 48,300 次有界尝试。Cargo 和测试适配器会执行项目代码，请在可信工程或独立受限环境中使用。
+
+[M4 锁后验收](https://github.com/mashengweiejian-hash/core-s/blob/95da66d190ceff19b4d81a43076e5b021f0a027a/docs/v0.3/m4/REPORT.md) 在版本切换前对 `679ddb2` 显式使用 `--rules v0.3`。Linux 与 Windows 使用 GitHub Actions，macOS 使用本机 Apple Silicon。
+
+| 项目 | 观察 |
+|---|---|
+| 共享未见集 | **每端 102/102**，含 8 个平台、70 个语义、24 个候选操作现场。三端共用同一批题。 |
+| 语义判定 | 相比 v0.2，70 例中的 `UNKNOWN` 从 66 降到 14，净降 **78.79%**。有 1 例从通过变为未知。 |
+| 业务原函数 | `transfer::has_separator`、`wallet::top_up` 和 `wallet::net` 在副本中仅加注解，原函数体均通过 L1，并以独立参考程序核对行为。 |
+| 历史回归 | 两个 Unix 宿主各 1,473 项 G2 主项零漂移。Windows 执行适用矩阵。 |
+| 成功热检 | 每端两批，耗时中位数增加 **0.8% 至 5.1%**。Linux 与 macOS 对照 v0.2.1。Windows 上 v0.2.1 在 SDK 路径校验处拒绝，故仅与 M1（`362fda9 --rules v0.2`）对照。 |
+
+有两项日常使用限制。隔离重建使单、双资源候选热检中位数约为 **3–7 秒**，高频检查推荐 `--no-suggestions`。安全复用构建产物是下一阶段优先项。同一路径反复执行动态算术可能耗尽 `DYNAMIC_LIMIT`，此时即使运算安全也会返回 `UNKNOWN`。
 
 [架构与边界](docs/architecture.md) · [CLI 与协议](docs/protocol.md) · [构建和验收](docs/build.md) · [变更记录](CHANGELOG.md)
 

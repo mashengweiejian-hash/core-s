@@ -50,7 +50,7 @@ def demos():
         lint_test(cwd)
         call("cargo", "core", "check", "--json", cwd=cwd)
         call(sys.executable, "-B", "scripts/e2e.py", name)
-        call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.3")
+        call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.2")
     call("git", "diff", "--exit-code")
 
 

@@ -17,7 +17,14 @@ def check(parent):
         require(not doc["cache"]["reused"], "cross-version hit")
         snapshots[rules] = doc["snapshot"]
     require(len(set(snapshots.values())) == len(VERSIONS), "snapshot collision")
-    require(t.core("check")["snapshot"] == snapshots["v0.2"], "default rule drift")
+    default = t.core("check")
+    require(default["schema"] == "core.agent.v1" and default["snapshot"] == snapshots["v0.3"],
+            "default rule or JSON schema drift")
+    fast = t.core("check", "--no-suggestions")
+    extended = t.core("check", "--schema", "core.agent.v2", "--no-suggestions")
+    require(fast["schema"] == "core.agent.v1" and extended["schema"] == "core.agent.v2"
+            and fast["snapshot"] == extended["snapshot"] == default["snapshot"]
+            and fast["coverage"] == extended["coverage"] == default["coverage"], "view drift")
     for old, new in permutations(VERSIONS, 2):
         t.core("check", "--rules", old)
         for cmd in ("query", "impact"):

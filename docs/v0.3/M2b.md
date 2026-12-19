@@ -2,7 +2,7 @@
 
 [研发范围](PLAN.md) · [冻结门槛](GATES.md) · [开发用例](../../scripts/check_m2b.py)
 
-在开发分支上安装 CLI，执行 `cargo core check --rules v0.3 --json`。默认规则仍为 v0.2。工作区包版本为 0.2.1。以下变化只在显式选用 v0.3 时生效。
+安装 0.3.0 后执行 `cargo core check --json`。以下变化仅在 v0.3 规则下生效，该版本已设为默认。
 
 ## 写入
 

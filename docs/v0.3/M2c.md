@@ -2,7 +2,7 @@
 
 [研发范围](PLAN.md) · [验收门槛](GATES.md) · [开发集](../../scripts/check_m2c.py) · [业务复核](../../scripts/check_slices.py)
 
-仅 `--rules v0.3` 启用。默认仍为 v0.2，五个包仍为 0.2.1。示例工作区保持原样。下列函数在临时副本中添加 `#[core_contracts::contract(no_alloc,no_panic)]` 后接受检查。
+以下能力仅在 v0.3 规则下启用，0.3.0 已默认使用该规则。示例业务源码保持原样。下列函数在临时副本中添加 `#[core_contracts::contract(no_alloc,no_panic)]` 后接受检查。
 
 ```rust
 pub fn has_separator(bytes: &[u8]) -> bool {
