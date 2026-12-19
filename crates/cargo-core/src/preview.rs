@@ -1,5 +1,6 @@
 //! Untrusted suggestions do not enter the proof database. The explicitly
 //! negotiated view requires a clean proof of the whole edited root set.
+mod pool;
 mod shadow;
 use crate::{
     build, l2,
@@ -29,6 +30,7 @@ struct Preview<'a> {
     tools: &'a Toolchain,
     roots: &'a BTreeSet<String>,
     cost: Cost,
+    meter: pool::Meter,
     deadline: Instant,
 }
 
@@ -135,19 +137,33 @@ impl Preview<'_> {
         let shadow = shadow::Shadow::stage(p, s, d, op)?;
         let mut o = self.options.clone();
         o.manifest = Some(shadow.0.join("Cargo.toml").to_str()?.into());
-        o.preview_target = Some(if o.agent_v2 {
+        let experimental = o.rules == core_engine::Rules::V04;
+        o.preview_target = Some(if o.agent_v2 || experimental {
             shadow.0.join("target")
         } else {
             p.target.clone()
         });
-        if o.agent_v2 {
+        if o.agent_v2 || experimental {
             o.deadline = Some(self.deadline)
         }
         let q = shadow.rebind(p, &o)?;
         let snap = q.snapshot(self.tools).ok()?;
         let mut r = Report::default();
         self.cost.checks += 1;
-        if !build::check(&q, &o, &snap.id, &mut r).ok()? {
+        if experimental {
+            self.populate(&shadow.0, &o)?;
+        }
+        let clock = Instant::now();
+        let mut units = build::Counts::default();
+        let built = build::observed(&q, &o, &snap.id, &mut r, &mut units).ok()?;
+        if let Some(row) = self.meter.rows.last_mut() {
+            row["cargo_us"] = json!(clock.elapsed().as_micros());
+            row["deps"] = json!(units.deps);
+            row["fresh"] = json!(units.fresh);
+            row["business"] = json!(units.business);
+        }
+        let clock = Instant::now();
+        if !built {
             return Some(Verdict::Discard);
         }
         // No recursive recommendations, no Store, no replay record.
@@ -174,7 +190,16 @@ impl Preview<'_> {
             requirement,
             &mut r,
         );
+        if let Some(row) = self.meter.rows.last_mut() {
+            row["l1_us"] = json!(clock.elapsed().as_micros());
+        }
         if !o.agent_v2 {
+            if experimental
+                && (a.root_ids != *self.roots
+                    || shadow.rebind(p, &o)?.snapshot(self.tools).ok()?.id != snap.id)
+            {
+                return None;
+            }
             let ok = r.checked > 0
                 && r.diagnostics.iter().all(|v| {
                     v["severity"] == "warning"
@@ -196,8 +221,17 @@ impl Preview<'_> {
         {
             return Some(Verdict::Discard);
         }
+        let clock = Instant::now();
         let verdict = self.behavior(&q, &o, &snap, &a.database, d, op)?;
+        if let Some(row) = self.meter.rows.last_mut() {
+            row["l2_us"] = json!(clock.elapsed().as_micros());
+        }
         let now = shadow.rebind(p, &o)?.snapshot(self.tools).ok()?;
+        let clock = Instant::now();
+        drop(shadow);
+        if let Some(row) = self.meter.rows.last_mut() {
+            row["destroy_us"] = json!(clock.elapsed().as_micros());
+        }
         (now.id == snap.id && Instant::now() < self.deadline).then_some(verdict)
     }
 
@@ -230,7 +264,8 @@ impl Preview<'_> {
         }
         let mut proven = vec![];
         for mut op in ops {
-            if o.agent_v2 && Instant::now() >= self.deadline {
+            if (o.agent_v2 || o.rules == core_engine::Rules::V04) && Instant::now() >= self.deadline
+            {
                 d["operations_status"] = json!(unavailable);
                 return;
             }
@@ -269,6 +304,7 @@ pub fn verify(
         tools,
         roots: &a.root_ids,
         cost: Cost::default(),
+        meter: pool::Meter::default(),
         deadline: start + Duration::from_millis(o.timeout_ms.unwrap_or(120000)),
     };
     for d in &mut report.diagnostics {
@@ -276,6 +312,9 @@ pub fn verify(
     }
     if preview.cost.attempts > 0 {
         a.stats["previews"] = json!(preview.cost.attempts);
+    }
+    if o.stats && o.rules == core_engine::Rules::V04 {
+        a.stats["preview_cache"] = json!(preview.meter.rows);
     }
     if o.agent_v2 && o.stats {
         a.stats["advice"] = json!({"attempts":preview.cost.attempts,"cargo_checks":preview.cost.checks,

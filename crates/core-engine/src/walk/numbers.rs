@@ -7,7 +7,7 @@ use super::{
 use std::cmp::Ordering::{self, Equal, Greater, Less};
 use syn::BinOp;
 
-mod arithmetic;
+pub(super) mod arithmetic;
 mod dynamic;
 mod stdlib;
 #[cfg(test)]

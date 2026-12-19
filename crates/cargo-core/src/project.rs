@@ -10,6 +10,7 @@ use Error::{Blocked, Fault};
 
 pub struct Project {
     pub root: PathBuf,
+    pub materials: BTreeMap<String, PathBuf>,
     pub units: BTreeMap<String, Unit>,
     pub features: BTreeMap<String, BTreeSet<String>>,
     pub pinned: BTreeSet<PathBuf>,
@@ -42,12 +43,19 @@ impl Project {
         let mut adapters = BTreeMap::new();
         let mut cli = BTreeSet::new();
         let mut sdk = crate::trust::Sdk::default();
+        let mut materials = BTreeMap::new();
         let mut macro_id = None;
         let mut trusted = BTreeMap::new();
         let mut names = BTreeSet::new();
         let mut built_features = BTreeMap::new();
         for package in array(&m["packages"])? {
             let id = text(&package["id"])?;
+            if o.rules == core_engine::Rules::V04 && !members.contains(&package["id"]) {
+                let dir = Path::new(text(&package["manifest_path"])?)
+                    .parent()
+                    .ok_or(Fault("BAD_MANIFEST"))?;
+                materials.insert(id.to_owned(), dir.to_owned());
+            }
             if crate::trust::registry(package) {
                 trusted.insert(id, text(&package["name"])?);
                 continue;
@@ -216,6 +224,7 @@ impl Project {
             units.retain(|_, u| keep.contains(&u.name));
         }
         Ok(Self {
+            materials,
             root,
             units,
             features: built_features,

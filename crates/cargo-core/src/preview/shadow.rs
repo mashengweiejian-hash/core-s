@@ -88,7 +88,8 @@ impl Shadow {
         if q.root != self.0
             || q.units.len() != p.units.len()
             || q.replacements != p.replacements
-            || (o.agent_v2 && Some(&q.target) != o.preview_target.as_ref())
+            || ((o.agent_v2 || o.rules == core_engine::Rules::V04)
+                && Some(&q.target) != o.preview_target.as_ref())
         {
             return None;
         }

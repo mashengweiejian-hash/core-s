@@ -22,6 +22,7 @@ pub struct Options {
     pub seed: Option<u64>,
     pub agent_v2: bool,
     pub disabled: bool,
+    pub cache_off: bool,
     pub limit: Option<usize>,
     pub timeout_ms: Option<u64>,
     pub policy: Option<serde_json::Value>,
@@ -88,6 +89,7 @@ impl Options {
                     o.allowed.insert(value()?);
                 }
                 "--schema" if !o.agent_v2 && value()? == "core.agent.v2" => o.agent_v2 = true,
+                "--preview-cache" if !o.cache_off && value()? == "off" => o.cache_off = true,
                 "--no-suggestions" => o.disabled = true,
                 "--preview-limit" if o.limit.is_none() => {
                     o.limit = Some(
@@ -120,6 +122,9 @@ impl Options {
             || (!o.agent_v2 && (o.limit.is_some() || o.policy.is_some() || o.timeout_ms.is_some()))
         {
             return Err(Fault("AGENT_VERSION"));
+        }
+        if o.cache_off && (o.rules != core_engine::Rules::V04 || o.command != "check") {
+            return Err(Fault("PREVIEW_CACHE"));
         }
         if !json {
             return Err(Fault("EXPECTED_JSON"));

@@ -1,7 +1,7 @@
 use super::*;
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Mode {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::walk) enum Mode {
     Plain,
     Checked,
     Saturating,

@@ -106,6 +106,23 @@ fn check_failure(stderr: &[u8]) -> &'static str {
 }
 
 pub fn check(p: &Project, o: &Options, id: &str, r: &mut Report) -> Result<bool> {
+    observed(p, o, id, r, &mut Counts::default())
+}
+
+#[derive(Default)]
+pub(crate) struct Counts {
+    pub deps: usize,
+    pub fresh: usize,
+    pub business: usize,
+}
+
+pub(crate) fn observed(
+    p: &Project,
+    o: &Options,
+    id: &str,
+    r: &mut Report,
+    counts: &mut Counts,
+) -> Result<bool> {
     let channel = Channel::open(&p.target, id)?;
     let out = cargo(
         &["check", "--lib", "--message-format=json"],
@@ -121,9 +138,18 @@ pub fn check(p: &Project, o: &Options, id: &str, r: &mut Report) -> Result<bool>
             Some("compiler-message") => compiler_error |= diagnostic(p, &event, r),
             Some("compiler-artifact") => {
                 let id = event["package_id"].as_str().ok_or(Fault("BAD_ARTIFACT"))?;
+                let fresh = event["fresh"] == true;
+                if p.materials.contains_key(id) {
+                    counts.deps += 1;
+                    counts.fresh += usize::from(fresh);
+                }
                 let Some(u) = p.units.get(id) else {
                     continue;
                 };
+                if o.rules == core_engine::Rules::V04 && o.preview_target.is_some() && fresh {
+                    return Err(Blocked("PREVIEW_BUSINESS_REUSE"));
+                }
+                counts.business += 1;
                 let target = &event["target"];
                 if target["name"] != u.name
                     || target["kind"][0] != "lib"
