@@ -47,6 +47,41 @@ fn member(path: &str) -> bool {
             }
             (name.to_owned(), hash)
         }
+        // Cargo 1.100 groups each unit by package and hash instead of
+        // spreading it over deps, .fingerprint and build.
+        ["debug", "build", name, hash, dir, file] => {
+            let script = matches!(*name, "proc-macro2" | "quote");
+            let lib = name.replace('-', "_");
+            let allowed = match *dir {
+                "run" => script && matches!(*file, "stdout" | "root-output" | "invoked.timestamp"),
+                "out" => {
+                    let stem = file.split('.').next().unwrap_or("");
+                    (script && stem == "build_script_build")
+                        || stem == format!("{lib}-{hash}")
+                        || stem == format!("lib{lib}-{hash}")
+                }
+                "fingerprint" => {
+                    let stem = file.strip_suffix(".json").unwrap_or(file);
+                    let unit = ["dep-", "output-"]
+                        .iter()
+                        .find_map(|p| stem.strip_prefix(p))
+                        .unwrap_or(stem);
+                    *file == "invoked.timestamp"
+                        || unit == format!("lib-{lib}")
+                        || script
+                            && matches!(
+                                unit,
+                                "build-script-build-script-build"
+                                    | "run-build-script-build-script-build"
+                            )
+                }
+                _ => false,
+            };
+            if !allowed {
+                return false;
+            }
+            (name.to_string(), *hash)
+        }
         _ => return false,
     };
     NAMES.contains(&name.as_str())
@@ -64,7 +99,7 @@ fn walk(base: &Path, dir: &Path, found: &mut Vec<(SystemTime, String, PathBuf)>)
             continue;
         }
         if m.is_dir() {
-            require(sub.split('/').count() <= 4)?;
+            require(sub.split('/').count() <= 5)?;
             walk(base, &p, found)?;
         } else {
             require(m.is_file())?;
@@ -119,7 +154,12 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
     }
     require(recorded == NAMES.map(String::from).into() && scripts == 2)?;
     let mut found = Vec::new();
-    for dir in ["deps", "build", ".fingerprint"] {
+    let dirs: &[&str] = if target.join("debug/deps").try_exists().ok()? {
+        &["deps", "build", ".fingerprint"]
+    } else {
+        &["build"]
+    };
+    for dir in dirs {
         walk(target, &target.join("debug").join(dir), &mut found)?;
     }
     found.sort();
@@ -130,6 +170,15 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
         require(names.insert(sub.to_ascii_lowercase()))?;
         required.remove(&sub);
         let f = fs::read(path).ok()?;
+        if sub.contains("/fingerprint/output-") {
+            // Keep only Cargo's empty unused-extern receipt, never a
+            // compiler diagnostic or any reference to a private symbol.
+            let record: Value = serde_json::from_slice(&f).ok()?;
+            require(
+                record
+                    == json!({"$message_type":"unused_extern","lint_level":"force-warn","unused_extern_names":[]}),
+            )?;
+        }
         require(((payload.len() + f.len()) as u64) < store::ITEM)?;
         fields.push((sub, f.len(), digest(&f)));
         payload.extend_from_slice(&f);
@@ -166,6 +215,7 @@ pub(super) fn unpack(raw: &[u8], target: &Path) -> Option<()> {
         f.write_all(&rest[..n]).ok()?;
         #[cfg(unix)]
         if s.ends_with("/build-script-build")
+            || s.ends_with("/out/build_script_build")
             || s.contains("/build_script_build-") && !s.ends_with(".d")
         {
             use std::os::unix::fs::PermissionsExt;
@@ -184,7 +234,14 @@ mod tests {
     #[test]
     fn only_known_dependency_units() {
         assert!(member("debug/deps/libsyn-abca123456789012.rlib"));
+        assert!(member(
+            "debug/build/syn/abca123456789012/out/libsyn-abca123456789012.rlib"
+        ));
         for name in [
+            "debug/build/syn/abca123456789012/out/libevil-abca123456789012.rlib",
+            "debug/build/syn/abca123456789012/out/libsyn-abca123456789011.rlib",
+            "debug/build/syn/abca123456789012/run/stdout",
+            "debug/build/evil/abca123456789012/fingerprint/invoked.timestamp",
             "debug/deps/libbusiness-abca123456789012.rlib",
             "debug/deps/libsyn-1111111111111111.rlib/../../../../outside",
             "Debug/deps/libsyn-1111111111111111.rlib",
