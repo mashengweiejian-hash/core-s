@@ -71,22 +71,23 @@ def protect(folder):
     if os.name != 'nt':
         folder.mkdir(mode=0o700)
     else:
-        # mkdir(0700) can add an explicit Administrators ACE on Windows.
-        # Start with inheritance only. No policy exists until sealing completes.
-        folder.mkdir()
-        sid=set_owner(folder)
-        subprocess.run(['icacls', str(folder),'/inheritance:r','/grant:r',f'*{sid}:(OI)(CI)F'],check=True,
-                       stdout=subprocess.DEVNULL)
-        # Confirm the descriptor independently before the first authority test.
+        # Supply the protected DACL and owner in the directory creation call.
+        # No preexisting descriptor or inherited grant may survive.
+        assert not folder.exists()
         check = """
         $ErrorActionPreference = 'Stop'
-        $a = Get-Acl -LiteralPath $env:LAB_POLICY_DIR
+        $path = $env:LAB_POLICY_DIR
         $s = [System.Security.Principal.SecurityIdentifier]
         $id = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        if ($a.GetOwner($s).Value -ne $id -or -not $a.AreAccessRulesProtected -or
-            $a.Access.Count -ne 1 -or $a.Access[0].IdentityReference.Translate($s).Value -ne $id) {
-            throw 'Bad lab directory ACL'
-        }
+        $descriptor = New-Object System.Security.AccessControl.DirectorySecurity
+        $descriptor.SetSecurityDescriptorSddlForm("O:${id}D:P(A;OICI;FA;;;${id})")
+        [void][System.IO.Directory]::CreateDirectory($path, $descriptor)
+        $a = [System.IO.Directory]::GetAccessControl($path)
+        $aces = $a.GetAccessRules($true,$true,$s)
+        if ($a.GetOwner($s).Value -ne $id) {throw 'Lab directory owner mismatch'}
+        if (-not $a.AreAccessRulesProtected) {throw 'Inherited lab ACL'}
+        if ($aces.Count -ne 1) {throw 'Unexpected lab ACE count'}
+        if ($aces[0].IdentityReference.Value -ne $id) {throw 'Lab ACE owner mismatch'}
         """
         subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',check],
                        env=os.environ | {'LAB_POLICY_DIR':str(folder)},check=True)
