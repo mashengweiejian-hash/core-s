@@ -5,6 +5,8 @@ on:
     paths:
       - 'crates/**'
       - 'scripts/v04/bench.py'
+      - 'scripts/v04/history*.py'
+      - 'scripts/v04/test_history.py'
       - '.github/workflows/m1.yml'
 permissions:
   contents: read
@@ -55,6 +57,8 @@ jobs:
       - name: Fresh release Unix G2 ledger
         if: matrix.group == 'history'
         run: |
+          set -euo pipefail
+          "$PY" -B scripts/v04/test_history.py
           "$PY" -Bu scripts/v04/history.py "$RUNNER_TEMP/g" "$RUNNER_TEMP/g/source" "$RUNNER_TEMP/r/bin/cargo-core" released v0.1 v0.2 v0.3
       - name: Candidate versus the original Unix G2 oracle
         if: matrix.group == 'history'
