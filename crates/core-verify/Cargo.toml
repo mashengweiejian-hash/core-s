@@ -8,6 +8,7 @@ repository = "https://github.com/mashengweiejian-hash/core-s"
 publish = false
 
 [dependencies]
+core-spec = { path = "../core-spec", version = "=0.3.0" }
 serde_json.workspace = true
 serde = { version = "1", features = ["derive"] }
 sha2 = "=0.10.9"

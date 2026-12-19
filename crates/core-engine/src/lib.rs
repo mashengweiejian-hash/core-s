@@ -135,6 +135,7 @@ pub fn check(
 /// Transient, path-local evidence. Neither variant can enter the ledger.
 pub enum Advice {
     Inventory(Value),
+    Mixed(Value, Box<Advice>),
     Discover(Value),
     Recheck {
         scope: String,
@@ -167,9 +168,16 @@ pub fn check_with_operations(
         rules,
         ..Index::default()
     };
+    let advice = match advice {
+        Some(Advice::Mixed(rows, inner)) if rules == Rules::V04 => {
+            index.mixed = Some(rows);
+            Some(*inner)
+        }
+        other => other,
+    };
     match advice.filter(|_| rules.supports_v3()) {
         Some(Advice::Inventory(rows)) if rules == Rules::V04 => index.mixed = Some(rows),
-        Some(Advice::Inventory(_)) => {
+        Some(Advice::Inventory(_) | Advice::Mixed(..)) => {
             report.block("RULES_REQUIRED");
             return Analysis::default();
         }

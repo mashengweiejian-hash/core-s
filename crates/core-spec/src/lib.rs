@@ -308,3 +308,29 @@ pub fn descriptor(tokens: TokenStream, f: &syn::ItemFn) -> Result<TokenStream> {
       );
     })
 }
+
+/// Canonical wire IDs for observation clauses. Arguments are identifiers or
+/// unsigned decimal constants, so joining them cannot introduce collisions.
+pub fn observation_id(when: &str, op: &str, args: &[&str]) -> Option<String> {
+    let name = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 64
+            && s.as_bytes()[0].is_ascii_alphabetic()
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    let number = |s: &str| s.parse::<u64>().is_ok_and(|x| x.to_string() == s);
+    if !matches!(when, "on_err" | "on_ok" | "always") {
+        return None;
+    }
+    let valid = match (op, args) {
+        ("unchanged" | "nondecreasing", [x]) => name(x),
+        ("eq", [x, y]) => name(x) && (number(y) || matches!(*y, "true" | "false")),
+        ("le" | "lt" | "same" | "before_event", [x, y]) => name(x) && name(y) && x != y,
+        ("count" | "at_most", [x, y]) => name(x) && number(y),
+        ("range", [x, lo, hi]) => {
+            name(x) && number(lo) && number(hi) && lo.parse::<u64>().ok() <= hi.parse::<u64>().ok()
+        }
+        _ => false,
+    };
+    valid.then(|| format!("{when}:{op}:{}", args.join(":")))
+}

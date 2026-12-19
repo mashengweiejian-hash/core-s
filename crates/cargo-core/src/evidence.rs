@@ -133,11 +133,43 @@ pub fn finish(job: Session, o: &Options) -> ExitCode {
             }
         }
         "check" => {
-            body["suggestions"] = json!({"status":if o.disabled{"disabled"}else{"unavailable"}})
+            let status = if o.disabled {
+                "disabled"
+            } else if body["diagnostics"]
+                .as_array()
+                .is_some_and(|ds| ds.iter().any(|d| d["operations_status"] == "incomplete"))
+            {
+                "incomplete"
+            } else if available {
+                "complete"
+            } else {
+                "unavailable"
+            };
+            body["suggestions"] = json!({"status":status});
+            if available && o.stats {
+                if let Some(a) = job.preview.advice {
+                    body["cache"]["advice"] = a;
+                }
+                if o.preview_stats {
+                    body["preview_cache"] = Value::Array(job.preview.stages);
+                }
+            }
         }
         _ => (),
     }
     body["strict_exit_code"] = json!(code);
+    let waiver = if o.advisory {
+        job.workspace
+            .as_deref()
+            .and_then(|root| crate::governance::waiver(root, &body))
+    } else {
+        None
+    };
+    body["waived"] = json!(waiver.is_some());
+    if waiver.is_some() {
+        code = 0;
+    }
+    body["waiver_reasons"] = waiver.unwrap_or_else(|| json!({}));
     body["effective_exit_code"] = json!(code);
     println!("{body}");
     ExitCode::from(code)

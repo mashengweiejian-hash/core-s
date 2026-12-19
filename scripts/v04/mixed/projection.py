@@ -10,7 +10,7 @@ def project(body, allowed, boundary_ids):
             or body.get('coverage', {}).get('complete') is not True
             or body.get('workspace_status') != body.get('status')
             or set(body) - set('schema command snapshot status coverage diagnostics pending_l2 inventory '
-                               'roots workspace_status suggestions strict_exit_code effective_exit_code cache'.split())):
+                               'roots workspace_status suggestions strict_exit_code effective_exit_code waived waiver_reasons cache'.split())):
         raise ValueError('private')
     roots = {}
     for symbol in sorted(allowed):

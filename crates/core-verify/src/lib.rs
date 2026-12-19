@@ -1,13 +1,15 @@
 //! Generic L2 verification. The integration target supplies its domain,
-//! observable transitions and an independent expected trace, never a verdict.
+//! observable transitions and, in reference mode, an independent expected trace.
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
+pub mod adapter;
 mod contract;
 mod domain;
 mod evidence;
+mod invariant;
 pub mod storage;
 mod worker;
 use contract::{clauses, Judge};
@@ -114,9 +116,14 @@ fn search(
         if repeat != minimal["trace"] || again.as_ref() != Some(&minimal["failure"]) {
             return Err("NONDETERMINISTIC_TRACE");
         }
-        let record = json!({"schema":"core.ce.v1","identity":req.identity,"symbol":req.subject,"snapshot":req.snapshot,
+        let mut record = json!({"schema":"core.ce.v1","identity":req.identity,"symbol":req.subject,"snapshot":req.snapshot,
           "seed":req.seed,"domain":judge.domain,"clauses":req.source,"original":original,"minimal":minimal,
           "shrink":{"attempts":tried,"different_roots_skipped":other,"shortlex_minimum":certified,"confirmed":true}});
+        if judge.domain.protocol == 2 {
+            record["schema"] = json!("core.ce.v2");
+            record["mode"] = json!("invariant");
+            record["ids"] = json!(invariant::ids(judge)?);
+        }
         return Ok(Response {
             status: "COUNTEREXAMPLE",
             details: json!({"attempts":attempts,"bounds":bounds,"counterexample":record}),
@@ -139,8 +146,19 @@ pub fn run(req: &Request) -> Result<Response> {
 }
 
 pub fn run_until(req: &Request, deadline: Option<std::time::Instant>) -> Result<Response> {
+    execute(req, deadline, false, None)
+}
+pub fn execute(
+    req: &Request,
+    deadline: Option<std::time::Instant>,
+    invariant_mode: bool,
+    independent: Option<&BTreeSet<String>>,
+) -> Result<Response> {
+    if invariant_mode && independent.is_none() {
+        return Err("NO_INDEPENDENT_PROOF");
+    }
     let terms = clauses(req.source)?;
-    let (worker, domain) = Worker::start(req.binary, req.cwd, deadline)?;
+    let (worker, domain) = Worker::start(req.binary, req.cwd, deadline, invariant_mode)?;
     let alphabet = domain.alphabet(req.subject)?;
     let mut judge = Judge {
         subject: req.subject,
@@ -149,6 +167,20 @@ pub fn run_until(req: &Request, deadline: Option<std::time::Instant>) -> Result<
         hits: BTreeMap::new(),
         observed: BTreeMap::new(),
     };
+    if let Some(allowed) = independent {
+        if domain.ops.iter().any(|op| !allowed.contains(&op.symbol)) {
+            return Err("UNPROVED_ACTION");
+        }
+    }
+    if invariant_mode {
+        let ids = invariant::ids(&judge)?;
+        if req
+            .replay
+            .is_some_and(|r| r["ids"] != json!(ids) || r["clauses"] != json!(req.source))
+        {
+            return Err("REPLAY_BINDING_CHANGED");
+        }
+    }
     let mut res = if let Some(record) = req.replay {
         replay(&worker, &mut judge, record, &alphabet, req.identity)?
     } else {
@@ -156,6 +188,11 @@ pub fn run_until(req: &Request, deadline: Option<std::time::Instant>) -> Result<
     };
     worker.finish()?;
     let d = &mut res.details;
+    if invariant_mode {
+        d["mode"] = json!("invariant");
+        d["ids"] = json!(invariant::ids(&judge)?);
+        d["reference_checked"] = json!(false);
+    }
     d["symbol"] = json!(req.subject);
     d["seed"] = json!(req.seed);
     d["snapshot"] = json!(req.snapshot);

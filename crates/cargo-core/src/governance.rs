@@ -139,7 +139,10 @@ impl Policy {
         if !core_engine::source_path(root) || !core_engine::source_path(&root.join("Cargo.lock")) {
             return Err(Blocked("UNFROZEN_WORKSPACE"));
         }
-        let local = policy(root)?;
+        let mut local = policy(root)?;
+        if let Some(obj) = local.as_object_mut() {
+            obj.remove("advisory");
+        }
         let now = time()?;
         let mut end = u64::MAX;
         let members = list(m, "workspace_members")?;
@@ -275,8 +278,23 @@ impl Policy {
                 let dep = aliases
                     .get(key)
                     .and_then(|&(from, to)| deps.get(to).map(|d| (from, d)));
-                let (call, item) =
-                    boundary::bind(row, dep, &local["boundaries"][id], now, &mut end, o)?;
+                let (call, item) = boundary::bind(
+                    row,
+                    dep.map(|(from, d)| {
+                        let unit = key.split_once("::").map_or("", |x| x.0);
+                        (
+                            o.shadow_owners
+                                .get(unit)
+                                .map(String::as_str)
+                                .unwrap_or(from),
+                            d,
+                        )
+                    }),
+                    &local["boundaries"][id],
+                    now,
+                    &mut end,
+                    o,
+                )?;
                 if contracts.insert(call, item).is_some() {
                     return Err(Blocked("CONFLICTING_BOUNDARY"));
                 }
@@ -303,4 +321,66 @@ impl Policy {
         }
         Ok(json!({"policy":self.fingerprint,"entries":entries}))
     }
+}
+
+// The approval is a presentation/exit decision, never a proof input.
+// A fresh read after verification binds the complete strict snapshot.
+pub fn waiver(root: &Path, doc: &Value) -> Option<Value> {
+    let cov = &doc["coverage"];
+    if cov["complete"] != true
+        || cov["F"] != 0
+        || doc["strict_exit_code"] != 2
+        || !matches!(doc["status"].as_str()?, "CONDITIONAL" | "UNKNOWN")
+    {
+        return None;
+    }
+    let local = policy(root).ok()?;
+    let w = &local["advisory"];
+    if w["rules"] != "v0.4"
+        || w["snapshot"] != doc["snapshot"]
+        || w["expires"].as_u64()? <= time().ok()?
+        || w.as_object()?.len() != 4
+    {
+        return None;
+    }
+    let entries = w["roots"].as_object()?;
+    let mut applied = BTreeMap::new();
+    for (id, r) in doc["roots"].as_object()? {
+        let reason = match r["evidence"].as_str()? {
+            "verified" => continue,
+            "trusted_boundary"
+                if r["boundaries"]
+                    .as_array()?
+                    .iter()
+                    .all(|v| v["reason"].is_null()) =>
+            {
+                "approved_condition"
+            }
+            "unknown"
+                if r["reviewable"] == "literal_shift"
+                    && r["boundaries"] == json!([])
+                    && r["unresolved"] == json!([]) =>
+            {
+                "literal_shift"
+            }
+            _ => return None,
+        };
+        if entries.get(id)?.as_str()? != reason {
+            return None;
+        }
+        applied.insert(id.as_str(), reason);
+    }
+    for issue in doc["diagnostics"].as_array()? {
+        if issue["severity"] == "warning" {
+            continue;
+        }
+        if issue["severity"] != "unknown"
+            || issue["reason"] != "UNMODELED_ARITHMETIC"
+            || applied.get(issue["symbol"].as_str()?) != Some(&"literal_shift")
+        {
+            return None;
+        }
+    }
+    (!applied.is_empty() && entries.len() == applied.len() && policy(root).ok()? == local)
+        .then(|| json!(applied))
 }

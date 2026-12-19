@@ -28,6 +28,7 @@ struct Preview<'a> {
     options: &'a Options,
     snapshot: &'a Snapshot,
     tools: &'a Toolchain,
+    original_db: &'a Value,
     roots: &'a BTreeSet<String>,
     cost: Cost,
     meter: pool::Meter,
@@ -62,6 +63,11 @@ fn edge(db: &Value, d: &Value, op: &Value) -> bool {
         return false;
     };
     let edge = json!([d["site"]["scope"], op["symbol"]]);
+    if !db["inventory"].is_null() {
+        return db["symbols"][id]["trial_edges"]
+            .as_array()
+            .is_some_and(|e| e.contains(&edge));
+    }
     db["ledger"]["roots"][id]["edges"]
         .as_array()
         .is_some_and(|e| e.contains(&edge))
@@ -146,6 +152,13 @@ impl Preview<'_> {
         if o.agent_v2 || experimental {
             o.deadline = Some(self.deadline)
         }
+        if o.agent_v3 {
+            o.shadow_owners = p
+                .units
+                .iter()
+                .map(|(id, u)| (u.name.clone(), id.clone()))
+                .collect();
+        }
         let q = shadow.rebind(p, &o)?;
         let snap = q.snapshot(self.tools).ok()?;
         let mut r = Report::default();
@@ -167,7 +180,7 @@ impl Preview<'_> {
             return Some(Verdict::Discard);
         }
         // No recursive recommendations, no Store, no replay record.
-        let requirement = if o.agent_v2 {
+        let requirement = if o.agent_v2 || o.agent_v3 {
             Some(Advice::Recheck {
                 scope: d["site"]["scope"].as_str()?.into(),
                 offset: usize::try_from(d["site"]["start"].as_u64()?).ok()?,
@@ -187,13 +200,20 @@ impl Preview<'_> {
             &snap.sources,
             &Value::Null,
             o.rules,
-            requirement,
+            if o.agent_v3 {
+                Some(Advice::Mixed(
+                    snap.binding["governance"]["entries"].clone(),
+                    Box::new(requirement?),
+                ))
+            } else {
+                requirement
+            },
             &mut r,
         );
         if let Some(row) = self.meter.rows.last_mut() {
             row["l1_us"] = json!(clock.elapsed().as_micros());
         }
-        if !o.agent_v2 {
+        if !o.agent_v2 && !o.agent_v3 {
             if experimental
                 && (a.root_ids != *self.roots
                     || shadow.rebind(p, &o)?.snapshot(self.tools).ok()?.id != snap.id)
@@ -213,6 +233,25 @@ impl Preview<'_> {
             } else {
                 Verdict::Discard
             });
+        }
+        if o.agent_v3 {
+            let new = &a.database["symbols"];
+            let clean = |id: &Value| {
+                id.as_str()
+                    .is_some_and(|n| new[n]["evidence"] == "verified")
+            };
+            if !clean(&d["symbol"])
+                || !clean(&op["symbol"])
+                || a.database["inventory"]["coverage"]["U"] != 0
+                || self.roots.iter().any(|id| {
+                    let old = &self.original_db["symbols"][id];
+                    old["boundaries"] != new[id]["boundaries"]
+                        || (old["evidence"] == "trusted_boundary"
+                            && new[id]["evidence"] != "trusted_boundary")
+                })
+            {
+                return Some(Verdict::Discard);
+            }
         }
         if a.root_ids != *self.roots
             || a.database.is_null()
@@ -242,14 +281,14 @@ impl Preview<'_> {
         };
         d["available_operations"] = json!([]);
         if o.disabled {
-            d["operations_status"] = json!(if o.agent_v2 {
+            d["operations_status"] = json!(if o.agent_v2 || o.agent_v3 {
                 "disabled"
             } else {
                 "unavailable"
             });
             return;
         }
-        let unavailable = if o.agent_v2 {
+        let unavailable = if o.agent_v2 || o.agent_v3 {
             "incomplete"
         } else {
             "unavailable"
@@ -272,7 +311,7 @@ impl Preview<'_> {
             self.cost.attempts += 1;
             match self.trial(d, &op) {
                 Some(Verdict::Keep(status)) => {
-                    if o.agent_v2 {
+                    if o.agent_v2 || o.agent_v3 {
                         op["behavior"] = json!(status);
                     }
                     proven.push(op)
@@ -309,6 +348,7 @@ pub fn verify(
         options: o,
         snapshot: s,
         tools,
+        original_db: &a.database,
         roots: &a.root_ids,
         cost: Cost::default(),
         meter: pool::Meter::default(),
@@ -324,7 +364,7 @@ pub fn verify(
     if o.preview_stats {
         output.stages = preview.meter.rows;
     }
-    if o.agent_v2 && o.stats {
+    if (o.agent_v2 || o.agent_v3) && o.stats {
         let advice = json!({"attempts":preview.cost.attempts,"cargo_checks":preview.cost.checks,
             "adapter_builds":preview.cost.tests,"counterexamples":preview.cost.counterexamples,"failures":preview.cost.failures,
             "elapsed_ms":start.elapsed().as_millis(),"diagnostic_bytes":json!(report.diagnostics).to_string().len()});

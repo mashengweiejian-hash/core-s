@@ -1,7 +1,7 @@
 name: M1 production measurements
 on:
   push:
-    branches: [dev/v0.4-m0-m1, dev/v0.4-m2]
+    branches: [dev/v0.4-m0-m1, dev/v0.4-m2, dev/v0.4-m3]
     paths:
       - 'crates/**'
       - 'scripts/v04/bench.py'
@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        group: ${{ fromJSON(github.ref_name == 'dev/v0.4-m2' && '["replay"]' || '["cost","replay"]') }}
+        group: ${{ fromJSON(github.ref_name != 'dev/v0.4-m0-m1' && '["replay"]' || '["cost","replay"]') }}
         include:
           - os: ubuntu-latest
             group: history

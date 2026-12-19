@@ -31,6 +31,10 @@ struct Identity {
 const OLD_MACRO: &str = "6c0426f3e941d40d6abbe261520b0f95ce9025ce24065beccbcd737eedbbfd7a";
 const OLD_SPEC: &str = "0d0bbe5a3a133665de2f763ebfdb2bdc21b9963328e2474daff447a9fed2c7b0";
 const MACRO_SRC: &str = "982929fd876a67f2bd05fdfe89c3edc2e36bf11caa6e9d90771586d1731d3f49";
+// The additive observation ID helper does not change SDK parsing. Keep
+// published identities and test the same reviewed source under the two
+// local compatibility manifests without admitting a new registry version.
+const OBSERVATIONS: &str = "b8d857c6559f355d3552e8dec6d7f683ef48162c5aad0145131c52fd3586c9b1";
 const SPEC_SRC: &str = "a0aaae9c9ae16251667977a77247df36d99065ad838a218300b32b2dc99cae35";
 
 struct Pair {
@@ -209,7 +213,11 @@ impl<'a> Sdk<'a> {
                 origin
                     && p["version"] == pair.version
                     && manifest_hash == pin.manifest
-                    && source_hash == pin.source
+                    && (source_hash == pin.source
+                        || (pin.source == SPEC_SRC
+                            && (pair.version == "0.3.0"
+                                || (!pair.packaged && matches!(pair.version, "0.2.0" | "0.2.1")))
+                            && source_hash == OBSERVATIONS))
             })
             .ok_or(Blocked("MACRO_CONTENT_MISMATCH"))?;
         if self

@@ -1,7 +1,7 @@
 name: M2 mixed evidence
 on:
   push:
-    branches: [dev/v0.4-m2]
+    branches: [dev/v0.4-m2, dev/v0.4-m3]
     paths:
       - 'crates/**'
       - 'examples/invoice-import/**'

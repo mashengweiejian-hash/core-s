@@ -18,11 +18,14 @@ pub struct Options {
     pub stats: bool,
     pub preview_stats: bool,
     pub rules: core_engine::Rules,
+    pub shadow_owners: std::collections::BTreeMap<String, String>,
     pub preview_target: Option<std::path::PathBuf>,
     pub allowed: std::collections::BTreeSet<String>,
     pub seed: Option<u64>,
     pub agent_v2: bool,
     pub agent_v3: bool,
+    pub invariant: bool,
+    pub advisory: bool,
     pub disabled: bool,
     pub cache_off: bool,
     pub limit: Option<usize>,
@@ -65,6 +68,10 @@ impl Options {
                     rules = true;
                     o.rules = core_engine::Rules::parse(&value()?).ok_or(Fault("BAD_RULES"))?;
                 }
+                "--mode" if o.command == "verify" && !o.invariant && value()? == "invariant" => {
+                    o.invariant = true
+                }
+                "--advisory" if o.command == "check" && !o.advisory => o.advisory = true,
                 "--json" if !json => json = true,
                 "--workspace" if !workspace && o.package.is_none() => workspace = true,
                 "-p" | "--package" if !workspace && o.package.is_none() => {
@@ -125,11 +132,14 @@ impl Options {
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
         }
-        if o.agent_v3 && o.rules != core_engine::Rules::V04 {
+        if ((o.invariant || o.advisory) && !o.agent_v3)
+            || o.agent_v3 && o.rules != core_engine::Rules::V04
+        {
             return Err(Fault("AGENT_VERSION"));
         }
         if (o.agent_v2 || o.disabled) && (!o.rules.supports_v3() || o.command != "check")
-            || (!o.agent_v2 && (o.limit.is_some() || o.policy.is_some() || o.timeout_ms.is_some()))
+            || (!(o.agent_v2 || (o.agent_v3 && o.command == "check"))
+                && (o.limit.is_some() || o.policy.is_some() || o.timeout_ms.is_some()))
         {
             return Err(Fault("AGENT_VERSION"));
         }

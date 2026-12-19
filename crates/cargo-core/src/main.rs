@@ -29,6 +29,7 @@ struct Session {
     analysis: Analysis,
     change: Value,
     stale: bool,
+    workspace: Option<std::path::PathBuf>,
     level_two: Option<l2::Outcome>,
     preview: preview::Output,
 }
@@ -48,6 +49,7 @@ impl Session {
         p = next;
         let tools = snapshot::Toolchain::detect(o)?;
         let s = p.snapshot(&tools)?;
+        self.workspace = Some(p.root.clone());
         self.id.clone_from(&s.id);
         if o.snapshot.as_ref().is_some_and(|want| *want != s.id) {
             return Err(Error::Blocked("STALE"));
@@ -65,9 +67,17 @@ impl Session {
                 &prior["database"],
                 o.rules,
                 if o.agent_v3 {
-                    Some(core_engine::Advice::Inventory(
-                        s.binding["governance"]["entries"].clone(),
-                    ))
+                    {
+                        let rows = s.binding["governance"]["entries"].clone();
+                        Some(if o.command == "check" {
+                            core_engine::Advice::Mixed(
+                                rows,
+                                Box::new(core_engine::Advice::Discover(p.replacements.clone())),
+                            )
+                        } else {
+                            core_engine::Advice::Inventory(rows)
+                        })
+                    }
                 } else {
                     o.agent_v2
                         .then(|| core_engine::Advice::Discover(p.replacements.clone()))
@@ -75,7 +85,7 @@ impl Session {
                 r,
             );
         }
-        if !o.agent_v3 && o.rules.supports_v2() {
+        if (!o.agent_v3 || o.command == "check") && o.rules.supports_v2() {
             self.preview = preview::verify(&p, o, &s, &tools, r, &mut self.analysis);
         }
         let end = build::metadata(o).map_err(|_| Error::Blocked("STALE"))?;

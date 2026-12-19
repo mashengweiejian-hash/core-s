@@ -136,6 +136,24 @@ fn inner(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Result<Outcome> 
         ])
         .to_string(),
     );
+    let invariant = o.invariant || saved.as_ref().is_some_and(|r| r["schema"] == "core.ce.v2");
+    if invariant && !o.agent_v3 {
+        return Err("REPLAY_BINDING_CHANGED");
+    }
+    let identity = if invariant {
+        digest(
+            json!([
+                "invariant",
+                identity,
+                source,
+                s.binding["manifests"],
+                s.binding["graph"]
+            ])
+            .to_string(),
+        )
+    } else {
+        identity
+    };
     if saved.as_ref().is_some_and(|v| v["identity"] != identity) {
         return Err("REPLAY_BINDING_CHANGED");
     }
@@ -144,7 +162,14 @@ fn inner(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Result<Outcome> 
         .or_else(|| saved.as_ref()?.get("seed")?.as_u64())
         .ok_or("NO_SEED")?;
     let binary = compile(p, o, s, lib)?;
-    let result = core_verify::run_until(
+    let allowed = db["symbols"]
+        .as_object()
+        .ok_or("NO_PROOFS")?
+        .iter()
+        .filter(|(_, v)| v["evidence"] == "verified" && !v["entry"].is_null())
+        .map(|(k, _)| k.clone())
+        .collect();
+    let result = core_verify::execute(
         &Request {
             binary: &binary,
             cwd: dir,
@@ -156,6 +181,8 @@ fn inner(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Result<Outcome> 
             replay: saved.as_ref(),
         },
         o.deadline,
+        invariant,
+        o.agent_v3.then_some(&allowed),
     )?;
     let mut data = result.details;
     data["status"] = json!(result.status);

@@ -1,5 +1,5 @@
 //! Optional dependency-only input for a preview, never a proof or user target.
-//! Only the audited local SDK pair and its exact parser chain are eligible.
+//! SDK + parser; v3 may also reuse the approved serde derive pair.
 mod image;
 #[cfg(unix)]
 #[path = "pool/unix.rs"]
@@ -64,9 +64,16 @@ pub(crate) fn source(base: &Path, dir: &Path, items: &mut BTreeMap<String, Strin
 fn key(p: &Project, s: &Snapshot, o: &Options) -> Option<(String, PathBuf)> {
     // Only ordinary native dev/check units for the first slice. Non-standard
     // build layouts and overrides remain fully checked in a clean directory.
-    require(!o.release && o.target.is_none() && p.materials.len() == 6)?;
+    require(
+        !o.release
+            && o.target.is_none()
+            && p.materials.len() == 6 + p.policy.as_ref().map_or(0, |v| v.external.len()),
+    )?;
     let mut sdk = None;
-    for dir in p.materials.values() {
+    for (id, dir) in &p.materials {
+        if p.policy.as_ref().is_some_and(|v| v.external.contains(id)) {
+            continue;
+        }
         storage::directory(dir, false).ok()?;
         let name = dir.file_name()?.to_str()?;
         if matches!(name, "core-contracts" | "core-spec") {
@@ -82,6 +89,9 @@ fn key(p: &Project, s: &Snapshot, o: &Options) -> Option<(String, PathBuf)> {
             let expected = CHAIN.iter().find(|(k, _)| *k == name)?.1;
             let mut items = BTreeMap::new();
             source(dir, dir, &mut items)?;
+            if o.agent_v3 {
+                items.remove(".cargo-checksum.json");
+            }
             let manifest: String = items.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
             require(digest(manifest) == expected)?;
         }
@@ -111,7 +121,22 @@ fn key(p: &Project, s: &Snapshot, o: &Options) -> Option<(String, PathBuf)> {
             envs.insert(k.to_owned(), digest(v.as_encoded_bytes()));
         }
     }
-    require(s.binding["config"] == digest("[]"))?;
+    if s.binding["config"] != digest("[]") {
+        require(o.agent_v3)?;
+        let dir = PathBuf::from(env::var_os("CARGO_HOME")?);
+        let raw = fs::read_to_string(dir.join("config.toml")).ok()?;
+        let prefix = "[source.crates-io]\nreplace-with = \"sealed\"\n[source.sealed]\ndirectory = ";
+        let path: String = serde_json::from_str(
+            raw.strip_prefix(prefix)?
+                .strip_suffix("\n[net]\noffline = true\n")?,
+        )
+        .ok()?;
+        require(
+            Path::new(&path).is_absolute()
+                && !path.contains(['\n', '\r'])
+                && s.binding["config"] == digest(json!([digest(raw)]).to_string()),
+        )?;
+    }
     // The observer, Cargo and compiler can be replaced under the same path.
     for (name, program) in [("CARGO", "cargo"), ("RUSTC", "rustc")] {
         let path = if let Some(path) = env::var_os(name) {
@@ -126,11 +151,53 @@ fn key(p: &Project, s: &Snapshot, o: &Options) -> Option<(String, PathBuf)> {
         envs.insert(format!(":bin:{name}"), digest(fs::read(path).ok()?));
     }
     let id = digest(p.root.as_os_str().as_encoded_bytes());
-    let token = digest(json!(["sdk-check-v1", s.binding, p.materials, envs]).to_string());
+    let token = digest(
+        json!([
+            if o.agent_v3 {
+                "mixed-derive-v1"
+            } else {
+                "sdk-check-v1"
+            },
+            s.binding,
+            p.materials,
+            envs
+        ])
+        .to_string(),
+    );
     Some((format!("{id}{token}"), sdk?))
 }
 
+// Never treat business or arbitrary build dependencies as reusable.
+fn materials(p: &Project) -> BTreeSet<String> {
+    let mut set = BTreeSet::new();
+    let mut optional = BTreeSet::new();
+    for (id, dir) in &p.materials {
+        if !p.policy.as_ref().is_some_and(|v| v.external.contains(id)) {
+            set.insert(id.clone());
+            continue;
+        }
+        if !id.starts_with("registry+https://github.com/rust-lang/crates.io-index#") {
+            continue;
+        }
+        if matches!(
+            dir.file_name().and_then(|s| s.to_str()),
+            Some("serde_derive-1.0.230" | "syn-3.0.10")
+        ) {
+            optional.insert(id.clone());
+        }
+    }
+    if optional.len() == 2 {
+        set.extend(optional);
+    }
+    set
+}
+
 fn make(o: &Options, dir: &Path, sdk: &Path, packages: &BTreeSet<String>) -> Option<Vec<u8>> {
+    let derive = if packages.len() == 8 {
+        "serde_derive=\"=1.0.230\""
+    } else {
+        ""
+    };
     let input = dir.join(".core-producer");
     fs::create_dir(&input).ok()?;
     fs::create_dir(input.join("src")).ok()?;
@@ -147,6 +214,7 @@ edition="2021"
 [workspace]
 [dependencies]
 core-contracts={{path="{path}",version="=0.3.0"}}
+{derive}
 "#
         ),
     )
@@ -161,6 +229,20 @@ core-contracts={{path="{path}",version="=0.3.0"}}
         out.status.success().then_some(out.stdout)
     };
     cargo(&["generate-lockfile", "--offline"])?;
+    if o.agent_v3 {
+        let graph: Value =
+            serde_json::from_slice(&cargo(&["metadata", "--format-version=1", "--frozen"])?)
+                .ok()?;
+        let root = graph["resolve"]["root"].as_str()?;
+        let resolved: BTreeSet<_> = graph["packages"]
+            .as_array()?
+            .iter()
+            .filter_map(|v| v["id"].as_str())
+            .filter(|v| *v != root)
+            .map(String::from)
+            .collect();
+        require(resolved == *packages)?;
+    }
     let stdout = cargo(&["check", "--lib", "--frozen", "--message-format=json"])?;
     image::pack(&target, &stdout, packages)
 }
@@ -191,14 +273,14 @@ impl Preview<'_> {
             let home = env::home_dir()?;
             let pool = store::Pool::open(&home, &p.root, &p.target)?;
             let (raw, hit) = pool.obtain(&k, || {
-                let pack = make(o, dir, &sdk, &p.materials.keys().cloned().collect())?;
+                let pack = make(o, dir, &sdk, &materials(p))?;
                 require(key(p, &p.snapshot(self.tools).ok()?, o)?.0 == k)?;
                 Some(pack)
             })?;
             require(Instant::now() < self.deadline)?;
             let begin = Instant::now();
             bytes = raw.len();
-            image::unpack(&raw, o.preview_target.as_deref()?)?;
+            image::unpack(&raw, o.preview_target.as_deref()?, materials(p).len() == 8)?;
             copy = begin.elapsed().as_micros();
             status = if hit { "hit" } else { "built" };
             Some(())

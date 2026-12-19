@@ -16,10 +16,19 @@ pub struct Worker {
     deadline: Option<Instant>,
 }
 impl Worker {
-    pub fn start(bin: &Path, dir: &Path, deadline: Option<Instant>) -> Result<(Self, Domain)> {
+    pub fn start(
+        bin: &Path,
+        dir: &Path,
+        deadline: Option<Instant>,
+        invariant: bool,
+    ) -> Result<(Self, Domain)> {
         let mut child = Command::new(bin)
             .current_dir(dir)
-            .arg("--core-verify-v1")
+            .arg(if invariant {
+                "--core-verify-v2"
+            } else {
+                "--core-verify-v1"
+            })
             .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -64,7 +73,13 @@ impl Worker {
             end: deadline.map_or(end, |d| d.min(end)),
             deadline,
         };
-        let domain = serde_json::from_value(worker.receive()?).map_err(|_| "ADAPTER_DOMAIN")?;
+        let raw = worker.receive()?;
+        if raw["protocol"] != (if invariant { 2 } else { 1 })
+            || raw.get("invariant").is_some() != invariant
+        {
+            return Err("ADAPTER_MODE");
+        }
+        let domain = serde_json::from_value(raw).map_err(|_| "ADAPTER_DOMAIN")?;
         Ok((worker, domain))
     }
     fn receive(&self) -> Result<Value> {

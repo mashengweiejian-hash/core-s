@@ -84,7 +84,7 @@ fn member(path: &str) -> bool {
         }
         _ => return false,
     };
-    NAMES.contains(&name.as_str())
+    (NAMES.contains(&name.as_str()) || matches!(name.as_str(), "serde_derive" | "serde-derive"))
         && hash.len() == 16
         && hash.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -137,7 +137,10 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
                 }
                 require(packages.contains(e["package_id"].as_str()?) && e["fresh"] == false)?;
                 if name != "build-script-build" {
-                    require(recorded.insert(name.replace('_', "-")))?;
+                    require(
+                        recorded
+                            .insert((name.replace('_', "-"), e["package_id"].as_str()?.to_owned())),
+                    )?;
                 }
                 for value in e["filenames"].as_array()? {
                     let path = Path::new(value.as_str()?)
@@ -152,7 +155,12 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
             _ => return None,
         }
     }
-    require(recorded == NAMES.map(String::from).into() && scripts == 2)?;
+    let mut names = NAMES.to_vec();
+    if packages.len() == 8 {
+        names.extend(["syn", "serde-derive"]);
+    }
+    names.sort();
+    require(recorded.iter().map(|(n, _)| n.as_str()).eq(names) && scripts == 2)?;
     let mut found = Vec::new();
     let dirs: &[&str] = if target.join("debug/deps").try_exists().ok()? {
         &["deps", "build", ".fingerprint"]
@@ -190,7 +198,7 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
     Some(out)
 }
 
-pub(super) fn unpack(raw: &[u8], target: &Path) -> Option<()> {
+pub(super) fn unpack(raw: &[u8], target: &Path, derive: bool) -> Option<()> {
     let split = raw.iter().position(|b| *b == b'\n')?;
     require(split < 65536 && !target.try_exists().ok()?)?;
     let fields: Vec<(String, usize, String)> = serde_json::from_slice(&raw[..split]).ok()?;
@@ -198,6 +206,7 @@ pub(super) fn unpack(raw: &[u8], target: &Path) -> Option<()> {
     let mut unique = BTreeMap::new();
     // Verify the complete in-memory image before creating any writable copy.
     for (index, (s, n, h)) in fields.iter().enumerate() {
+        require(derive || !(s.contains("serde_derive") || s.contains("serde-derive")))?;
         require(member(s) && unique.insert(s.to_ascii_lowercase(), index).is_none())?;
         let data = rest.get(..*n)?;
         require(digest(data) == *h)?;
