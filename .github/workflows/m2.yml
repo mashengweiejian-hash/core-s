@@ -31,11 +31,22 @@ jobs:
       - run: "$PY -B scripts/ci.py prepare"
       - run: "$PY -B scripts/ci.py install"
       - name: Empty Cargo home, pinned source, external approvals, five commands and mutations
+        if: runner.os != 'Windows'
         run: |
-          set -euo pipefail
-          exe=cargo-core
-          if [[ "$RUNNER_OS" == Windows ]]; then exe=cargo-core.exe; fi
-          "$PY" -Bu scripts/v04/mixed/accept.py "$RUNNER_TEMP/i" "$RUNNER_TEMP/core-install/bin/$exe"
+          "$PY" -Bu scripts/v04/mixed/accept.py "$RUNNER_TEMP/i" "$RUNNER_TEMP/core-install/bin/cargo-core"
+      - name: Bind the native x64 linker before entering the private test account
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC installation missing' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          $env:PATH = "$bin;" + $env:PATH
+          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
+          & python -Bu scripts/v04/mixed/accept.py "$env:RUNNER_TEMP/i" "$env:RUNNER_TEMP/core-install/bin/cargo-core.exe"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
