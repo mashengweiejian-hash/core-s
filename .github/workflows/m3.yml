@@ -1,0 +1,56 @@
+name: M3 native acceptance
+on:
+  push:
+    branches: [dev/v0.4-m3]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+      CARGO_BUILD_JOBS: '2'
+      PYTHONUTF8: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: "$PY -B scripts/ci.py prepare"
+      - run: "$PY -B scripts/ci.py install"
+      - name: Isolated distribution, L2, evidence views, and mixed reuse
+        if: runner.os != 'Windows'
+        run: |
+          "$PY" -Bu scripts/v04/m3/suite.py "$RUNNER_TEMP/m3" "$RUNNER_TEMP/core-install/bin/cargo-core"
+      - name: Bind the native x64 linker before entering the private test account
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC installation missing' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          $env:PATH = "$bin;" + $env:PATH
+          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
+          & python -Bu scripts/v04/m3/suite.py "$env:RUNNER_TEMP/m3" "$env:RUNNER_TEMP/core-install/bin/cargo-core.exe"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: m3-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/m3/log/phases.jsonl
+            ${{ runner.temp }}/m3/dist/receipt.json
+            ${{ runner.temp }}/m3/dist/negative.json
+            ${{ runner.temp }}/m3/dist/bundle/SHA256SUMS
+            ${{ runner.temp }}/m3/reg/reports/*
+            ${{ runner.temp }}/m3/*/records/events.jsonl

@@ -30,15 +30,19 @@ def require(ok):
         raise ValueError("invalid input")
 
 
-def policy(path):
+def policy(path,v3=False):
     # This file belongs to the local operator. Never learn names from diagnostics.
     data = json.loads(Path(path).read_bytes())
+    if v3:
+        ids=data.pop('boundaries')
+        require(type(ids) is list and all(valid(r'[A-Za-z][A-Za-z0-9_.-]{0,95}',s) for s in ids))
     require(set(data) == {"symbols", "bindings", "paths", "terminals", "numeric_actions"})
     for key, pattern in (("symbols", SYMBOL), ("bindings", NAME),
                          ("paths", r"(?:::)?"+SYMBOL), ("terminals", NAME)):
         require(type(data[key]) is list and all(valid(pattern, v) for v in data[key]))
         data[key] = set(data[key])
     require(type(data["numeric_actions"]) is bool)
+    if v3: data["boundaries"]=set(ids)
     return data
 
 
@@ -204,7 +208,187 @@ def project(j, rules):
     return out
 
 
+def fields(row, names):
+    require(type(row) is dict and set(row) <= set(names.split()))
+
+
+def check_waivers(j, roots, reasons):
+    if not j['waived']:
+        return
+    actual={}
+    for name,row in roots.items():
+        if row['evidence']=='verified':
+            continue
+        if row['evidence']=='trusted_boundary':
+            require(all(b['reason'] is None for b in row['boundaries']))
+            actual[name]='approved_condition'
+        else:
+            require(row['evidence']=='unknown' and row.get('reviewable')=='literal_shift'
+                    and not row['boundaries'] and not row['unresolved'])
+            actual[name]='literal_shift'
+    require(actual==reasons)
+    for issue in j['diagnostics']:
+        require(issue['severity']=='warning' or
+                (issue['severity']=='unknown' and issue['reason']=='UNMODELED_ARITHMETIC'
+                 and actual.get(issue['symbol'])=='literal_shift'))
+
+
+def public_v3(j, rules, rc):
+    fields(j, 'schema command status workspace_status strict_exit_code effective_exit_code waived waiver_reasons '
+              'diagnostics roots coverage inventory pending_l2 snapshot result index_available l1 l2 suggestions')
+    cmd, state = j['command'], j['status']
+    strict, effective = j['strict_exit_code'], j['effective_exit_code']
+    expected = {'PASS':0,'CONDITIONAL':2,'UNKNOWN':2,'NOT_RUN':2,'STALE':2,'NOT_FOUND':2,'AMBIGUOUS':2,
+                'REJECT':1,'COUNTEREXAMPLE':1,'BOUNDED_PASS':0,'FOUND':0,'ERROR':3}
+    require(j['schema']=='core.agent.v3' and cmd in COMMANDS and state in expected)
+    require(type(strict) is int and type(effective) is int and type(rc) is int and
+            expected[state]==strict and effective==rc and type(j['waived']) is bool)
+    reasons=j['waiver_reasons']
+    require(type(reasons) is dict and set(reasons.values()) <= {'literal_shift','approved_condition'})
+    if j['waived']:
+        require(cmd=='check' and state in ('UNKNOWN','CONDITIONAL') and rc==0 and reasons)
+    else:
+        require(strict==rc and not reasons)
+    workspace=j['workspace_status']
+    require(workspace in ('PASS','CONDITIONAL','UNKNOWN','STALE','REJECT','ERROR'))
+    require(('result' in j)==(state=='FOUND'))
+    require(('l2' in j)==('l1' in j)==(cmd in ('verify','replay')))
+    require(('suggestions' in j)==(cmd=='check'))
+    if cmd=='check':
+        require(state==workspace)
+        fields(j['suggestions'],'status')
+        require(j['suggestions']['status'] in {'complete','incomplete','disabled','unavailable'})
+    elif cmd in ('query','impact'):
+        require(state in ('FOUND','UNKNOWN','NOT_FOUND','AMBIGUOUS','STALE','REJECT','ERROR'))
+    else:
+        require(state in ('NOT_RUN','UNKNOWN','REJECT','BOUNDED_PASS','COUNTEREXAMPLE','ERROR','STALE'))
+    cov=j['coverage']
+    fields(cov,'complete R N V T F U support skipped generated V_over_R V_over_N')
+    roots=j.get('roots',{})
+    if cov['complete'] is True:
+        fields(j['inventory'],'coverage support generated skipped')
+        require(all(type(cov[k]) is int and cov[k]>=0 for k in ('R','N','V','T','U','F','support','skipped')))
+        require(cov['N']==cov['R']+cov['support']+cov['skipped'])
+        require(cov['R']==len(roots)==sum(cov[k] for k in 'VTUF'))
+        require(workspace!='PASS' or cov['V']==cov['R']>0)
+    else:
+        require(cov['complete'] is False and not roots and rc!=0)
+    public={}
+    counts=dict(verified=0,trusted_boundary=0,unknown=0,violation=0)
+    for name,r in sorted(roots.items()):
+        fields(r,'boundaries calls contexts declared evidence exits footprint id inferred interface opaque relay '
+                 'signature span unresolved visibility entry reviewable')
+        fields(r['declared'],'no_alloc no_panic must_consume pending_l2')
+        require(name==r['id'] and r['evidence'] in counts)
+        ids=set()
+        for b in r['boundaries']:
+            fields(b,'id digest version reason requires sites')
+            for site in b['sites']:
+                fields(site,'path callers span reason')
+            ids.add(b['id'])
+        ev=r['evidence']
+        require(ev!='verified' or not ids and not r['unresolved'])
+        require(ev!='trusted_boundary' or ids and not r['unresolved'])
+        counts[ev]+=1
+        if name not in rules['symbols'] or r['visibility']!='pub':
+            continue
+        allowed=ids & rules['boundaries']
+        public[name]=dict(evidence=ev,boundaries=sorted(allowed),restricted=ids!=allowed,
+                          waiver=reasons.get(name))
+    if cov['complete']:
+        require(list(counts.values())==[cov[k] for k in 'VTUF'])
+        if workspace=='CONDITIONAL':
+            require(cov['T']>0 and cov['F']==cov['U']==0)
+    check_waivers(j,roots,reasons)
+    out=dict(schema='core.public.v3',command=cmd,status=state,workspace_status=workspace,
+             strict_exit_code=strict,effective_exit_code=rc,waived=j['waived'],roots=public,
+             scope='permitted_subset',R=len(public),V=sum(v['evidence']=='verified' for v in public.values()))
+    issues=[]
+    for d in j['diagnostics']:
+        fields(d,'severity source code reason evidence symbol level span path secondary message public_root '
+                 'public_site site edit_policy operations_status available_operations resource')
+        require(d['severity'] in ('warning','unknown','error'))
+        if d['severity']=='warning' or d.get('symbol') not in public or not d.get('public_root'):
+            continue
+        code=d['code']
+        item={'symbol':d['symbol'],'code':code if code in CODES else 'OTHER'}
+        if code in ('PANIC','ALLOC','MUST_EXIT') and cmd=='check':
+            require(d['operations_status'] in ('complete','incomplete','disabled'))
+            for op in d['available_operations']:
+                fields(op,'symbol kind behavior arguments call_path guarantees nonzero consumes establishes propagate')
+            item.update(available_operations=canonical(suggestions(d,rules))
+                        if d.get('public_site') is True and d['operations_status']=='complete' else [])
+        issues.append(item)
+    out['diagnostics']=canonical(issues)
+    if state=='FOUND':
+        r=j['result']
+        if cmd=='query':
+            require(r['id'] in public and r==roots[r['id']])
+            out['result']=dict(id=r['id'],**public[r['id']])
+        else:
+            fields(r,'id dependent_roots direct recheck roots')
+            require(r['id'] in rules['symbols'] or r['id'] in {'boundary:'+x for x in rules['boundaries']})
+            out['result']=dict(id=r['id'],dependent_roots=sorted(set(r['dependent_roots']) & public.keys()))
+    if cmd in ('verify','replay'):
+        z=j['l2']
+        fields(j['l1'],'snapshot status')
+        fields(z,'status mode reason entry attempts evidence counterexample seed snapshot observed_exits symbol scope '
+                 'ce_id reference_checked ids clause_hits domain bounds command origin_snapshot original_root sequence '
+                 'trace failure reproduced different_failure')
+        require(z['status']==state or z['status']=='NOT_RUN' and state==workspace and rc!=0)
+        if z['status'] in ('BOUNDED_PASS','COUNTEREXAMPLE'):
+            require(workspace in ('PASS','CONDITIONAL') and public[z['symbol']]['evidence']=='verified')
+            require(z.get('mode','reference') in ('reference','invariant'))
+            if z.get('mode')=='invariant':
+                require(z['reference_checked'] is False and z['ids'])
+            else:
+                require('reference_checked' not in z and 'ids' not in z)
+        out['l2']={'status':z['status'],'mode':z.get('mode','reference') if 'symbol' in z else None}
+    return out
+
+
+def run_v3(argv):
+    # The broker owns both argv and schema negotiation on every call.
+    source=Path(os.environ['CORE_PUBLIC_POLICY'])
+    require(source.is_absolute() and not source.resolve().is_relative_to(Path.cwd().resolve()))
+    rules=policy(source,True)
+    cmd,*tail=argv
+    require(cmd in COMMANDS)
+    args=[cmd]
+    if cmd!='check':
+        name=tail.pop(0)
+        require(valid(CE,name) if cmd=='replay' else name in rules['symbols'] or
+                cmd=='impact' and name in {'boundary:'+x for x in rules['boundaries']})
+        args.append(name)
+    if cmd=='verify':
+        require(tail[0]=='--seed' and valid('[0-9]{1,20}',tail[1]) and int(tail[1])<2**64)
+        args+=tail[:2]
+        tail=tail[2:]
+        if tail[:2]==['--mode','invariant']:
+            args+=tail[:2]
+            tail=tail[2:]
+    if cmd=='check':
+        if tail[:1]==['--advisory']:
+            args.append(tail.pop(0))
+        grant={k:sorted(rules[k]) for k in ('symbols','bindings','paths','terminals')}
+        args.extend(['--operation-policy',json.dumps(grant,separators=(',',':'))])
+    if tail:
+        require(len(tail)==2 and tail[0]=='--snapshot' and valid(SNAPSHOT,tail[1]))
+        args+=tail
+    p=subprocess.run(['cargo','core',*args,'--rules','v0.4','--schema','core.agent.v3','--json'],
+                     stdin=subprocess.DEVNULL,capture_output=True,timeout=300,env=dict(os.environ,CARGO_NET_OFFLINE='true'))
+    j=json.loads(p.stdout)
+    require(j['command']==cmd)
+    if cmd=='verify' and j['status'] in ('BOUNDED_PASS','COUNTEREXAMPLE'):
+        require(j['l2']['symbol']==name and ('--mode' in args)==(j['l2'].get('mode')=='invariant'))
+    if cmd in ('query','impact') and j['status']=='FOUND':
+        require(j['result']['id']==name)
+    require(not j.get('waived') or '--advisory' in args)
+    return p.returncode,public_v3(j,rules,p.returncode)
+
+
 def run(argv):
+    if os.environ.get("CORE_AGENT_SCHEMA")=="core.agent.v3":return run_v3(argv)
     # No arbitrary Cargo flags or forwarding of parse errors, stderr, or raw stdout.
     rules = policy(os.environ.get("CORE_PUBLIC_POLICY", "core-public.json"))
     command, *rest = argv
@@ -246,5 +430,7 @@ if __name__ == "__main__":
         text = json.dumps(data, ensure_ascii=True)
     except Exception:
         rc, text = 3, '{"schema":"core.public.v1","status":"ERROR","code":"PUBLIC_VIEW_UNAVAILABLE"}'
+        if os.environ.get("CORE_AGENT_SCHEMA")=="core.agent.v3":
+            text=text.replace('public.v1','public.v3')
     print(text)
     sys.exit(rc)

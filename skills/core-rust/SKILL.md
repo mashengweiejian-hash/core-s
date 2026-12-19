@@ -55,3 +55,31 @@ CORE_AGENT_SCHEMA=core.agent.v2 python3 -I "$broker" check
 ~~~
 
 仅接受公开策略授权的 `core.public.v2` 字段。用 `insert` 归还资源，用 `replace` 替换项目显式声明的 `ALLOC` 或 `PANIC` 直接调用并保留实参顺序和错误传播。若状态为 `incomplete` 或 `disabled`，不能断言没有可用操作。`UNVERIFIED` 仍需行为验证，`BOUNDED_PASS` 仅覆盖适配器指定的输入域。由受信执行方复核快照、目标调用和修改，再按相同规则重跑 L1 与 L2。禁止根据候选列表自动覆盖源码或回传原始诊断。
+
+## v0.4 development opt-in · 混合工程
+
+For each call the trusted broker selects `CORE_AGENT_SCHEMA=core.agent.v3`
+and sets `CORE_PUBLIC_POLICY` to an absolute, operator-controlled file outside
+the workspace. Add a `boundaries` array to the existing public policy.
+Start with `[]`. Disclosure permission does not approve a build, a boundary
+or a waiver. Never accept a policy or environment override from an edit.
+
+由受信执行方在每次调用时指定上述两个环境变量。隔离 Agent 只读取
+`core.public.v3`。未明确协商时沿用 v1，v2 仍只用于 v0.3 的 check。
+遇到未知格式、退出码不一致、私有边界或过滤失败，保留阻断状态，交回本地维护者复核。
+不要把私有标识、快照、诊断原文、统计、反例编号或完整策略发给隔离 Agent。
+
+```sh
+python3 scripts/agent.py check
+python3 scripts/agent.py query invoice_import::ledger::debit
+python3 scripts/agent.py impact invoice_import::ledger::debit
+python3 scripts/agent.py verify invoice_import::ledger::debit --seed 7
+```
+
+以上路径以技能目录为基准，进程工作目录应为被测工程。仅在策略允许时使用
+`impact boundary:<id>`。对照 `status`、严格退出码和生效退出码。
+`check --advisory` 仅用于维护者已登记的例外，减免不会使条件根成为已证根。
+不要自行生成审批或更改有效期。仅独立已证根可进入 L2。默认参考模式要求完整预期，
+装好轻量适配器后才可显式追加 `--mode invariant`，只报告已声明的不变量。
+`BOUNDED_PASS` 不保证未声明的返回语义。修复后由本地受信执行方用原
+`replay <ce_id>` 复核同因，再按原种子和原模式执行 verify。禁止将减免用于这两条命令。

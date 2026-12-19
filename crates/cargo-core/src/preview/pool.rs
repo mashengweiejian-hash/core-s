@@ -1,5 +1,5 @@
 //! Optional dependency-only input for a preview, never a proof or user target.
-//! SDK + parser; v3 may also reuse the approved serde derive pair.
+//! SDK + parser; v3 can add a pinned, owner-approved registry closure.
 mod image;
 #[cfg(unix)]
 #[path = "pool/unix.rs"]
@@ -154,7 +154,7 @@ fn key(p: &Project, s: &Snapshot, o: &Options) -> Option<(String, PathBuf)> {
     let token = digest(
         json!([
             if o.agent_v3 {
-                "mixed-derive-v1"
+                "mixed-check-build-v2"
             } else {
                 "sdk-check-v1"
             },
@@ -168,35 +168,48 @@ fn key(p: &Project, s: &Snapshot, o: &Options) -> Option<(String, PathBuf)> {
 }
 
 // Never treat business or arbitrary build dependencies as reusable.
+const DERIVE: [&str; 2] = ["serde_derive@1.0.230", "syn@3.0.10"];
+const SERIALIZATION: [&str; 6] = [
+    "serde@1.0.230",
+    "serde_core@1.0.230",
+    "serde_json@1.0.154",
+    "itoa@1.0.19",
+    "memchr@2.8.4",
+    "zmij@1.0.23",
+];
+const FULL: usize = 6 + DERIVE.len() + SERIALIZATION.len();
+
+// Policy checks the tree, effective features and execution approvals before
+// this step. Require exact registry IDs in addition to those policy checks.
 fn materials(p: &Project) -> BTreeSet<String> {
     let mut set = BTreeSet::new();
-    let mut optional = BTreeSet::new();
-    for (id, dir) in &p.materials {
+    for id in p.materials.keys() {
         if !p.policy.as_ref().is_some_and(|v| v.external.contains(id)) {
             set.insert(id.clone());
-            continue;
-        }
-        if !id.starts_with("registry+https://github.com/rust-lang/crates.io-index#") {
-            continue;
-        }
-        if matches!(
-            dir.file_name().and_then(|s| s.to_str()),
-            Some("serde_derive-1.0.230" | "syn-3.0.10")
-        ) {
-            optional.insert(id.clone());
         }
     }
-    if optional.len() == 2 {
-        set.extend(optional);
+    for group in [&DERIVE[..], &SERIALIZATION[..]] {
+        let ids: Vec<_> = group
+            .iter()
+            .map(|name| format!("registry+https://github.com/rust-lang/crates.io-index#{name}"))
+            .collect();
+        if !ids.iter().all(|id| {
+            p.policy.as_ref().is_some_and(|v| v.external.contains(id))
+                && p.materials.contains_key(id)
+        }) {
+            break;
+        }
+        set.extend(ids);
     }
     set
 }
 
 fn make(o: &Options, dir: &Path, sdk: &Path, packages: &BTreeSet<String>) -> Option<Vec<u8>> {
-    let derive = if packages.len() == 8 {
-        "serde_derive=\"=1.0.230\""
-    } else {
-        ""
+    let derive = match packages.len() {
+        FULL => "serde={version=\"=1.0.230\",features=[\"derive\"]}\nserde_json=\"=1.0.154\"",
+        8 => "serde_derive=\"=1.0.230\"",
+        6 => "",
+        _ => return None,
     };
     let input = dir.join(".core-producer");
     fs::create_dir(&input).ok()?;
@@ -243,7 +256,17 @@ core-contracts={{path="{path}",version="=0.3.0"}}
             .collect();
         require(resolved == *packages)?;
     }
-    let stdout = cargo(&["check", "--lib", "--frozen", "--message-format=json"])?;
+    let mut stdout = cargo(&["check", "--lib", "--frozen", "--message-format=json"])?;
+    if packages.len() == FULL {
+        // A linked, dependency-only producer supplies rlibs for test --no-run.
+        // No user code, dev adapter or proof is ever a producer input.
+        stdout.extend(cargo(&[
+            "build",
+            "--lib",
+            "--frozen",
+            "--message-format=json",
+        ])?);
+    }
     image::pack(&target, &stdout, packages)
 }
 
@@ -280,7 +303,7 @@ impl Preview<'_> {
             require(Instant::now() < self.deadline)?;
             let begin = Instant::now();
             bytes = raw.len();
-            image::unpack(&raw, o.preview_target.as_deref()?, materials(p).len() == 8)?;
+            image::unpack(&raw, o.preview_target.as_deref()?, materials(p).len())?;
             copy = begin.elapsed().as_micros();
             status = if hit { "hit" } else { "built" };
             Some(())

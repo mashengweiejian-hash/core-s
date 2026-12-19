@@ -1,5 +1,4 @@
 """Replay the public Unix histories. Compute new expectations before running v0.4."""
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import json
 import subprocess
@@ -64,8 +63,9 @@ def run(work, source, binary, name, versions):
             assert sha(binary) == ident
             print('G2 identity: 3 links, 9 cross-rule and 6 edited record rejections, 6 positive replays')
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        list(pool.map(single, versions))
+    # A failed version must prevent every later heavy job from starting.
+    for version in versions:
+        single(version)
 
 
 if __name__ == '__main__':

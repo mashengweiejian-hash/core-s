@@ -1,6 +1,5 @@
 """Run the same release checks with native paths on all GitHub runners."""
 import os
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
 import sys
@@ -59,8 +58,9 @@ def history():
     # Each process has an independent project, Cargo home and target directory.
     def run_version(version):
         call(sys.executable, "-B", "scripts/regress.py", "--rules", version)
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        list(pool.map(run_version, ("v0.1", "v0.2", "v0.3", "v0.4")))
+    # A failed version must prevent every later heavy job from starting.
+    for version in ("v0.1", "v0.2", "v0.3", "v0.4"):
+        run_version(version)
 
 
 if __name__ == "__main__":

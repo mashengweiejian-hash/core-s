@@ -12,6 +12,21 @@ const NAMES: [&str; 6] = [
     "proc-macro2",
 ];
 
+const EXTRA: [&str; 6] = [
+    "serde",
+    "serde-core",
+    "serde-json",
+    "itoa",
+    "memchr",
+    "zmij",
+];
+fn script_package(name: &str) -> bool {
+    matches!(
+        name,
+        "proc-macro2" | "quote" | "serde" | "serde_core" | "serde_json" | "zmij"
+    )
+}
+
 fn member(path: &str) -> bool {
     if path.len() > 240
         || path.contains("..")
@@ -42,17 +57,30 @@ fn member(path: &str) -> bool {
             let Some((name, hash)) = unit.rsplit_once('-') else {
                 return false;
             };
-            if *dir == "build" && !matches!(name, "proc-macro2" | "quote") {
+            if *dir == "build" && !script_package(name) {
                 return false;
             }
             (name.to_owned(), hash)
         }
+        ["debug", "build", unit, "out", "private.rs"] => {
+            let Some((name, hash)) = unit.rsplit_once('-') else {
+                return false;
+            };
+            if !matches!(name, "serde" | "serde_core") {
+                return false;
+            }
+            (name.to_string(), hash)
+        }
         // Cargo 1.100 groups each unit by package and hash instead of
         // spreading it over deps, .fingerprint and build.
+        ["debug", "build", name @ ("serde" | "serde_core"), hash, "run", "out", "private.rs"] => {
+            (name.to_string(), *hash)
+        }
         ["debug", "build", name, hash, dir, file] => {
-            let script = matches!(*name, "proc-macro2" | "quote");
+            let script = script_package(name);
             let lib = name.replace('-', "_");
             let allowed = match *dir {
+                "run" | "out" if *file == "private.rs" => matches!(*name, "serde" | "serde_core"),
                 "run" => script && matches!(*file, "stdout" | "root-output" | "invoked.timestamp"),
                 "out" => {
                     let stem = file.split('.').next().unwrap_or("");
@@ -84,7 +112,10 @@ fn member(path: &str) -> bool {
         }
         _ => return false,
     };
-    (NAMES.contains(&name.as_str()) || matches!(name.as_str(), "serde_derive" | "serde-derive"))
+    let normalized = name.replace('_', "-");
+    (NAMES.contains(&name.as_str())
+        || normalized == "serde-derive"
+        || EXTRA.contains(&normalized.as_str()))
         && hash.len() == 16
         && hash.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -99,7 +130,8 @@ fn walk(base: &Path, dir: &Path, found: &mut Vec<(SystemTime, String, PathBuf)>)
             continue;
         }
         if m.is_dir() {
-            require(sub.split('/').count() <= 5)?;
+            let depth = sub.split('/').count();
+            require(depth <= 5 || depth == 6 && sub.ends_with("/run/out"))?;
             walk(base, &p, found)?;
         } else {
             require(m.is_file())?;
@@ -117,10 +149,32 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
     let mut recorded = BTreeSet::new();
     let mut required = BTreeSet::new();
     let mut scripts = 0;
+    let mut finished = 0;
+    let full = packages.len() == FULL;
     for line in stdout.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
         let e: Value = serde_json::from_slice(line).ok()?;
         match e["reason"].as_str()? {
-            "build-finished" => require(e["success"] == true)?,
+            "build-finished" => {
+                require(e["success"] == true)?;
+                let mut names = NAMES.to_vec();
+                if packages.len() >= 8 {
+                    names.extend(["syn", "serde-derive"]);
+                }
+                if full {
+                    names.extend(EXTRA);
+                }
+                names.sort();
+                require(
+                    recorded
+                        .iter()
+                        .map(|(n, _): &(String, String)| n.as_str())
+                        .eq(names)
+                        && scripts == if full { 6 } else { 2 },
+                )?;
+                scripts = 0;
+                recorded.clear();
+                finished += 1;
+            }
             "build-script-executed" => {
                 require(
                     packages.contains(e["package_id"].as_str()?)
@@ -135,7 +189,10 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
                 if name == "core_pool_probe" {
                     continue;
                 }
-                require(packages.contains(e["package_id"].as_str()?) && e["fresh"] == false)?;
+                require(
+                    packages.contains(e["package_id"].as_str()?)
+                        && (e["fresh"] == false || (full && finished == 1 && e["fresh"] == true)),
+                )?;
                 if name != "build-script-build" {
                     require(
                         recorded
@@ -155,12 +212,7 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
             _ => return None,
         }
     }
-    let mut names = NAMES.to_vec();
-    if packages.len() == 8 {
-        names.extend(["syn", "serde-derive"]);
-    }
-    names.sort();
-    require(recorded.iter().map(|(n, _)| n.as_str()).eq(names) && scripts == 2)?;
+    require(finished == (if full { 2 } else { 1 }) && recorded.is_empty() && scripts == 0)?;
     let mut found = Vec::new();
     let dirs: &[&str] = if target.join("debug/deps").try_exists().ok()? {
         &["deps", "build", ".fingerprint"]
@@ -198,7 +250,7 @@ pub(super) fn pack(target: &Path, stdout: &[u8], packages: &BTreeSet<String>) ->
     Some(out)
 }
 
-pub(super) fn unpack(raw: &[u8], target: &Path, derive: bool) -> Option<()> {
+pub(super) fn unpack(raw: &[u8], target: &Path, count: usize) -> Option<()> {
     let split = raw.iter().position(|b| *b == b'\n')?;
     require(split < 65536 && !target.try_exists().ok()?)?;
     let fields: Vec<(String, usize, String)> = serde_json::from_slice(&raw[..split]).ok()?;
@@ -206,7 +258,11 @@ pub(super) fn unpack(raw: &[u8], target: &Path, derive: bool) -> Option<()> {
     let mut unique = BTreeMap::new();
     // Verify the complete in-memory image before creating any writable copy.
     for (index, (s, n, h)) in fields.iter().enumerate() {
-        require(derive || !(s.contains("serde_derive") || s.contains("serde-derive")))?;
+        require(count >= 8 || !(s.contains("serde_derive") || s.contains("serde-derive")))?;
+        if count != FULL {
+            let normalized = s.replace('_', "-").replace("serde-derive", "derive");
+            require(!EXTRA.iter().any(|n| normalized.contains(n)))?;
+        }
         require(member(s) && unique.insert(s.to_ascii_lowercase(), index).is_none())?;
         let data = rest.get(..*n)?;
         require(digest(data) == *h)?;
@@ -246,7 +302,12 @@ mod tests {
         assert!(member(
             "debug/build/syn/abca123456789012/out/libsyn-abca123456789012.rlib"
         ));
+        assert!(member(
+            "debug/build/serde_core/abca123456789012/run/out/private.rs"
+        ));
         for name in [
+            "debug/build/serde_core/abca123456789012/run/out/other.rs",
+            "debug/build/serde_json/abca123456789012/run/out/private.rs",
             "debug/build/syn/abca123456789012/out/libevil-abca123456789012.rlib",
             "debug/build/syn/abca123456789012/out/libsyn-abca123456789011.rlib",
             "debug/build/syn/abca123456789012/run/stdout",
@@ -256,6 +317,10 @@ mod tests {
             "Debug/deps/libsyn-1111111111111111.rlib",
             "debug/.fingerprint/syn-1111111111111111/output-warning",
             "debug/build/evil-1111111111111111/output",
+            "debug/build/serde-1111111111111111/out/other.rs",
+            "debug/build/serde-1111111111111111/link/private.rs",
+            "debug/deps/libcore_verify-abca123456789012.rlib",
+            "debug/deps/libinvoice_import-abca123456789012.rlib",
             "debug/deps/libsyn-abca123456789012.d:extra",
             "debug/deps/libsyn-abca123456789012.d\\path",
             "/debug/deps/libsyn-1111111111111111.rlib",
