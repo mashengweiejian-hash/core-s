@@ -13,7 +13,7 @@ def ffi(x,pair,stale):
     source.write_text('#![no_std]\n#[no_mangle] pub extern "C" fn tariff(x:u32)->u32 {x/100}\n')
     x.run('rustc','--crate-type','lib','--emit=obj',source,'-o',obj)
     archive=x.provider/('tariff.lib' if os.name=='nt' else 'tariff.a')
-    ar=shutil.which('llvm-ar') or shutil.which('ar')
+    ar=shutil.which('llvm-ar') or (shutil.which('ar') if os.name!='nt' else None)
     if not ar and os.name=='nt':
         exe=Path('C:/Program Files/LLVM/bin/llvm-ar.exe')
         if exe.is_file():

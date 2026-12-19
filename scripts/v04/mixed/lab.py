@@ -68,11 +68,28 @@ def set_owner(path):
 
 
 def protect(folder):
-    folder.mkdir(mode=0o700)
-    if os.name == 'nt':
+    if os.name != 'nt':
+        folder.mkdir(mode=0o700)
+    else:
+        # mkdir(0700) can add an explicit Administrators ACE on Windows.
+        # Start with inheritance only. No policy exists until sealing completes.
+        folder.mkdir()
         sid=set_owner(folder)
         subprocess.run(['icacls', str(folder),'/inheritance:r','/grant:r',f'*{sid}:(OI)(CI)F'],check=True,
                        stdout=subprocess.DEVNULL)
+        # Confirm the descriptor independently before the first authority test.
+        check = """
+        $ErrorActionPreference = 'Stop'
+        $a = Get-Acl -LiteralPath $env:LAB_POLICY_DIR
+        $s = [System.Security.Principal.SecurityIdentifier]
+        $id = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        if ($a.GetOwner($s).Value -ne $id -or -not $a.AreAccessRulesProtected -or
+            $a.Access.Count -ne 1 -or $a.Access[0].IdentityReference.Translate($s).Value -ne $id) {
+            throw 'Bad lab directory ACL'
+        }
+        """
+        subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-Command',check],
+                       env=os.environ | {'LAB_POLICY_DIR':str(folder)},check=True)
 
 
 class Lab:
