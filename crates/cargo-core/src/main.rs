@@ -28,6 +28,7 @@ struct Session {
     change: Value,
     stale: bool,
     level_two: Option<l2::Outcome>,
+    preview: preview::Output,
 }
 impl Session {
     fn run(&mut self, o: &Options) -> Result<()> {
@@ -67,7 +68,7 @@ impl Session {
             );
         }
         if o.rules.supports_v2() {
-            preview::verify(&p, o, &s, &tools, r, &mut self.analysis);
+            self.preview = preview::verify(&p, o, &s, &tools, r, &mut self.analysis);
         }
         let end = build::metadata(o).map_err(|_| Error::Blocked("STALE"))?;
         if end.target != p.target
@@ -175,7 +176,15 @@ fn main() -> ExitCode {
     if job.stale {
         body["status"] = json!("STALE");
     } else if o.stats {
+        // Extension data belongs to this response, after commit/revoke.
+        // A blocked preflight retains the legacy null cache.
         body["cache"] = job.analysis.stats;
+        if let Some(advice) = job.preview.advice {
+            body["cache"]["advice"] = advice;
+        }
+        if o.preview_stats {
+            body["preview_cache"] = Value::Array(job.preview.stages);
+        }
     }
     if matches!(o.command.as_str(), "verify" | "replay") {
         body["l1"] = json!({"status":body["status"],"snapshot":job.id});

@@ -288,6 +288,13 @@ impl Preview<'_> {
     }
 }
 
+/// Per-command counters. Never serialize the meter into the proof store.
+#[derive(Default)]
+pub struct Output {
+    pub stages: Vec<Value>,
+    pub advice: Option<Value>,
+}
+
 pub fn verify(
     p: &Project,
     o: &Options,
@@ -295,7 +302,7 @@ pub fn verify(
     tools: &Toolchain,
     report: &mut Report,
     a: &mut Analysis,
-) {
+) -> Output {
     let start = Instant::now();
     let mut preview = Preview {
         original: p,
@@ -313,12 +320,20 @@ pub fn verify(
     if preview.cost.attempts > 0 {
         a.stats["previews"] = json!(preview.cost.attempts);
     }
-    if o.stats && o.rules == core_engine::Rules::V04 {
-        a.stats["preview_cache"] = json!(preview.meter.rows);
+    let mut output = Output::default();
+    if o.preview_stats {
+        output.stages = preview.meter.rows;
     }
     if o.agent_v2 && o.stats {
-        a.stats["advice"] = json!({"attempts":preview.cost.attempts,"cargo_checks":preview.cost.checks,
+        let advice = json!({"attempts":preview.cost.attempts,"cargo_checks":preview.cost.checks,
             "adapter_builds":preview.cost.tests,"counterexamples":preview.cost.counterexamples,"failures":preview.cost.failures,
             "elapsed_ms":start.elapsed().as_millis(),"diagnostic_bytes":json!(report.diagnostics).to_string().len()});
+        if o.rules == core_engine::Rules::V04 {
+            output.advice = Some(advice);
+        } else {
+            // Preserve previously shipped rule identities verbatim.
+            a.stats["advice"] = advice;
+        }
     }
+    output
 }

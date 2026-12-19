@@ -76,6 +76,8 @@ def run(work, base, new):
         target = cwd.parents[1]/('target-'+side)
         env = environment(work, home, target, prefix, compiler)
         args = ['cargo', 'core', 'check', '--rules', rules, '--schema', 'core.agent.v2', '--stats', '--json']
+        if side == 'C':
+            args.append('--preview-stats')
         if mode == 'native' and not prime:
             args.append('--cold')
         if mode == 'cold':
@@ -88,7 +90,8 @@ def run(work, base, new):
         doc = json.loads(result.stdout)
         errors = [d for d in doc['diagnostics'] if d['severity'] != 'warning']
         cache = doc['cache']
-        stages = cache.get('preview_cache', [])
+        assert 'preview_cache' not in cache and ('preview_cache' in doc) == (side=='C')
+        stages = doc.get('preview_cache', [])
         advice = cache['advice']
         operations = [e.get('available_operations') for e in errors]
         units = Counter(l.split()[1] for l in log.read_text().splitlines())

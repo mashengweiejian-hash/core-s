@@ -15,6 +15,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         group: [cost, replay]
+        include:
+          - os: ubuntu-latest
+            group: history
     runs-on: ${{ matrix.os }}
     timeout-minutes: 110
     env:
@@ -49,8 +52,12 @@ jobs:
           "$PY" -Bu scripts/v04/public.py "$RUNNER_TEMP/old" "$RUNNER_TEMP/r/bin/$exe" v0.3
           "$PY" -Bu scripts/v04/public.py "$RUNNER_TEMP/a" "$RUNNER_TEMP/c/bin/$exe" v0.3
           "$PY" -Bu scripts/v04/public.py "$RUNNER_TEMP/b" "$RUNNER_TEMP/c/bin/$exe" v0.4
+      - name: Fresh release Unix G2 ledger
+        if: matrix.group == 'history'
+        run: |
+          "$PY" -Bu scripts/v04/history.py "$RUNNER_TEMP/g" "$RUNNER_TEMP/g/source" "$RUNNER_TEMP/r/bin/cargo-core" released v0.1 v0.2 v0.3
       - name: Candidate versus the original Unix G2 oracle
-        if: matrix.group == 'replay' && runner.os == 'Linux'
+        if: matrix.group == 'history'
         run: |
           "$PY" -Bu scripts/v04/history.py "$RUNNER_TEMP/g" . "$RUNNER_TEMP/c/bin/cargo-core" actual v0.1 v0.2 v0.3 v0.4
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -62,6 +69,7 @@ jobs:
             ${{ runner.temp }}/g/baseline.json
             ${{ runner.temp }}/m/report
             ${{ runner.temp }}/g/actual/*.jsonl
+            ${{ runner.temp }}/g/released/*.jsonl
             ${{ runner.temp }}/old/out/decisions.jsonl
             ${{ runner.temp }}/a/out/decisions.jsonl
             ${{ runner.temp }}/b/out/decisions.jsonl

@@ -28,6 +28,9 @@ jobs:
           persist-credentials: false
       - run: "$PY -B scripts/ci.py prepare"
       - run: "$PY -B scripts/ci.py install"
+      - name: Check historical stats, revocation and response-only metrics
+        run: |
+          "$PY" -Bu scripts/v04/stats_protocol.py "$RUNNER_TEMP/s" "$RUNNER_TEMP/core-install/bin"
       - name: Public arithmetic, ordinary Rust plus incremental and clean L1
         run: "$PY -Bu scripts/v04/arithmetic.py"
       - name: Native event witnesses, cold identity checks, capacity and integrity
@@ -42,5 +45,5 @@ jobs:
           name: controls-${{ runner.os }}
           path: |
             ${{ runner.temp }}/p/report/events.jsonl
-            ${{ runner.temp }}/x/report/events.jsonl
+            ${{ runner.temp }}/x/events.jsonl
           if-no-files-found: error

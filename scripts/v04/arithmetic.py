@@ -1,6 +1,9 @@
 """Public M1 development controls. Reuse the pre-existing native/cold oracle."""
 from pathlib import Path
 import sys
+import os
+import json
+import subprocess
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -44,7 +47,38 @@ def exercise(s):
              "s:&mut Root,d:u8", defs)
 
 
+def windows_probe():
+    # Measure the failing spelling separately, never use it for scored inputs.
+    with tempfile.TemporaryDirectory() as folder:
+        raw=Path(folder)
+        real=raw.resolve(strict=True)
+        def aliases(p):
+            return sum(bool(i.lstat().st_file_attributes & 0x400) for i in (p,*p.parents))
+        changes=[(a,b) for a,b in zip(raw.parts[1:],real.parts[1:]) if a!=b]
+        print("Win path diagnosis",dict(same_drive=raw.drive.upper()==real.drive.upper(),
+              exact=raw.parts==real.parts,short_to_long=any('~' in a and '~' not in b for a,b in changes),
+              case_only=raw.parts!=real.parts and raw==real,
+              reparse_before=aliases(raw),reparse_after=aliases(real)),flush=True)
+        t=Suite(raw).trial
+        t.src.write_text(SAFE+"pub fn run(x:u8,d:u8){if x<10 && d<10{"+'let _=x+d;'*24+'}}')
+        t.cargo("check","--workspace","--frozen")
+        cmd=['cargo','core','check','--stats','--rules','v0.3','--json']
+        results=[]
+        for parent in (raw,real):
+            rel=t.work.relative_to(raw)
+            env=dict(t.env,CARGO_TARGET_DIR=str(parent/'target'))
+            proc=subprocess.run(cmd,env=env,cwd=parent/rel,capture_output=True,timeout=300)
+            doc=json.loads(proc.stdout)
+            errors=[d['reason'] for d in doc['diagnostics'] if d['severity']!='warning']
+            results.append((proc.returncode,doc['status'],errors))
+        print("Win raw and resolved",results,flush=True)
+        assert results[1]==(0,"PASS",[])
+        assert results[0] in ((0,"PASS",[]),(2,"UNKNOWN",["UNTRUSTED_SDK_PATH"]))
+
+
 if __name__ == "__main__":
+    if os.name=="nt":
+        windows_probe()
     with tempfile.TemporaryDirectory() as work:
-        exercise(Suite(Path(work)))
+        exercise(Suite(Path(work).resolve(strict=True)))
     print("32/32 ordinary Cargo, incremental and cold controls")

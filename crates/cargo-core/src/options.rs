@@ -16,6 +16,7 @@ pub struct Options {
     pub release: bool,
     pub cold: bool,
     pub stats: bool,
+    pub preview_stats: bool,
     pub rules: core_engine::Rules,
     pub preview_target: Option<std::path::PathBuf>,
     pub allowed: std::collections::BTreeSet<String>,
@@ -114,6 +115,7 @@ impl Options {
                         Some(serde_json::from_str(&value()?).map_err(|_| Fault("BAD_POLICY"))?);
                 }
                 "--stats" => o.stats = true,
+                "--preview-stats" if !o.preview_stats => o.preview_stats = true,
                 "--cold" => o.cold = true,
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
@@ -125,6 +127,11 @@ impl Options {
         }
         if o.cache_off && (o.rules != core_engine::Rules::V04 || o.command != "check") {
             return Err(Fault("PREVIEW_CACHE"));
+        }
+        if o.preview_stats
+            && (!o.stats || o.rules != core_engine::Rules::V04 || o.command != "check")
+        {
+            return Err(Fault("PREVIEW_STATS"));
         }
         if !json {
             return Err(Fault("EXPECTED_JSON"));

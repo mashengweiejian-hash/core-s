@@ -40,7 +40,7 @@ class Site:
     def run(self, label, *args, extra=None, rc=1, rule='v0.4', view=True, watch=False):
         env = self.env | (extra or {})
         flags = ['--schema','core.agent.v2'] if view else []
-        cmd = [self.cli,'check','--rules',rule,'--json','--stats',*flags,*args]
+        cmd = [self.cli,'check','--rules',rule,'--json','--stats','--preview-stats',*flags,*args]
         self.trace.write_bytes(b'')
         observers = []
         if watch:
@@ -74,15 +74,25 @@ class Site:
             assert not changed, (label,'unexpected file event')
         doc=json.loads(raw)
         errors=[e for e in doc['diagnostics'] if e['severity']!='warning']
-        stats=doc.get('cache',{}).get('preview_cache',[])
+        assert proc.returncode==rc,(label,proc.returncode,[e['reason'] for e in errors])
+        stats=doc['preview_cache']
+        if rc==2:
+            expected={'sdk':'MACRO_CONTENT_MISMATCH',
+                      'wrapper':'UNVERIFIED_COMPILER_CONFIG'}[label.split()[0]]
+            assert doc['status']=='UNKNOWN' and [e['reason'] for e in errors]==[expected]
+            assert stats==[] and not list(self.work.parent.glob('.core-preview-*'))
+            assert doc['cache'] is None
+        else:
+            assert 'preview_cache' not in doc['cache'] and 'reused' in doc['cache']
         units=[row.split()[1] for row in self.trace.read_text().splitlines()]
-        summary = dict(label=label, rc=proc.returncode, status=doc['status'],
+        if rc==2:
+            assert set(units)<={'___'}
+        summary = dict(label=label,reasons=[e['reason'] for e in errors],rc=proc.returncode, status=doc['status'],
                        code=[e['code'] for e in errors], operations=[e.get('available_operations') for e in errors],
                        units=units, measured=stats, observers=len(observers))
         with self.rows.open('a') as out:
             print(json.dumps(summary),file=out)
         print(label, summary['status'], summary['code'], [r['source'] for r in stats],flush=True)
-        assert proc.returncode==rc,(label,proc.returncode,summary['code'])
         assert not list(self.work.parent.glob('.core-preview-*'))
         return (summary['status'],errors),stats,units
 
@@ -126,6 +136,7 @@ class Site:
         with tempfile.TemporaryDirectory(dir=self.root) as tmp:
             b,off,_=self.run(name+' cold',*args,'--preview-cache','off','--cold',
                          extra=dict(env,CARGO_TARGET_DIR=str(Path(tmp)/'fresh')),rc=rc)
+        assert len(stats)==len(off)==int(rc==1)
         assert a==b and all(s['source']=='disabled' for s in off)
         return [s['source'] for s in stats]
 
@@ -170,7 +181,7 @@ class Site:
                 if file:
                     file.write_bytes(original)
             self.compare(name+' restore',[],{},1)
-            assert len(list(self.packs.iterdir()))<=2
+            self.check_inventory()
 
     def flips(self):
         for i in range(50):
@@ -178,9 +189,15 @@ class Site:
             _,rows,_=self.run(f'flip {i}')
             assert len(rows)==(1 if i%2 else 2)
             assert all(r['business']==1 and r['fresh']==8 for r in rows)
-            assert len(list(self.packs.iterdir()))<=2
-            assert sum(p.stat().st_size for p in self.packs.iterdir()) < 1<<30
-            assert not (self.pins/'pending').exists()
+            self.check_inventory()
+
+    def check_inventory(self):
+        assert not (self.pins/'pending').exists()
+        names={p.name for p in self.packs.iterdir()}
+        assert len(names)<=2
+        assert {p.name for p in self.pins.iterdir()}==names|{'lease'}
+        assert sum(p.stat().st_size for parent in [self.pins,self.packs] for p in parent.iterdir()) <= 1<<30
+        assert not list(self.work.parent.glob('.core-preview-*'))
 
     def taint(self):
         self.set('one')

@@ -3,19 +3,31 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 from validate import Site, Watch
 
 
 def check(root, prefix):
-    case = Site(root, prefix)
+    root.mkdir(mode=0o700)
+    for attr in ("packs", "pins"):
+        # The other directory may legitimately be initialized first.
+        # Keep even parent directories separate between fault injections.
+        with tempfile.TemporaryDirectory(dir=root) as private:
+            run(Path(private)/"probe", prefix, attr, root)
+
+
+def run(base, prefix, attr, root):
+    case = Site(base, prefix)
     case.set("one")
     answer,_,_ = case.run("redirect-control","--preview-cache","off")
-    outside = root/"outside"
+    outside = base/"outside"
     outside.mkdir()
     marker = outside/"preserve"
     marker.write_bytes(b"foreign")
-    for path in (case.packs,case.pins):
+    path=getattr(case,attr)
+    assert not path.exists()
+    try:
         if os.name == "nt":
             subprocess.run(["cmd.exe","/d","/c","mklink","/J",path,outside],
                            capture_output=True, check=True)
@@ -33,6 +45,9 @@ def check(root, prefix):
                 path.rmdir()
             else:
                 path.unlink()
+    finally:
+        with (root/'events.jsonl').open('ab') as out:
+            out.write(case.rows.read_bytes())
 
 
 if __name__=="__main__":
