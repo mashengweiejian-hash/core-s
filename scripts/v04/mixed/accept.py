@@ -69,12 +69,12 @@ def preflight(x):
     assert reasons(expect(x,'missing-derive',['check'],2,'UNKNOWN'))==['UNAPPROVED_BUILD']
     x.install({})
     script=x.app/'build.rs'
-    script.write_text('fn main(){std::fs::write("executed",b"!").unwrap();}')
+    script.write_text('fn main(){std::fs::write("executed",b"!").unwrap();}', newline='\n')
     assert reasons(expect(x,'workspace-script',['check'],2,'UNKNOWN'))==['UNAPPROVED_BUILD']
     assert not (x.app/'executed').exists()
     script.unlink()
     injector=x.provider/'build.rs'
-    injector.write_text('fn main(){std::fs::write("ran",b"!").unwrap();}')
+    injector.write_text('fn main(){std::fs::write("ran",b"!").unwrap();}', newline='\n')
     assert reasons(expect(x,'path-script',['check'],2,'UNKNOWN'))==['UNAPPROVED_BUILD']
     assert not (x.provider/'ran').exists()
     injector.unlink()
@@ -125,8 +125,9 @@ def main_flow(x):
     notrun=expect(x,'no-trusted-l2',['verify',QUOTE,'--seed','27'],2,'NOT_RUN',cargo=True)
     assert notrun['l2']['status']=='NOT_RUN' and notrun['workspace_status']=='CONDITIONAL'
     ledger=x.app/'src/ledger.rs'
-    src=ledger.read_text()
-    ledger.write_text(src.replace('return Err(1);','balance.cents = 0; return Err(1);'))
+    pristine=ledger.read_bytes()
+    src=pristine.decode('utf-8')
+    ledger.write_text(src.replace('return Err(1);','balance.cents = 0; return Err(1);'), newline='\n')
     fail=expect(x,'write-before-error',args,1,'COUNTEREXAMPLE',cargo=True)
     assert fail['workspace_status']=='CONDITIONAL'
     key=fail['l2']['ce_id']
@@ -135,7 +136,9 @@ def main_flow(x):
     replay=['replay',key]
     again=expect(x,'reproduced',replay,1,'COUNTEREXAMPLE',cargo=True)
     assert again['l2']['reproduced'] and not again['l2']['different_failure']
-    ledger.write_text(src)
+    # Preserve byte offsets in root evidence. Windows text mode adds CRs.
+    ledger.write_bytes(pristine)
+    assert ledger.read_bytes()==pristine
     fixed=expect(x,'fixed',replay,0,'BOUNDED_PASS',cargo=True)
     assert fixed['l2']['ce_id']==key and not fixed['l2']['reproduced']
     ok=expect(x,'full',args,0,'BOUNDED_PASS',cargo=True)
@@ -148,13 +151,15 @@ def mutations(x,d,grants):
     snap=d['snapshot']
     report=x.app/'src/report.rs'
     src=report.read_text()
-    report.write_text(src.replace('fee=', 'charge='))
+    report.write_text(src.replace('fee=', 'charge='), newline='\n')
     changed=pair(x,'peripheral-edit',BASE)
-    assert changed['roots']==d['roots'] and changed['snapshot']!=snap
-    report.write_text(src+'\npub fn broken()->u8{true}\n')
+    assert changed['snapshot']!=snap
+    assert changed['roots']==d['roots'], sorted(
+        (root,k) for root,row in d['roots'].items() for k in row if row[k]!=changed['roots'][root][k])
+    report.write_text(src+'\npub fn broken()->u8{true}\n', newline='\n')
     bad=expect(x,'peripheral-rustc',['check'],1,'REJECT')
     assert not bad['coverage']['complete'] and any(v['code']=='E0308' for v in bad['diagnostics'])
-    report.write_text(src)
+    report.write_text(src, newline='\n')
     pair(x,'feature-edge',BASE|{DEBIT:U,QUOTE:U},['--features','external-hot'],'UNMODELED_EXTERNAL')
     stale(x,'feature-disabled',expect(x,'feature-enabled',['check','--features','external-hot'],2,'UNKNOWN')['snapshot'])
     unknown=BASE|{QUOTE:U}
@@ -176,24 +181,24 @@ def mutations(x,d,grants):
         ('package','package_version = "1.0.0"','package_version = "1.0.1"','BOUNDARY_IDENTITY'),
     ):
         assert x.original.count(old)==1
-        x.manifest.write_text(x.original.replace(old,new))
+        x.manifest.write_text(x.original.replace(old,new), newline='\n')
         if case not in ('review','version'):
             x.install(x.grants())
         stale(x,case,snap)
         b=pair(x,case,unknown,expected=why)
         assert all(d['roots'][k]==b['roots'][k] for k in BASE if k!=QUOTE)
-        x.manifest.write_text(x.original)
+        x.manifest.write_text(x.original, newline='\n')
         x.install(grants)
         assert expect(x,case+'-restored',['check'],2,'CONDITIONAL')['roots']==d['roots']
     provider=x.provider/'src/lib.rs'
     original=provider.read_text()
-    provider.write_text(original.replace('points / 100','points'))
+    provider.write_text(original.replace('points / 100','points'), newline='\n')
     stale(x,'dependency-digest',snap)
     pair(x,'unapproved-change',unknown,expected='BOUNDARY_UNAPPROVED')
     x.install(x.grants())
     simulated=pair(x,'promise-breach',BASE)
     assert simulated['roots'][QUOTE]['evidence']==T
-    provider.write_text(original)
+    provider.write_text(original, newline='\n')
     x.install(grants)
     pair(x,'final-restored',BASE)
 

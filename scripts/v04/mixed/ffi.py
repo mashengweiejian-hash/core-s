@@ -10,7 +10,7 @@ def ffi(x,pair,stale):
     base={f'invoice_import::ledger::{n}':V for n in ('debit','reverse','covers')}
     source=x.work/'native.rs'
     obj=x.work/'native.o'
-    source.write_text('#![no_std]\n#[no_mangle] pub extern "C" fn tariff(x:u32)->u32 {x/100}\n')
+    source.write_text('#![no_std]\n#[no_mangle] pub extern "C" fn tariff(x:u32)->u32 {x/100}\n', newline='\n')
     x.run('rustc','--crate-type','lib','--emit=obj',source,'-o',obj)
     archive=x.provider/('tariff.lib' if os.name=='nt' else 'tariff.a')
     ar=shutil.which('llvm-ar') or (shutil.which('ar') if os.name!='nt' else None)
@@ -29,7 +29,7 @@ def ffi(x,pair,stale):
     provider.write_text(f'''#[link(name={name}, kind="static", modifiers="+verbatim")]
 unsafe extern "C" {{ fn tariff(x:u32)->u32; }}
 pub fn basis(x:u32)->u32 {{ unsafe {{ tariff(x) }} }}
-''')
+''', newline='\n')
     declaration=x.original.replace('kind = "rust"','kind = "ffi"')+f'''
 abi = "C"
 link_name = "tariff"
@@ -40,7 +40,7 @@ no_unwind = true
 memory = "scalar-only"
 resolution = "static-verbatim"
 '''
-    x.manifest.write_text(declaration)
+    x.manifest.write_text(declaration, newline='\n')
     permits=x.grants()
     x.install(permits)
     x.run('cargo','test','--frozen')
@@ -52,7 +52,7 @@ resolution = "static-verbatim"
     pair(x,'ffi-revoked',base|{QUOTE:'unknown'},expected='BOUNDARY_UNAPPROVED')
     # An added archive member changes identity, while the original symbol still links.
     more=x.work/'extra.o'
-    source.write_text(source.read_text().replace('tariff','additional'))
+    source.write_text(source.read_text().replace('tariff','additional'), newline='\n')
     x.run('rustc','--crate-type','lib','--emit=obj',source,'-o',more)
     x.run(ar,'r',archive,more)
     assert sha(archive.read_bytes())!=sha(raw)
@@ -68,9 +68,9 @@ resolution = "static-verbatim"
         ('unwind','no_unwind = true','no_unwind = false','FFI_LIBRARY'),
         ('abi','abi = "C"','abi = "system"','FFI_LIBRARY'),
         ('symbol','link_name = "tariff"','link_name = "wrong"','BOUNDARY_SIGNATURE')]:
-        x.manifest.write_text(declaration.replace(old,new))
+        x.manifest.write_text(declaration.replace(old,new), newline='\n')
         x.install(x.grants())
         pair(x,'ffi-'+label,base|{QUOTE:'unknown'},expected=why)
-    x.manifest.write_text(declaration)
+    x.manifest.write_text(declaration, newline='\n')
     x.install(permits)
     pair(x,'ffi-restored',base|{QUOTE:T})

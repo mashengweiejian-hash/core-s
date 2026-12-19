@@ -17,28 +17,28 @@ def variants(x,doc,grants,pair,expect):
         ('branch','if amount == 0 { 0 } else { rates::basis(amount) }',T,None),
         ('duplicate','{ let _n = rates::basis(amount); rates::basis(amount) }',T,None),
     ]:
-        pricing.write_text(src.replace('rates::basis(amount)',expr))
+        pricing.write_text(src.replace('rates::basis(amount)',expr), newline='\n')
         r=pair(x,label,base|{QUOTE:state},expected=why)
         if label in ('panic','alloc','duplicate'):
             deps=r['roots'][QUOTE]['boundaries']
             assert len(deps)==1 and len(deps[0]['sites'])==(2 if label=='duplicate' else 1)
         if state=='violation':
             assert all(not item.get('available_operations') for item in r['diagnostics'])
-    pricing.write_text(src)
+    pricing.write_text(src, newline='\n')
     guard='struct Guard;\nimpl Drop for Guard {fn drop(&mut self){let _b=Box::new(2u32);}}\n'
-    pricing.write_text(guard+src+'\nfn outer(){let _g=Guard;}\n')
+    pricing.write_text(guard+src+'\nfn outer(){let _g=Guard;}\n', newline='\n')
     pair(x,'outer-drop',base)
-    pricing.write_text(guard+src.replace('rates::basis(amount)','let _g=Guard; rates::basis(amount)'))
+    pricing.write_text(guard+src.replace('rates::basis(amount)','let _g=Guard; rates::basis(amount)'), newline='\n')
     pair(x,'inner-drop',bad,expected='UNMODELED_TYPE_OR_DROP')
-    pricing.write_text(src.replace('rates::basis(amount)','let ptr = rates::basis; ptr(amount)'))
+    pricing.write_text(src.replace('rates::basis(amount)','let ptr = rates::basis; ptr(amount)'), newline='\n')
     pair(x,'indirect',bad)
-    pricing.write_text(src+'\nmacro_rules! generated {()=>{fn hidden(){}}} generated!();\n')
+    pricing.write_text(src+'\nmacro_rules! generated {()=>{fn hidden(){}}} generated!();\n', newline='\n')
     assert not expect(x,'opaque-expansion',['check'],2,'UNKNOWN')['coverage']['complete']
-    pricing.write_text(src+'\nfn outer() {fn inner(){}}\n')
+    pricing.write_text(src+'\nfn outer() {fn inner(){}}\n', newline='\n')
     assert not expect(x,'block-item',['check'],2,'UNKNOWN')['coverage']['complete']
-    x.manifest.write_text(x.original.replace('min = 0\nmax','min = 1\nmax'))
+    x.manifest.write_text(x.original.replace('min = 0\nmax','min = 1\nmax'), newline='\n')
     x.install(x.grants())
-    pricing.write_text(src.replace('rates::basis(amount)','if amount == 0 { return 0; } rates::basis(amount)'))
+    pricing.write_text(src.replace('rates::basis(amount)','if amount == 0 { return 0; } rates::basis(amount)'), newline='\n')
     pair(x,'guard-proved',base)
     # Two paths use the same approved leaf. A third crosses a second provider entry.
     second='invoice_import::pricing::other'
@@ -55,9 +55,9 @@ fn middle(n:u32) -> u32 {{ {secret}(n) }}
 }}
 {head}pub fn other(amount:u32) -> u32 {{ middle(amount) }}
 fn skipped_{label}() {{}}
-''')
+''', newline='\n')
         extra=proposal.replace('pricing.rate.v1',rate).replace('path = "basis"','path = "levy"')
-        x.manifest.write_text(x.original.replace(QUOTE+'"',QUOTE+'", "'+second+'"')+'\n'+extra)
+        x.manifest.write_text(x.original.replace(QUOTE+'"',QUOTE+'", "'+second+'"')+'\n'+extra, newline='\n')
         x.install(x.grants())
         entry=pair(x,'multi-'+label,base|{second:T})
         r=entry['roots'][QUOTE]
@@ -81,15 +81,15 @@ fn skipped_{label}() {{}}
         pair(x,'multi-revoked-'+label,bad|{second:'unknown'})
     assert private[0]==private[1]
     x.record('private-bytes-equal',size=len(private[0]))
-    x.manifest.write_text(x.original.replace('rates = {','catalog = {').replace('::rates"','::catalog"'))
+    x.manifest.write_text(x.original.replace('rates = {','catalog = {').replace('::rates"','::catalog"'), newline='\n')
     ledger=x.app/'src/ledger.rs'
     before=ledger.read_text()
-    ledger.write_text(before.replace('rates::','catalog::'))
-    pricing.write_text(src.replace('rates::','catalog::'))
+    ledger.write_text(before.replace('rates::','catalog::'), newline='\n')
+    pricing.write_text(src.replace('rates::','catalog::'), newline='\n')
     x.install(x.grants())
     pair(x,'real-alias',base)
-    x.manifest.write_text(x.original)
-    ledger.write_text(before)
-    pricing.write_text(src)
+    x.manifest.write_text(x.original, newline='\n')
+    ledger.write_text(before, newline='\n')
+    pricing.write_text(src, newline='\n')
     x.install(grants)
     pair(x,'alias-restored',base)

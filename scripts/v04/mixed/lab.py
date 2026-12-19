@@ -120,7 +120,7 @@ class Lab:
         cargo=self.work/'empty'
         cargo.mkdir()
         (cargo/'config.toml').write_text('[source.crates-io]\nreplace-with = "sealed"\n[source.sealed]\ndirectory = '+
-                                         json.dumps((self.work/'sources').as_posix())+'\n[net]\noffline = true\n')
+                                         json.dumps((self.work/'sources').as_posix())+'\n[net]\noffline = true\n', newline='\n')
         self.env={k:v for k,v in os.environ.items() if k.upper() in {
             'PATH','SYSTEMROOT','WINDIR','TEMP','TMP','TMPDIR','COMSPEC','PATHEXT','LANG','LC_ALL','SDKROOT',
             'PROCESSOR_ARCHITECTURE','LOCALAPPDATA','PROGRAMFILES','PROGRAMFILES(X86)','PROGRAMW6432','RUSTUP_TOOLCHAIN',
@@ -137,7 +137,7 @@ class Lab:
         self.policy=self.home/'.core-s-policy-v1/approvals.json'
         self.host=self.run('rustc','-vV').stdout.decode().split('host: ')[1].splitlines()[0]
         self.manifest=self.app/'Cargo.toml'
-        self.manifest.write_text(self.manifest.read_text().replace('aarch64-apple-darwin',self.host))
+        self.manifest.write_text(self.manifest.read_text().replace('aarch64-apple-darwin',self.host), newline='\n')
         self.original=self.manifest.read_text()
         self.rows=[]
         self.record('registered',spec=sha((HERE/'frozen.json').read_bytes()),sources=FROZEN,
