@@ -116,11 +116,20 @@ def unlocked(dest):
     open_handle = api.CreateFileW
     open_handle.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
     open_handle.restype = w.HANDLE
-    for path in [dest, *dest.iterdir()]:
-        h = open_handle(str(path), 0x10000, 7, None, 3, 0x02000000, None)
+    def probe(path, access):
+        # OPEN_EXISTING: request rights only. Never truncate or write the file.
+        h = open_handle(str(path), access, 7, None, 3, 0x02000000, None)
         if h == ctypes.c_void_p(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
-        api.CloseHandle(w.HANDLE(h))
+        if not api.CloseHandle(w.HANDLE(h)):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    delete = 0x10000
+    for path in [dest, *dest.iterdir()]:
+        probe(path, delete)
+    # An image section can outlive the file handle. DELETE alone can then
+    # succeed even while the installed executable is running.
+    probe(dest/PROGRAM, delete | 0x0002)  # DELETE | FILE_WRITE_DATA
 
 
 def swap(dest, stage, backup, expected):

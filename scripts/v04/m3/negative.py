@@ -91,21 +91,8 @@ def run(d):
     with patch.object(os,'replace',fault):refuse(update)
     assert current(path)==original
     if os.name=='nt':
-        # Deny delete access to the old installation directory while upgrading.
-        import ctypes
-        from ctypes import wintypes
-        api=ctypes.WinDLL('kernel32',use_last_error=True)
-        create=api.CreateFileW
-        create.restype=wintypes.HANDLE
-        create.argtypes=[wintypes.LPCWSTR,wintypes.DWORD,wintypes.DWORD,ctypes.c_void_p,wintypes.DWORD,wintypes.DWORD,wintypes.HANDLE]
-        for owned in (path, path/PROGRAM):
-            h=create(str(owned),0x80,3,None,3,0x02000000,None)
-            need(h!=ctypes.c_void_p(-1).value)
-            try:
-                refuse(update)
-                refuse(lambda:apply(path))
-            finally:api.CloseHandle(wintypes.HANDLE(h))
-            assert current(path)==original
+        from win_install import checks
+        checks(d, path, path/PROGRAM, action, update, lambda:apply(path))
     update()
     assert current(path)!=original
     path2=d/'space only'

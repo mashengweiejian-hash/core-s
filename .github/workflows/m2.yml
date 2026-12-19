@@ -4,6 +4,7 @@ on:
     branches: [dev/v0.4-m2, dev/v0.4-m3]
     paths:
       - 'crates/**'
+      - 'scripts/v04/m3/**'
       - 'examples/invoice-import/**'
       - 'scripts/v04/mixed/**'
       - '.github/workflows/m2.yml'

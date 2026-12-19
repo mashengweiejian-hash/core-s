@@ -1,4 +1,4 @@
-"""One native Mac, one clean checkout and one serial M3.1 receipt."""
+"""One native Mac, one clean checkout and one serial M3.2 receipt."""
 from pathlib import Path
 import os
 import platform

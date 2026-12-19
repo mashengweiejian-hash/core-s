@@ -33,11 +33,18 @@ def run(x):
         (barrier/marker).touch()
     warm = check(x, "--preview-stats")
     assert warm['cache']['advice']['adapter_builds'] == 1
+    calibrate(x.work)
+    cold = observe(x, regular, barrier, False)
+    hot = observe(x, regular, barrier, True)
+    assert cold == hot
+
+
+def observe(x, regular, barrier, reuse):
     for marker in ('ack', 'arrived', 'done', 'allow'):
         (barrier/marker).unlink()
-    calibrate(x.work)
+    extra = [] if reuse else ['--preview-cache', 'off']
     watch = Watch(x.app)
-    proc = subprocess.Popen([x.cli, 'check', '--json', '--stats', '--preview-stats', *FLAGS],
+    proc = subprocess.Popen([x.cli, 'check', '--json', '--stats', '--preview-stats', *FLAGS, *extra],
                             env=x.env, cwd=x.app, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def wait(marker):
@@ -66,10 +73,12 @@ def run(x):
             proc.kill()
             proc.wait()
     doc = json.loads(raw)
-    assert proc.returncode == 1 and doc['preview_cache'][0]['source'] == 'hit'
+    assert proc.returncode == 1 and len(doc['preview_cache']) == 1
+    assert doc['preview_cache'][0]['source'] == ('hit' if reuse else 'disabled')
     assert doc['cache']['advice']['adapter_builds'] == 1
     assert [op['behavior'] for d in doc['diagnostics'] for op in d.get('available_operations', [])] == ['BOUNDED_PASS']
-    x.record('mixed-write-witness', app=0, regular=0, materials=0, pins=0, adapter_builds=1)
+    x.record('mixed-write-witness', reuse=reuse, app=0, regular=0, materials=0, pins=0, adapter_builds=1)
+    return doc['diagnostics'], doc['roots'], doc['status']
 
 
 if __name__ == '__main__':

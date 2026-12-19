@@ -1,4 +1,4 @@
-"""M3.1 native acceptance. No model service, registry token or upload stage."""
+"""M3.2 native acceptance. No model service, registry token or upload stage."""
 from pathlib import Path
 import hashlib
 import os
@@ -15,6 +15,8 @@ ROOT = HERE.parents[2]
 def jobs(work, cli, client, revision):
     py = [sys.executable, "-Bu"]
     yield "interlock", [*py, HERE/"serial.py"]
+    if os.name != "nt":
+        yield "cancel", [*py, HERE/"stop_tests.py"]
     yield "cargo-observer", ["rustfmt", "--edition", "2021", "--check", HERE/"observe.rs"]
     yield "install", [*py, HERE/"dist.py", work/"dist", cli, client, revision]
     yield "rollback", [*py, HERE/"negative.py", work/"dist"]

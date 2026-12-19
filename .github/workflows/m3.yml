@@ -49,8 +49,10 @@ jobs:
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/m3/log/phases.jsonl
+            ${{ runner.temp }}/m3/log/cleanup.jsonl
             ${{ runner.temp }}/m3/dist/receipt.json
             ${{ runner.temp }}/m3/dist/negative.json
+            ${{ runner.temp }}/m3/dist/sharing.jsonl
             ${{ runner.temp }}/m3/dist/bundle/SHA256SUMS
             ${{ runner.temp }}/m3/reg/reports/*
             ${{ runner.temp }}/m3/*/records/events.jsonl
