@@ -42,6 +42,9 @@ fn cargo(args: &[&str], o: &Options, channel: Option<&Channel>) -> Result<Output
     crate::timed::output(cmd, o).map_err(|_| Fault("CARGO_START"))
 }
 pub fn metadata(o: &Options) -> Result<Project> {
+    if o.agent_v3 {
+        crate::governance::preflight()?;
+    }
     let output = cargo(&["metadata", "--format-version=1"], o, None)?;
     if !output.status.success() {
         return Err(Fault("CARGO_METADATA_OR_LOCK"));

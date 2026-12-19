@@ -172,8 +172,11 @@ impl Project {
                 &mut inputs,
             )?;
         }
-        let binding = json!({"tools":tool.0,"config":digest(json!(configs).to_string()),"units":identities,
+        let mut binding = json!({"tools":tool.0,"config":digest(json!(configs).to_string()),"units":identities,
           "graph":self.graph,"manifests":digest(json!(manifests).to_string()),"lock":hash_file(&self.root.join("Cargo.lock"))?});
+        if let Some(ref p) = self.policy {
+            binding["governance"] = p.binding(&tool.0)?;
+        }
         let mut sources = BTreeMap::new();
         for path in inputs {
             if path.to_str().is_none() {

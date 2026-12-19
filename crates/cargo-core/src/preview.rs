@@ -1,6 +1,6 @@
 //! Untrusted suggestions do not enter the proof database. The explicitly
 //! negotiated view requires a clean proof of the whole edited root set.
-mod pool;
+pub(crate) mod pool;
 mod shadow;
 use crate::{
     build, l2,

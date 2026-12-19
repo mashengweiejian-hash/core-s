@@ -1,5 +1,7 @@
 mod agent;
 mod build;
+mod evidence;
+mod governance;
 mod l2;
 mod native;
 mod options;
@@ -33,7 +35,7 @@ struct Session {
 impl Session {
     fn run(&mut self, o: &Options) -> Result<()> {
         let mut p = build::metadata(o)?;
-        let store = if o.cold {
+        let store = if o.cold || o.agent_v3 {
             None
         } else {
             Some(store::Store::open(&p.target, &p.root)?)
@@ -62,12 +64,18 @@ impl Session {
                 &s.sources,
                 &prior["database"],
                 o.rules,
-                o.agent_v2
-                    .then(|| core_engine::Advice::Discover(p.replacements.clone())),
+                if o.agent_v3 {
+                    Some(core_engine::Advice::Inventory(
+                        s.binding["governance"]["entries"].clone(),
+                    ))
+                } else {
+                    o.agent_v2
+                        .then(|| core_engine::Advice::Discover(p.replacements.clone()))
+                },
                 r,
             );
         }
-        if o.rules.supports_v2() {
+        if !o.agent_v3 && o.rules.supports_v2() {
             self.preview = preview::verify(&p, o, &s, &tools, r, &mut self.analysis);
         }
         let end = build::metadata(o).map_err(|_| Error::Blocked("STALE"))?;
@@ -81,7 +89,8 @@ impl Session {
             return Err(Error::Blocked("STALE"));
         }
         let a = &mut self.analysis;
-        let success = !a.database.is_null()
+        let success = (!o.agent_v3 || a.database["inventory"]["coverage"]["U"] == 0)
+            && !a.database.is_null()
             && r.roots > 0
             && r.diagnostics.iter().all(|v| v["severity"] == "warning");
         if a.stats.is_null() {
@@ -156,7 +165,11 @@ fn main() -> ExitCode {
     let o = match Options::parse() {
         Ok(o) => {
             if let Err(e) = job.run(&o) {
-                job.error(e);
+                if o.agent_v3 && o.snapshot.is_some() && matches!(e, Error::Blocked(_)) {
+                    job.error(Error::Blocked("STALE"));
+                } else {
+                    job.error(e);
+                }
             }
             o
         }
@@ -168,6 +181,9 @@ fn main() -> ExitCode {
             }
         }
     };
+    if o.agent_v3 {
+        return evidence::finish(job, &o);
+    }
     let (mut code, mut body) = job.report.finish(&job.id);
     if o.agent_v2 {
         body["schema"] = json!("core.agent.v2");

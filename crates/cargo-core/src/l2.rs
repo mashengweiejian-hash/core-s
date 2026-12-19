@@ -184,6 +184,7 @@ pub fn evaluate(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Outcome {
         let (code, status) = match why {
             "EVIDENCE_IO" | "ADAPTER_BUILD_IO" | "ADAPTER_START" | "NATIVE_CHANNEL" => (3, "ERROR"),
             "ADAPTER_BUILD_FAILED" => (1, "REJECT"),
+            "NO_INDEPENDENT_PROOF" if o.agent_v3 => (2, "NOT_RUN"),
             _ => (2, "UNKNOWN"),
         };
         Outcome {

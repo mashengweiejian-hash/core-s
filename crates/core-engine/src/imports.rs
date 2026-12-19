@@ -56,6 +56,7 @@ impl Index {
             let parts = self.scopes[&module].aliases[&alias].clone();
             let result = self.resolve_parts(&module, parts, false).and_then(|key| {
                 if key.starts_with("::")
+                    || (self.mixed.is_some() && key.starts_with('@'))
                     || self.scopes.contains_key(&key)
                     || self.functions.contains_key(&key)
                     || self.constants.contains_key(&key)

@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Default, Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Evidence {
+    #[serde(skip)]
+    pub sites: BTreeMap<String, Value>,
     pub visited: BTreeSet<String>,
     pub edges: BTreeSet<(String, String)>,
     pub terminals: BTreeMap<String, BTreeSet<String>>,
@@ -130,7 +132,9 @@ impl Index {
         }
         for issues in pass.failed.values() {
             for mut issue in issues.iter().cloned() {
-                if self.rules.supports_v2() && issue["code"] == "MUST_EXIT" {
+                if self.mixed.is_some() {
+                    issue.as_object_mut().unwrap().remove("_witness");
+                } else if self.rules.supports_v2() && issue["code"] == "MUST_EXIT" {
                     self.suggest(&mut issue, &pass.proofs, &pass.failed);
                 }
                 if let Some(policy) = &self.replacements {
@@ -159,6 +163,29 @@ impl Index {
         let stats = json!({"executed":pass.executed,"visited":pass.visited,"reused":pass.reused,
             "invalidated":invalidated,"added":inputs.keys().filter(|k|!old.inputs.contains_key(*k)).collect::<Vec<_>>()});
         let root_ids = pass.proofs.keys().cloned().collect();
+        if self.mixed.is_some() {
+            let mut rows = summaries(
+                nodes,
+                &Ledger {
+                    roots: pass.proofs.clone(),
+                    inputs,
+                    interfaces,
+                },
+            );
+            let index = self.inventory(&mut rows, &pass.proofs, &pass.failed);
+            // Keep the engine result fail-closed even for consumers outside the CLI.
+            r.conditional = index["coverage"]["T"] != 0;
+            if index["coverage"]["U"] != 0
+                && !r.diagnostics.iter().any(|d| d["severity"] == "unknown")
+            {
+                r.block("UNRESOLVED_EVIDENCE");
+            }
+            return Analysis {
+                root_ids,
+                database: json!({"symbols":rows,"inventory":index}),
+                stats,
+            };
+        }
         if !pass.failed.is_empty() {
             return Analysis {
                 root_ids,

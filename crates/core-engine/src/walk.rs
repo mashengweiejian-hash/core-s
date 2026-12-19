@@ -3,6 +3,7 @@
 use super::*;
 use syn::{spanned::Spanned, Expr, Type};
 mod calls;
+mod external;
 pub(super) use calls::plain_sum;
 mod control;
 mod difference;
@@ -76,6 +77,9 @@ struct Frame {
     records: Vec<records::Record>,
     projected: bool,
     checked: BTreeSet<String>,
+    sites: BTreeMap<String, Value>,
+    callers: Vec<Value>,
+    external_calls: usize,
     edges: BTreeSet<(String, String)>,
     depth: usize,
     no_alloc: bool,
@@ -121,6 +125,7 @@ impl Index {
                 m.invoke(root, f, None)
             };
             evidence.visited.append(&mut m.s.checked);
+            evidence.sites.append(&mut m.s.sites);
             evidence.edges.append(&mut m.s.edges);
             evidence.depth = evidence.depth.max(m.s.depth);
             evidence.steps = evidence.steps.max(16384 - m.s.budget);
@@ -160,7 +165,10 @@ impl Index {
                                 m.s.witness.unwrap_or_default();
                         }
                         first_unknown = None;
-                        break;
+                        // Finish exploring pending branches for the per-root dependency union.
+                        if self.mixed.is_none() {
+                            break;
+                        }
                     }
                 }
                 Err(Signal::Return(_) | Signal::Break | Signal::Continue) => {

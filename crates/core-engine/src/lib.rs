@@ -1,8 +1,11 @@
 //! Rebind every build. Only successful L1 proof records may cross invocations.
 mod alternatives;
+mod boundary;
+pub use boundary::boundary_signature;
 mod declarations;
 mod imports;
 mod index;
+mod inventory;
 mod operations;
 mod proof;
 mod resolve;
@@ -36,6 +39,7 @@ pub struct Report {
     pub roots: usize,
     pub checked: usize,
     pub fault: bool,
+    pub conditional: bool,
 }
 pub fn location(file: &str, span: Span) -> Value {
     let bytes = span.byte_range();
@@ -67,6 +71,8 @@ impl Report {
             (1, "REJECT")
         } else if unknown > 0 || self.roots == 0 {
             (2, "UNKNOWN")
+        } else if self.conditional {
+            (2, "CONDITIONAL")
         } else {
             (0, "PASS")
         };
@@ -94,6 +100,9 @@ struct Scope {
 }
 #[derive(Default)]
 struct Index {
+    mixed: Option<Value>,
+    generated: BTreeSet<String>,
+    peripheral: BTreeSet<String>,
     rules: Rules,
     replacements: Option<Value>,
     trial: Option<CallCheck>,
@@ -125,6 +134,7 @@ pub fn check(
 
 /// Transient, path-local evidence. Neither variant can enter the ledger.
 pub enum Advice {
+    Inventory(Value),
     Discover(Value),
     Recheck {
         scope: String,
@@ -158,6 +168,11 @@ pub fn check_with_operations(
         ..Index::default()
     };
     match advice.filter(|_| rules.supports_v3()) {
+        Some(Advice::Inventory(rows)) if rules == Rules::V04 => index.mixed = Some(rows),
+        Some(Advice::Inventory(_)) => {
+            report.block("RULES_REQUIRED");
+            return Analysis::default();
+        }
         Some(Advice::Discover(rows)) => index.replacements = Some(rows),
         Some(Advice::Recheck {
             scope,
@@ -200,6 +215,9 @@ pub fn check_with_operations(
             }
         }
     }
+    if index.mixed.is_some() {
+        index.check_inventory(report);
+    }
     if report.roots == 0 {
         report.block("NO_ROOTS");
     }
@@ -216,7 +234,7 @@ pub fn check_with_operations(
         return Analysis::default();
     }
     let result = index.certify(
-        if index.trial.is_some() {
+        if index.trial.is_some() || index.mixed.is_some() {
             &Value::Null
         } else {
             prior

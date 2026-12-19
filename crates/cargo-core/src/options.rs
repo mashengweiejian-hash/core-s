@@ -22,6 +22,7 @@ pub struct Options {
     pub allowed: std::collections::BTreeSet<String>,
     pub seed: Option<u64>,
     pub agent_v2: bool,
+    pub agent_v3: bool,
     pub disabled: bool,
     pub cache_off: bool,
     pub limit: Option<usize>,
@@ -89,7 +90,11 @@ impl Options {
                 "--allow-operation" => {
                     o.allowed.insert(value()?);
                 }
-                "--schema" if !o.agent_v2 && value()? == "core.agent.v2" => o.agent_v2 = true,
+                "--schema" if !o.agent_v2 && !o.agent_v3 => match value()?.as_str() {
+                    "core.agent.v2" => o.agent_v2 = true,
+                    "core.agent.v3" => o.agent_v3 = true,
+                    _ => return Err(Fault("BAD_ARGUMENT")),
+                },
                 "--preview-cache" if !o.cache_off && value()? == "off" => o.cache_off = true,
                 "--no-suggestions" => o.disabled = true,
                 "--preview-limit" if o.limit.is_none() => {
@@ -120,6 +125,9 @@ impl Options {
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
         }
+        if o.agent_v3 && o.rules != core_engine::Rules::V04 {
+            return Err(Fault("AGENT_VERSION"));
+        }
         if (o.agent_v2 || o.disabled) && (!o.rules.supports_v3() || o.command != "check")
             || (!o.agent_v2 && (o.limit.is_some() || o.policy.is_some() || o.timeout_ms.is_some()))
         {
@@ -142,7 +150,11 @@ impl Options {
         Ok(o)
     }
     pub fn selection(&self) -> serde_json::Value {
-        json!({"rules":self.rules.name(),"package":self.package,"target":self.target,"features":self.features,
-            "profile":if self.release{"release"}else{"dev"}})
+        let mut value = json!({"rules":self.rules.name(),"package":self.package,"target":self.target,"features":self.features,
+            "profile":if self.release{"release"}else{"dev"}});
+        if self.agent_v3 {
+            value["schema"] = json!("core.agent.v3");
+        }
+        value
     }
 }

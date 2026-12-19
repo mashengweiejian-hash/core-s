@@ -39,7 +39,7 @@ fn create(p: &Path, data: &[u8]) -> Option<(File, String)> {
     Some((f, id))
 }
 
-fn read(p: &Path, max: u64) -> Option<(Vec<u8>, String)> {
+pub(super) fn read(p: &Path, max: u64) -> Option<(Vec<u8>, String)> {
     require(storage::regular(p).ok()?)?;
     let f = os::open(p, false)?;
     let id = os::record(&f, true)?;

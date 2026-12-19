@@ -1,0 +1,44 @@
+name: M2 mixed evidence
+on:
+  push:
+    branches: [dev/v0.4-m2]
+    paths:
+      - 'crates/**'
+      - 'examples/invoice-import/**'
+      - 'scripts/v04/mixed/**'
+      - '.github/workflows/m2.yml'
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+      CARGO_BUILD_JOBS: '2'
+      PYTHONUTF8: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: "$PY -B scripts/ci.py prepare"
+      - run: "$PY -B scripts/ci.py install"
+      - name: Empty Cargo home, pinned source, external approvals, five commands and mutations
+        run: |
+          set -euo pipefail
+          exe=cargo-core
+          if [[ "$RUNNER_OS" == Windows ]]; then exe=cargo-core.exe; fi
+          "$PY" -Bu scripts/v04/mixed/accept.py "$RUNNER_TEMP/i" "$RUNNER_TEMP/core-install/bin/$exe"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: m2-${{ runner.os }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/i/records/events.jsonl

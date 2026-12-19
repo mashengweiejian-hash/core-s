@@ -121,6 +121,12 @@ impl Machine<'_> {
         let at = sig.ident.span();
         let mut guard = BodyGuard::default();
         guard.visit_block(&f.body.block);
+        if self.program.mixed.is_some() {
+            self.s.checked.insert(id.into());
+        }
+        if self.program.mixed.is_some() && crate::inventory::touches_opaque(self.program, f) {
+            return unknown(at, "UNMODELED_TYPE_OR_DROP");
+        }
         if let Some(why) = guard.0 {
             return unknown(at, why);
         }
@@ -308,6 +314,9 @@ impl Machine<'_> {
             }
             return unknown(c.span(), "BOX_VALUE");
         }
+        if self.program.mixed.is_some() && target.starts_with('@') {
+            return self.external(f, &target, &args, c.span());
+        }
         let Some(g) = self.program.functions.get(&target) else {
             return unknown(c.span(), "NO_DEFINITION");
         };
@@ -328,7 +337,13 @@ impl Machine<'_> {
             Self::check_disjoint(&args, c.span())?;
         }
         self.check_site(&target, c.span(), &args)?;
+        if self.program.mixed.is_some() {
+            self.s.callers.push(location(&f.file, c.span()));
+        }
         let result = self.invoke(&target, g, Some(args));
+        if self.program.mixed.is_some() {
+            self.s.callers.pop();
+        }
         if matches!(result, Err(Signal::Stop("PANIC" | "ALLOC", _, _))) {
             if let Some(mut site) = direct {
                 site["target"] = json!(target);

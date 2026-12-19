@@ -25,7 +25,7 @@ fn require(ok: bool) -> Option<()> {
 
 // Sorted relative UTF-8 names plus SHA-256 of each unpacked file, excluding
 // Cargo's own extraction marker. Different sources must take the cold path.
-const CHAIN: [(&str, &str); 4] = [
+pub(crate) const CHAIN: [(&str, &str); 4] = [
     (
         "syn-2.0.104",
         "8c610f878733dbae8eee7fffe044fdcd1b2143a0f83a44e97986ffb0d3b08a9d",
@@ -44,7 +44,7 @@ const CHAIN: [(&str, &str); 4] = [
     ),
 ];
 
-fn source(base: &Path, dir: &Path, items: &mut BTreeMap<String, String>) -> Option<()> {
+pub(crate) fn source(base: &Path, dir: &Path, items: &mut BTreeMap<String, String>) -> Option<()> {
     for entry in fs::read_dir(dir).ok()? {
         let p = entry.ok()?.path();
         let m = fs::symlink_metadata(&p).ok()?;
@@ -211,4 +211,11 @@ impl Preview<'_> {
         // A failed extraction never contributes a partial target to Cargo.
         require(ok || !o.preview_target.as_ref()?.try_exists().ok()?)
     }
+}
+
+// The policy loader may only read an existing owner-only, sealed record.
+pub(crate) fn sealed_policy(dir: &Path) -> Option<Vec<u8>> {
+    require(dir.is_dir() && core_engine::source_path(dir))?;
+    os::directory(dir)?;
+    store::read(&dir.join("approvals.json"), 1 << 20).map(|x| x.0)
 }

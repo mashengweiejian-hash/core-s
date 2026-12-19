@@ -9,6 +9,7 @@ use std::{
 use Error::{Blocked, Fault};
 
 pub struct Project {
+    pub policy: Option<crate::governance::Policy>,
     pub root: PathBuf,
     pub materials: BTreeMap<String, PathBuf>,
     pub units: BTreeMap<String, Unit>,
@@ -37,6 +38,14 @@ impl Project {
     pub fn load(m: &Value, o: &Options) -> Result<Self> {
         let root = PathBuf::from(text(&m["workspace_root"])?);
         let members = array(&m["workspace_members"])?;
+        let proposed = &m["metadata"]["core"]["trusted_boundary"];
+        if !o.agent_v3 && (!proposed.is_null() || m["metadata"]["core"]["mixed"] == true) {
+            return Err(Blocked("REQUIRES_CORE_AGENT_V3"));
+        }
+        let policy = o
+            .agent_v3
+            .then(|| crate::governance::Policy::load(m, o))
+            .transpose()?;
         let mut units = BTreeMap::new();
         let mut pinned_files = BTreeSet::new();
         let mut extra = BTreeSet::new();
@@ -61,6 +70,9 @@ impl Project {
                 continue;
             }
             if !members.contains(&package["id"]) {
+                if policy.as_ref().is_some_and(|p| p.external.contains(id)) {
+                    continue;
+                }
                 sdk.add(package, id, &mut pinned_files)?;
                 trusted.insert(id, text(&package["name"])?);
                 if package["name"] == "core-contracts" && macro_id.replace(id).is_some() {
@@ -140,6 +152,9 @@ impl Project {
         sdk.validate(nodes)?;
         for node in nodes {
             let id = text(&node["id"])?;
+            if policy.as_ref().is_some_and(|p| p.external.contains(id)) {
+                continue;
+            }
             if cli.contains(id) {
                 for edge in array(&node["deps"])? {
                     if !units.contains_key(text(&edge["pkg"])?) {
@@ -177,11 +192,41 @@ impl Project {
                     units.get_mut(id).unwrap().contract_macro = true;
                     continue;
                 }
-                let name = units
-                    .get(to)
-                    .ok_or(Blocked("NON_WORKSPACE_EDGE"))?
-                    .name
-                    .clone();
+                let name = if policy.as_ref().is_some_and(|p| p.external.contains(to)) {
+                    if matches!(
+                        alias,
+                        "Box"
+                            | "drop"
+                            | "Option"
+                            | "Result"
+                            | "Some"
+                            | "Ok"
+                            | "None"
+                            | "Err"
+                            | "Drop"
+                            | "panic"
+                            | "u8"
+                            | "u16"
+                            | "u32"
+                            | "u64"
+                            | "usize"
+                            | "i8"
+                            | "i16"
+                            | "i32"
+                            | "i64"
+                            | "isize"
+                            | "bool"
+                    ) {
+                        return Err(Blocked("AMBIGUOUS_DEPENDENCY"));
+                    }
+                    format!("@{alias}")
+                } else {
+                    units
+                        .get(to)
+                        .ok_or(Blocked("NON_WORKSPACE_EDGE"))?
+                        .name
+                        .clone()
+                };
                 if matches!(alias, "std" | "core" | "core_contracts")
                     || units
                         .get_mut(id)
@@ -224,6 +269,7 @@ impl Project {
             units.retain(|_, u| keep.contains(&u.name));
         }
         Ok(Self {
+            policy,
             materials,
             root,
             units,
