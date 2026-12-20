@@ -13,7 +13,8 @@ pub fn load(dir: &Path, id: &str) -> Result<Value> {
         return Err("INVALID_RECORD");
     }
     let data = fs::read(path).map_err(|_| "COUNTEREXAMPLE_NOT_FOUND")?;
-    let value: Value = serde_json::from_slice(&data).map_err(|_| "INVALID_RECORD")?;
+    // A duplicate must not disappear before the canonical record ID is checked.
+    let value = worker::decode(&data).map_err(|_| "INVALID_RECORD")?;
     if !(value["schema"] == "core.ce.v1"
         || (value["schema"] == "core.ce.v2" && value["mode"] == "invariant"))
         || id_of(&value) != id

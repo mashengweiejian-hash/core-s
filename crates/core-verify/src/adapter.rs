@@ -71,9 +71,11 @@ pub fn drive<'a, S>(
         return;
     }
     let view = |s: &S| {
+        let mut names = std::collections::BTreeSet::new();
         let fields = observe(s)
             .iter()
             .map(|(k, v)| {
+                assert!(names.insert(*k), "duplicate observation key");
                 assert!(
                     v.bytes()
                         .all(|c| c.is_ascii_digit() || b"[] ,".contains(&c))

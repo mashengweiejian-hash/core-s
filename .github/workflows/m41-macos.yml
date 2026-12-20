@@ -1,8 +1,8 @@
-name: M4.1 public Apple Silicon acceptance
-run-name: M4.1 public macOS arm64 / product ${{ github.sha }}
+name: M4 public Apple Silicon acceptance
+run-name: M4 public macOS arm64 / product ${{ github.sha }}
 on:
   push:
-    branches: [dev/v0.4-m4-1]
+    branches: [dev/v0.4-m4-1, dev/v0.4-m4-2]
 permissions:
   contents: read
 jobs:
@@ -127,7 +127,7 @@ jobs:
         if: always() && env.LAB != '' && env.PY != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: m41-arm64-receipts
+          name: ${{ github.ref_name == 'dev/v0.4-m4-2' && 'm42-arm64-receipts' || 'm41-arm64-receipts' }}
           path: ${{ runner.temp }}/receipts
           if-no-files-found: error
           retention-days: 7

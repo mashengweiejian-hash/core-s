@@ -1,5 +1,7 @@
 //! A line per sequence. The adapter starts from its initial state on every line.
 use super::*;
+mod frame;
+pub(super) use frame::decode;
 use std::{
     io::{BufRead, BufReader, Read, Write},
     process::{Child, Command, Stdio},
@@ -48,7 +50,7 @@ impl Worker {
                 if bytes.len() > 131072 || !bytes.ends_with(b"\n") {
                     return Err("ADAPTER_TRUNCATED");
                 }
-                serde_json::from_slice(&bytes).map_err(|_| "ADAPTER_JSON")
+                decode(&bytes)
             };
             if responses.send(read(&mut output)).is_err() {
                 return;

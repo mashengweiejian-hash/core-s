@@ -1,7 +1,7 @@
 name: M1 isolation and arithmetic
 on:
   push:
-    branches: [dev/v0.4-m0-m1, dev/v0.4-m2, dev/v0.4-m3, dev/v0.4-m4-1]
+    branches: [dev/v0.4-m0-m1, dev/v0.4-m2, dev/v0.4-m3, dev/v0.4-m4-1, dev/v0.4-m4-2]
     paths:
       - 'crates/**'
       - 'scripts/v04/**'
