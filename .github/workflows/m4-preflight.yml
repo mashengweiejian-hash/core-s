@@ -47,6 +47,7 @@ jobs:
           source = "722a79fca8297f53a12974662465031fa22b373e"
           tree = "d66d8e86969502bbaef8ba393598b735464095d2"
           prev = "12d48653082f18f0df41e0437895e5cdf7a7a849"
+          previous_workflow = "a9fddd0fb562f5d1c06c7ee4f729f666b8be88e5"
           head = os.environ["GITHUB_SHA"]
           for repo, rev in [(".", source), (ctl, head)]:
               expect(git(repo, "rev-parse", "--is-shallow-repository") == b"false\n", "depth")
@@ -55,21 +56,31 @@ jobs:
               expect(not git(repo, "status", "--porcelain", "--untracked-files=all"), "checkout")
           git(ctl, "merge-base", "--is-ancestor", source, head)
           git(ctl, "merge-base", "--is-ancestor", prev, head)
+          git(ctl, "merge-base", "--is-ancestor", previous_workflow, head)
           expected = (b"M\0.github/workflows/ci.yml\0A\0.github/workflows/m4-preflight.yml\0"
                       b"A\0accept04/public_protocol.py\0")
           def changed(left, right):
               return git(ctl, "diff", "--no-renames", "--no-ext-diff", "--name-status", "-z", left, right)
 
           expect(changed(source, head) == expected, "complete manifest")
-          expect(changed(prev, head) == b"M\0.github/workflows/m4-preflight.yml\0", "workflow only")
-          for commit in git(ctl, "rev-list", source + ".." + head).decode().splitlines():
+          one = b"M\0.github/workflows/m4-preflight.yml\0"
+          both = one + b"M\0accept04/public_protocol.py\0"
+          expect(changed(previous_workflow, head) == both, "public observer and workflow only")
+          allowed = {prev: expected, previous_workflow: one, head: both}
+          revisions = git(ctl, "rev-list", source + ".." + head).decode().splitlines()
+          expect(set(revisions) == set(allowed), "unexpected revisions")
+          for commit in revisions:
               parents = git(ctl, "show", "-s", "--format=%P", commit).decode().split()
               expect(len(parents) == 1, "unexpected merge")
-              allowed = expected if commit == prev else b"M\0.github/workflows/m4-preflight.yml\0"
-              expect(changed(parents[0], commit) == allowed, "intermediate manifest")
+              expect(changed(parents[0], commit) == allowed[commit], "intermediate manifest")
           script = Path(ctl, "accept04/public_protocol.py").read_bytes()
           digest = hashlib.sha256(script).hexdigest()
-          expect(digest == "5ff89e92cf2f6762daf0c082b99ead2e1938097c34760471af314e56a7f0f961", "public control")
+          expect(digest == "b575baa2ac9a1f8b9769cbbc1833b231ddf7a4ebdd09215b7a3465a869efab40", "public control")
+          original = git(ctl, "show", previous_workflow + ":accept04/public_protocol.py")
+          expect(hashlib.sha256(original).hexdigest() == "5ff89e92cf2f6762daf0c082b99ead2e1938097c34760471af314e56a7f0f961", "initial control")
+          expect(original[:original.index(b"    [lib] = ")] == script[:script.index(b"    # Let Cargo resolve")], "inputs")
+          point = b"    triple = list("
+          expect(original[original.index(point):] == script[script.index(point):], "assertions and scoring")
           print("G0_SOURCE_OK", source, tree, head, digest)
           PY
           python3 -B scripts/ci.py prepare

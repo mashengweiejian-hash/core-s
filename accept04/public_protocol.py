@@ -108,13 +108,46 @@ def independent(app):
                  "--message-format=json")
     units = list(map(json.loads, result.stdout.splitlines()))
     [exe] = [r["executable"] for r in units if r.get("executable") and r["target"]["name"] == "core_verify"]
-    [lib] = [f for r in units if r.get("target", {}).get("name") == "meter"
-             for f in r["filenames"] if f.endswith(".rlib")]
-    oracle = app.parent / "oracle.rs"
-    oracle.write_text(OBSERVE)
-    observe = app.parent / "observe"
-    run(app, "rustc", "--edition=2021", oracle, "--extern", "meter=" + lib,
-        "-L", "dependency=" + str(Path(lib).parent), "-o", observe)
+    # Let Cargo resolve all transitive dependencies, even with per-unit output dirs.
+    import re
+    import tomllib
+    oracle = app.parent / "native-observer"
+    oracle.mkdir(mode=0o700)
+    assert app.name == "starter" and (oracle / "../starter").resolve() == app.resolve()
+    (oracle / "Cargo.toml").write_text("""[workspace]
+[package]
+name = "native-observer"
+version = "0.0.0"
+edition = "2021"
+publish = false
+[dependencies]
+meter = { path = "../starter", version = "=0.3.0" }
+[[bin]]
+name = "native-observer"
+path = "oracle.rs"
+""")
+    (oracle / "oracle.rs").write_bytes(OBSERVE.encode())
+
+    def cargo(stage, *args):
+        result = run(oracle, "cargo", *args, strict=False)
+        if result.returncode:
+            # Retain codes, never raw stderr, paths, or subprocess credentials.
+            codes = sorted(set(re.findall(rb'\bE[0-9]{4}\b', result.stdout + result.stderr)))
+            save("observer-error.json", dict(stage=stage, case=app.parents[2].name,
+                 exit=result.returncode, rustc_codes=[code.decode() for code in codes],
+                 stdout_bytes=len(result.stdout), stderr_bytes=len(result.stderr)))
+            raise SystemExit("OBSERVER_BUILD_FAILED " + stage)
+        return result.stdout
+
+    cargo("lock", "generate-lockfile", "--offline")
+    locked = tomllib.loads((oracle / "Cargo.lock").read_text())["package"]
+    [only] = [p for p in locked if p["name"] == "native-observer"]
+    assert only["dependencies"] == ["meter"]
+    locked.remove(only)
+    assert locked == tomllib.loads((app / "Cargo.lock").read_text())["package"]
+    raw = cargo("build", "build", "--frozen", "--bin", "native-observer", "--message-format=json")
+    [observe] = [r["executable"] for r in map(json.loads, raw.splitlines())
+                 if r.get("executable") and r["target"]["name"] == "native-observer"]
     triple = list(map(int, run(app, observe).stdout.split()))
     assert triple == [3, 1, 0]
     frame = run(app, exe, "--core-verify-v2", data=b"0 4\n", strict=False)
