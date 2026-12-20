@@ -18,6 +18,7 @@ pub struct Project {
     pub target: PathBuf,
     pub graph: String,
     pub replacements: Value,
+    pub bindings: crate::binding::Bindings,
     pub extra: BTreeSet<PathBuf>,
     pub adapters: BTreeMap<String, (String, String, PathBuf)>,
 }
@@ -39,9 +40,15 @@ impl Project {
         let root = PathBuf::from(text(&m["workspace_root"])?);
         let members = array(&m["workspace_members"])?;
         let proposed = &m["metadata"]["core"]["trusted_boundary"];
-        if !o.agent_v3 && (!proposed.is_null() || m["metadata"]["core"]["mixed"] == true) {
+        let declared = &m["metadata"]["core"]["l2_bindings"];
+        if !o.agent_v3
+            && (!declared.is_null()
+                || !proposed.is_null()
+                || m["metadata"]["core"]["mixed"] == true)
+        {
             return Err(Blocked("REQUIRES_CORE_AGENT_V3"));
         }
+        let bindings = crate::binding::parse(declared)?;
         let policy = o
             .agent_v3
             .then(|| crate::governance::Policy::load(m, o))
@@ -270,6 +277,7 @@ impl Project {
         }
         Ok(Self {
             policy,
+            bindings,
             materials,
             root,
             units,

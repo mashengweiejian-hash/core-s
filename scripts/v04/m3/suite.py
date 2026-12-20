@@ -21,7 +21,7 @@ def jobs(work, cli, client, revision):
     yield "install", [*py, HERE/"dist.py", work/"dist", cli, client, revision]
     yield "rollback", [*py, HERE/"negative.py", work/"dist"]
     yield "registry", [*py, HERE/"registry.py", work/"reg"]
-    for name in ("pairs", "causes", "views", "broker", "clean_preview", "breakdown"):
+    for name in ("pairs", "causes", "views", "broker", "clean_preview", "preview_binding", "breakdown"):
         args = ["soft"] if name == "views" else []
         yield name, [*py, HERE/(name + ".py"), work/name, cli, *args]
 

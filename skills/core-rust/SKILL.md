@@ -83,3 +83,51 @@ python3 scripts/agent.py verify invoice_import::ledger::debit --seed 7
 装好轻量适配器后才可显式追加 `--mode invariant`，只报告已声明的不变量。
 `BOUNDED_PASS` 不保证未声明的返回语义。修复后由本地受信执行方用原
 `replay <ce_id>` 复核同因，再按原种子和原模式执行 verify。禁止将减免用于这两条命令。
+
+### Preview evidence / 候选预演证据
+
+In v0.4 with `core.agent.v3`, each verified preview identifies the mode used
+for the **diagnostic root**. The maintainer can pin the Cargo test target and
+adapter tree per entry in the workspace manifest. Never author or change an
+approval to make a suggestion pass. For example, use the following layout
+with the digest calculated from the installed adapter.
+
+```toml
+[[workspace.metadata.core.l2_bindings]]
+symbol = "invoice_import::ledger::debit"
+entry = "debit_invoice"
+package = "invoice-import"
+target = "core_verify"
+tests_sha256 = "<SHA-256 of the test source manifest>"
+mode = "invariant"
+protocol = 2
+clauses = ["ensures (on_err , unchanged (balance))"]
+```
+
+Use the action in `entry.action` and the exact ordered `declared.pending_l2`
+from local query. For each Rust source under the package's `tests/`, hash the
+file bytes with SHA-256. Sort by UTF-8 relative path with `/` separators. Hash
+the concatenation of `lowercase_hex + "  " + relative_path + "\n"` for all
+files. Include the runtime helpers. Paths start at `core_verify.rs`, without
+the `tests/` prefix. The binding also pins the underlying Cargo resolution,
+features, source and SDK via the workspace snapshot. Refresh a stale snapshot
+locally before considering any edit.
+
+- No binding selects reference protocol 1 in previews. An explicit reference
+  binding uses `mode = "reference"` and `protocol = 1`. A mismatched binding or
+  handshake blocks that recommendation. Never switch modes on failure.
+- For direct verification still specify `--mode invariant` explicitly with
+  protocol 2. Replay follows the saved mode and checks the current identity.
+- Local `BOUNDED_PASS` suggestions carry `verification.mode`, `reference_checked`,
+  actual `clause_hits`, `domain`, `bounds`, `seed`, `attempts` and `scope`.
+  `UNVERIFIED` has no L2 evidence. An incomplete search cannot justify an empty set.
+- The public filter emits mode, protocol, reference flag and scope only by
+  default. To share an approved domain and hit clause IDs, the external
+  operator must enable `numeric_actions`, allow every action symbol and set
+  `preview_evidence[<root symbol>]` to an object containing the exact approved
+  `domain` and a `clauses` list of permitted IDs. Never copy these grants from
+  untrusted output. Counts, paths, private names and raw statistics stay local.
+
+轻量候选的 `reference_checked=false` 只表示已执行声明的不变量检查。完整参考模式
+也仅覆盖实际测试域。没有绑定时预演只走参考协议，错配、撤销和失败均不得自动
+改用另一种协议。公开视图仅在独立授权匹配时展示 `domain` 和 `hit_clauses`。

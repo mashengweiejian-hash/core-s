@@ -1,7 +1,7 @@
 name: M3 native acceptance
 on:
   push:
-    branches: [dev/v0.4-m3]
+    branches: [dev/v0.4-m3, dev/v0.4-m4-1]
 permissions:
   contents: read
 jobs:
@@ -56,3 +56,4 @@ jobs:
             ${{ runner.temp }}/m3/dist/bundle/SHA256SUMS
             ${{ runner.temp }}/m3/reg/reports/*
             ${{ runner.temp }}/m3/*/records/events.jsonl
+            ${{ runner.temp }}/m3/preview_binding/*/records/events.jsonl

@@ -1,4 +1,5 @@
 mod agent;
+mod binding;
 mod build;
 mod evidence;
 mod governance;
@@ -84,6 +85,17 @@ impl Session {
                 },
                 r,
             );
+            if let Err(e) = binding::validate(&p, &s, &self.analysis.database) {
+                // Discovery results have not been verified. Never send them to a client.
+                for d in &mut r.diagnostics {
+                    if d.get("available_operations").is_some() {
+                        d["available_operations"] = json!([]);
+                        d["operations_status"] =
+                            json!(if o.disabled { "disabled" } else { "incomplete" });
+                    }
+                }
+                return Err(e);
+            }
         }
         if (!o.agent_v3 || o.command == "check") && o.rules.supports_v2() {
             self.preview = preview::verify(&p, o, &s, &tools, r, &mut self.analysis);

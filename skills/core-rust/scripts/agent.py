@@ -34,6 +34,12 @@ def policy(path,v3=False):
     # This file belongs to the local operator. Never learn names from diagnostics.
     data = json.loads(Path(path).read_bytes())
     if v3:
+        grants=data.pop('preview_evidence',{})
+        require(type(grants) is dict)
+        for name, grant in grants.items():
+            require(name in data['symbols'] and set(grant)=={'domain','clauses'})
+            require(type(grant['clauses']) is list and all(type(c) is str for c in grant['clauses']))
+            require(type(grant['domain']) is dict)
         ids=data.pop('boundaries')
         require(type(ids) is list and all(valid(r'[A-Za-z][A-Za-z0-9_.-]{0,95}',s) for s in ids))
     require(set(data) == {"symbols", "bindings", "paths", "terminals", "numeric_actions"})
@@ -42,7 +48,7 @@ def policy(path,v3=False):
         require(type(data[key]) is list and all(valid(pattern, v) for v in data[key]))
         data[key] = set(data[key])
     require(type(data["numeric_actions"]) is bool)
-    if v3: data["boundaries"]=set(ids)
+    if v3: data.update(boundaries=set(ids), preview_evidence=grants)
     return data
 
 
@@ -120,7 +126,34 @@ def canonical(rows):
     return [json.loads(v) for v in sorted({json.dumps(x, sort_keys=True) for x in rows})]
 
 
-def suggestions(d, rules):
+def preview_proof(op, root, rules):
+    # Never copy adapter-controlled strings, arguments, counts or ordering.
+    v = op["verification"]
+    keys = "mode reference_checked scope clause_hits domain bounds seed attempts"
+    require(set(v) == set(keys.split()) and v["scope"] == "generated_sequences")
+    require(v["mode"] in ("reference", "invariant"))
+    inv = v["mode"] == "invariant"
+    require(v["reference_checked"] is (not inv))
+    hits, domain = v["clause_hits"], v["domain"]
+    require(type(hits) is dict and hits and all(type(n) is int and n > 0 for n in hits.values()))
+    require(set(domain) == ({"protocol", "ops", "invariant"} if inv else {"protocol","ops"}))
+    require(type(domain["protocol"]) is int and domain["protocol"] == (2 if inv else 1))
+    if inv:
+        require(set(domain["invariant"]) == {"reset", "rules"})
+    require(type(domain["ops"]) is list and all(set(a)=={"symbol","args"} for a in domain["ops"]))
+    require(root in {a["symbol"] for a in domain["ops"]})
+    require(type(v["attempts"]) is int and v["attempts"] > 0 and type(v["seed"]) is int)
+    require(set(v["bounds"]) == set("alphabet_size exhaustive_depth order random random_length shrink_limit".split()))
+    row = dict(mode=v["mode"], reference_checked=not inv, scope=v["scope"], protocol=domain["protocol"])
+    grant = rules.get("preview_evidence", {}).get(root)
+    if grant and rules["numeric_actions"] and all(a["symbol"] in rules["symbols"] for a in domain["ops"]):
+        # Match the entire explicitly approved domain, including reset and extra rules.
+        if json.dumps(domain,sort_keys=True)==json.dumps(grant["domain"],sort_keys=True):
+            row.update(domain=grant["domain"],hit_clauses=sorted(set(grant["clauses"]) & hits.keys()))
+    return row
+
+
+def suggestions(d, rules, v3=False):
     kind = "insert" if d["code"] == "MUST_EXIT" else "replace"
     required = {"MUST_EXIT": "must_consume", "ALLOC": "no_alloc", "PANIC": "no_panic"}[d["code"]]
     for op in d["available_operations"]:
@@ -147,6 +180,8 @@ def suggestions(d, rules):
                     continue
                 row["nonzero"] = sorted(set(bounds))
         row.update(kind=kind, guarantees=sorted(set(effects)), behavior=op["behavior"])
+        if v3 and op["behavior"]=="BOUNDED_PASS":
+            row["verification"]=preview_proof(op,d["symbol"],rules)
         yield row
 
 
@@ -306,7 +341,7 @@ def public_v3(j, rules, rc):
     issues=[]
     for d in j['diagnostics']:
         fields(d,'severity source code reason evidence symbol level span path secondary message public_root '
-                 'public_site site edit_policy operations_status available_operations resource')
+                 'public_site site edit_policy operations_status operations_error available_operations resource')
         require(d['severity'] in ('warning','unknown','error'))
         if d['severity']=='warning' or d.get('symbol') not in public or not d.get('public_root'):
             continue
@@ -314,9 +349,14 @@ def public_v3(j, rules, rc):
         item={'symbol':d['symbol'],'code':code if code in CODES else 'OTHER'}
         if code in ('PANIC','ALLOC','MUST_EXIT') and cmd=='check':
             require(d['operations_status'] in ('complete','incomplete','disabled'))
+            if 'operations_error' in d:
+                require(d['operations_status']=='incomplete' and not d['available_operations'])
+                require(d['operations_error'] in {'ADAPTER_MODE','ADAPTER_TRUNCATED','UNBOUND_ADAPTER','L2_INCOMPLETE'})
             for op in d['available_operations']:
-                fields(op,'symbol kind behavior arguments call_path guarantees nonzero consumes establishes propagate')
-            item.update(available_operations=canonical(suggestions(d,rules))
+                fields(op,'symbol kind behavior arguments call_path guarantees nonzero consumes establishes propagate verification')
+                require(op["behavior"] in ("UNVERIFIED","BOUNDED_PASS"))
+                require(("verification" in op)==(op["behavior"]=="BOUNDED_PASS"))
+            item.update(available_operations=canonical(suggestions(d,rules,True))
                         if d.get('public_site') is True and d['operations_status']=='complete' else [])
         issues.append(item)
     out['diagnostics']=canonical(issues)

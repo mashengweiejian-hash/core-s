@@ -89,6 +89,7 @@ impl Shadow {
             || (o.agent_v3 && q.policy.as_ref()?.contracts != p.policy.as_ref()?.contracts)
             || q.units.len() != p.units.len()
             || q.replacements != p.replacements
+            || q.bindings != p.bindings
             || ((o.agent_v2 || o.rules == core_engine::Rules::V04)
                 && Some(&q.target) != o.preview_target.as_ref())
         {

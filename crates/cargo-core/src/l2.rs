@@ -140,6 +140,18 @@ fn inner(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Result<Outcome> 
     if invariant && !o.agent_v3 {
         return Err("REPLAY_BINDING_CHANGED");
     }
+    let identity = if let Some(binding) = p.bindings.get(id) {
+        if invariant != (binding["mode"] == "invariant") {
+            return Err(if saved.is_some() {
+                "REPLAY_BINDING_CHANGED"
+            } else {
+                "L2_BINDING_MODE"
+            });
+        }
+        digest(json!(["core.l2.binding.v1", identity, binding]).to_string())
+    } else {
+        identity
+    };
     let identity = if invariant {
         digest(
             json!([

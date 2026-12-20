@@ -44,7 +44,7 @@ def save(x, phase, raw, rc, fallback='missing'):
     stage = category(row.get('stage'), STAGES, fallback)
     counters = {k:number(row.get(k)) for k in ('fresh','image_bytes','prepare_us','copy_us')}
     builds = obj(obj(doc.get('cache')).get('advice')).get('adapter_builds')
-    record = dict(case='mixed-preview', phase=category(phase, ('warm','off','on'), 'other'),
+    record = dict(case='mixed-preview', phase=category(phase, ('warm','off','on','fault'), 'other'),
                   source=source, stage=stage, rows=count, code=number(rc),
                   adapter_builds=number(builds), **counters)
     with (x.out/'events.jsonl').open('a', encoding='utf-8') as f:
@@ -63,15 +63,7 @@ def run(x):
                    "\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn rival(amount:u32)->u32{amount}\n", newline="\n")
     ns = DEB.rsplit("::", 1)[0]
     x.manifest.write_text(x.original + f'\n[[workspace.metadata.core.replacements]]\nfrom="{ns}::due"\nto="{ns}::rival"\npropagate=false\n', newline="\n")
-    barrier = x.work / "barrier"
-    barrier.mkdir()
-    observer = x.work / ("observer.exe" if os.name == "nt" else "observer")
-    subprocess.run(["rustc", "--edition", "2021", Path(__file__).resolve().parents[1] / "cargo_observer.rs",
-                    "-o", observer], check=True)
-    # Observer identity is part of the pool key, including during warmup.
-    x.env.update(CARGO=str(observer), BASE_CARGO=str(Path(shutil.which("cargo")).absolute()), BARRIER=str(barrier))
-    for marker in ("ack", "allow"):
-        (barrier/marker).touch()
+    barrier = attach(x)
     try:
         p = x.run(x.cli, 'check', '--preview-stats', '--json', *FLAGS, '--stats', check=False)
     except BaseException:
@@ -86,7 +78,20 @@ def run(x):
     assert cold == hot
 
 
-def observe(x, regular, barrier, reuse):
+def attach(x):
+    barrier = x.work / "barrier"
+    barrier.mkdir()
+    observer = x.work / ("observer.exe" if os.name == "nt" else "observer")
+    subprocess.run(["rustc", "--edition", "2021", Path(__file__).resolve().parents[1] / "cargo_observer.rs",
+                    "-o", observer], check=True)
+    # Observer identity is part of the pool key, including during warmup.
+    x.env.update(CARGO=str(observer), BASE_CARGO=str(Path(shutil.which("cargo")).absolute()), BARRIER=str(barrier))
+    for marker in ("ack", "allow"):
+        (barrier/marker).touch()
+    return barrier
+
+
+def observe(x, regular, barrier, reuse, *, fault=False):
     for marker in ('ack', 'arrived', 'done', 'allow'):
         (barrier/marker).unlink()
     extra = [] if reuse else ['--preview-cache', 'off']
@@ -94,7 +99,7 @@ def observe(x, regular, barrier, reuse):
     proc = subprocess.Popen([x.cli, 'check', '--json', '--stats', '--preview-stats', *FLAGS, *extra],
                             env=x.env, cwd=x.app, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-    phase = 'on' if reuse else 'off'
+    phase = 'fault' if fault else 'on' if reuse else 'off'
     waiting = 'before_arrived'
     recorded = False
 
@@ -132,7 +137,9 @@ def observe(x, regular, barrier, reuse):
         if not recorded:
             save(x, phase, None, proc.returncode, waiting)
     assert proc.returncode == 1 and len(doc['preview_cache']) == 1
-    assert doc['preview_cache'][0]['source'] == ('hit' if reuse else 'disabled')
+    assert doc['preview_cache'][0]['source'] == ('unavailable' if fault else 'hit' if reuse else 'disabled')
+    if fault:
+        assert doc['preview_cache'][0]['fresh'] == 0 and doc['preview_cache'][0]['stage'] == 'pool'
     assert doc['cache']['advice']['adapter_builds'] == 1
     assert [op['behavior'] for d in doc['diagnostics'] for op in d.get('available_operations', [])] == ['BOUNDED_PASS']
     x.record('mixed-write-witness', reuse=reuse, app=0, regular=0, materials=0, pins=0, adapter_builds=1)

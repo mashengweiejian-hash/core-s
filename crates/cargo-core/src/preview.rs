@@ -36,7 +36,8 @@ struct Preview<'a> {
 }
 
 enum Verdict {
-    Keep(&'static str),
+    Keep(Option<Value>),
+    Incomplete(&'static str),
     Discard,
 }
 
@@ -94,7 +95,7 @@ impl Preview<'_> {
                 subjects.insert(id);
             }
         }
-        let mut covered = false;
+        let mut covered = None;
         for id in subjects {
             let lib = id.split("::").next()?;
             if !q.adapters.contains_key(lib) {
@@ -104,6 +105,10 @@ impl Preview<'_> {
             opts.command = "verify".into();
             opts.seed = Some(7);
             opts.symbol = Some(id.into());
+            opts.invariant = q
+                .bindings
+                .get(id)
+                .is_some_and(|row| row["mode"] == "invariant");
             if !db["symbols"][id]["declared"]["pending_l2"]
                 .as_array()
                 .is_some_and(|x| !x.is_empty())
@@ -114,7 +119,18 @@ impl Preview<'_> {
             self.cost.tests += 1;
             let outcome = l2::evaluate(&opts, q, s, db);
             match outcome.status {
-                "BOUNDED_PASS" => covered |= id == root,
+                "BOUNDED_PASS" => {
+                    if id == root {
+                        let z = &outcome.data;
+                        covered = Some(json!({
+                            "mode":if opts.invariant {"invariant"}else{"reference"},
+                            "reference_checked":!opts.invariant,
+                            "clause_hits":z["clause_hits"],"domain":z["domain"],
+                            "bounds":z["bounds"],"scope":z["scope"],"seed":z["seed"],
+                            "attempts":z["attempts"]
+                        }));
+                    }
+                }
                 "COUNTEREXAMPLE" => {
                     self.cost.counterexamples += 1;
                     let root = &outcome.data["counterexample"]["minimal"]["failure"]["root"];
@@ -128,14 +144,19 @@ impl Preview<'_> {
                     *self.cost.failures.entry(class).or_default() += 1;
                     return Some(Verdict::Discard);
                 }
+                _ if opts.agent_v3 => {
+                    let code = match outcome.data["reason"].as_str() {
+                        Some("ADAPTER_MODE") => "ADAPTER_MODE",
+                        Some("ADAPTER_TRUNCATED") => "ADAPTER_TRUNCATED",
+                        Some("UNBOUND_ADAPTER") => "UNBOUND_ADAPTER",
+                        _ => "L2_INCOMPLETE",
+                    };
+                    return Some(Verdict::Incomplete(code));
+                }
                 _ => return None,
             }
         }
-        Some(Verdict::Keep(if covered {
-            "BOUNDED_PASS"
-        } else {
-            "UNVERIFIED"
-        }))
+        Some(Verdict::Keep(covered))
     }
     fn trial(&mut self, d: &Value, op: &Value) -> Option<Verdict> {
         let p = self.original;
@@ -229,7 +250,7 @@ impl Preview<'_> {
                             && v["symbol"] != op["symbol"])
                 });
             return Some(if ok {
-                Verdict::Keep("UNVERIFIED")
+                Verdict::Keep(None)
             } else {
                 Verdict::Discard
             });
@@ -261,6 +282,7 @@ impl Preview<'_> {
             return Some(Verdict::Discard);
         }
         let clock = Instant::now();
+        crate::binding::validate(&q, &snap, &a.database).ok()?;
         let verdict = self.behavior(&q, &o, &snap, &a.database, d, op)?;
         if let Some(row) = self.meter.rows.last_mut() {
             row["l2_us"] = json!(clock.elapsed().as_micros());
@@ -310,11 +332,25 @@ impl Preview<'_> {
             }
             self.cost.attempts += 1;
             match self.trial(d, &op) {
-                Some(Verdict::Keep(status)) => {
+                Some(Verdict::Keep(verified)) => {
                     if o.agent_v2 || o.agent_v3 {
-                        op["behavior"] = json!(status);
+                        op["behavior"] = json!(if verified.is_some() {
+                            "BOUNDED_PASS"
+                        } else {
+                            "UNVERIFIED"
+                        });
+                    }
+                    if o.agent_v3 {
+                        if let Some(evidence) = verified {
+                            op["verification"] = evidence;
+                        }
                     }
                     proven.push(op)
+                }
+                Some(Verdict::Incomplete(code)) => {
+                    d["operations_status"] = json!("incomplete");
+                    d["operations_error"] = json!(code);
+                    return;
                 }
                 Some(Verdict::Discard) => (),
                 None => {

@@ -177,6 +177,9 @@ impl Project {
         if let Some(ref p) = self.policy {
             binding["governance"] = p.binding(&tool.0)?;
         }
+        if !self.bindings.is_empty() {
+            binding["l2_bindings"] = json!(self.bindings);
+        }
         let mut sources = BTreeMap::new();
         for path in inputs {
             if path.to_str().is_none() {
