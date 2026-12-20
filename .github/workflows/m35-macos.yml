@@ -1,0 +1,134 @@
+name: M3.5 Apple Silicon acceptance
+run-name: M3.5 macOS arm64 / product 14a81ab
+on:
+  push:
+    branches: [ci/v0.4-m35-macos]
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.run_attempt == '1'
+    runs-on: macos-latest
+    timeout-minutes: 350
+    env:
+      REV: 14a81ab78204f70c7621fb9048934327630e0b92
+      TREE: 3600ba54c85bdc89f35c96edb0c250a4b9551728
+      CARGO_BUILD_JOBS: '2'
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the exact product, independent of this scheduling branch
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 14a81ab78204f70c7621fb9048934327630e0b92
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require native Apple Silicon, pinned source and a clean job
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = "$REV"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git rev-parse 'v0.3.0^{commit}')" = 867d4cb140593c4f7122aabd991883feb4cae2ae
+          git cat-file -e '95da66d190ceff19b4d81a43076e5b021f0a027a^{commit}'
+          test -z "$(git status --porcelain)"
+          test ! -e target
+          test ! -e "$RUNNER_TEMP/core-cargo"
+          d=$(mktemp -d /private/tmp/core-m35.XXXXXXXX)
+          mkdir "$d/temp"
+          printf 'LAB=%s\nTMPDIR=%s/temp\n' "$d" "$d" >> "$GITHUB_ENV"
+          for py in /opt/homebrew/bin/python3 python3 "$RUNNER_TOOL_CACHE"/Python/3.1{4,3,2}*/arm64/bin/python3; do
+            if "$py" -c 'import platform,sys; assert sys.version_info>=(3,12) and platform.machine()=="arm64" and __debug__' 2>/dev/null; then
+              echo "PY=$(command -v "$py")" >> "$GITHUB_ENV"
+              "$py" -V
+              exit 0
+            fi
+          done
+          exit 1
+      - name: Prepare locked dependencies and checksum-pinned cargo-binstall
+        run: |
+          set -euo pipefail
+          "$PY" -B scripts/ci.py prepare
+          curl --fail --silent --show-error --location --proto '=https' \
+            --output "$LAB/client.zip" \
+            https://github.com/cargo-bins/cargo-binstall/releases/download/v1.30.0/cargo-binstall-aarch64-apple-darwin.zip
+          echo "8314c340c0fa8c14e86cc3f7201dbb06b6be9a6a734a40b1dbf0e2f8260594c4  $LAB/client.zip" | shasum -a 256 -c -
+          test ! -e target
+          test -z "$(git status --porcelain)"
+      - name: One native offline run of the original 29 phases
+        run: |
+          set -euo pipefail
+          ulimit -n 12288
+          umask 022
+          unset CARGO_TARGET_DIR
+          test "$CARGO_NET_OFFLINE" = true
+          test ! -e "$LAB/accept"
+          rustc -vV | grep -x 'host: aarch64-apple-darwin'
+          "$PY" -Bu scripts/v04/m3/mac.py "$LAB/accept" "$LAB/client.zip"
+          test "$(git rev-parse HEAD)" = "$REV"
+          test -z "$(git status --porcelain)"
+      - name: Preserve structured receipts only, even on a stop
+        if: always() && env.LAB != '' && env.PY != ''
+        run: |
+          set -euo pipefail
+          "$PY" -B - <<'PY'
+          from pathlib import Path
+          import hashlib, json, os, re, shutil, subprocess, platform
+          root = Path(os.environ["LAB"]) / "accept"
+          dst = Path(os.environ["RUNNER_TEMP"]) / "receipts"
+          dst.mkdir(mode=0o700)
+          patterns = (
+              "log/*.jsonl", "m3/log/*.jsonl", "m3/*/records/events.jsonl",
+              "m3/dist/receipt.json", "m3/dist/negative.json", "m3/dist/bundle/SHA256SUMS",
+              "m3/reg/reports/registry.json", "i/records/events.jsonl",
+              "validate/report/events.jsonl", "redirect/events.jsonl", "stats_protocol/*.jsonl",
+              "g/actual/*.jsonl", "g/released/*.jsonl",
+              "released/out/decisions.jsonl", "default/out/decisions.jsonl", "new/out/decisions.jsonl")
+          for pat in patterns:
+              for src in root.glob(pat):
+                  assert src.is_file() and src.resolve() == src
+                  out = dst / src.relative_to(root)
+                  out.parent.mkdir(exist_ok=True,parents=True)
+                  shutil.copyfile(src,out)
+          def read(name):
+              f = root / name
+              return f.read_text(errors="replace") if f.is_file() else ""
+          def command(*args):
+              return subprocess.check_output(args,text=True).strip()
+          def digest(path):
+              return hashlib.sha256(path.read_bytes()).hexdigest()
+          bundle = root / "m3/dist/bundle"
+          receipts = dict(product=command("git","rev-parse","HEAD"),
+              tree=command("git","rev-parse","HEAD^{tree}"), scheduler=os.environ["GITHUB_SHA"],
+              run=os.environ["GITHUB_RUN_ID"], runner=os.environ["RUNNER_ARCH"],
+              macos=platform.mac_ver()[0], arch=platform.machine(),
+              tests=sum(int(n) for n in re.findall(r"test result: ok. (\d+) passed; 0 failed",read("log/lint.log"))),
+              demos=re.findall(r"(?m)^(default|v0\.2|v0\.4) (starter|queue-demo|credit|file-link) replay BOUNDED_PASS",read("log/demos.log")),
+              m3="43 effect/obligation cases 13 independently applied 4 L2 exclusions" in read("log/check_m3.log"),
+              stale="24 stale lookups" in read("log/check_rules.log"),
+              arithmetic="32/32 ordinary Cargo" in read("log/arithmetic.log"),
+              starter="starter invariant verify 0 BOUNDED_PASS" in read("m3/log/pairs.log"),
+              bundle={p.name:digest(p) for p in bundle.glob("*.tar.gz")},
+              failures={})
+          for pat in ("log/*.log","m3/log/*.log","g/actual/*.log","g/released/*.log"):
+              for p in root.glob(pat):
+                  s = read(p.relative_to(root))
+                  frames = re.findall(r'File ".*/([a-z_0-9]+\.py)", line (\d+)',s)
+                  if frames:
+                      receipts["failures"][str(p.relative_to(root))] = dict(frames=frames[-6:],
+                          codes=sorted(set(re.findall(r'\b(?:VERIFY_TIMEOUT|TimeoutExpired|AssertionError|OSError|PermissionError|InterruptedError|ENOTEMPTY|ChildProcessError)\b',s))))
+          (dst/"run.json").write_text(json.dumps(receipts,indent=2)+"\n")
+          print(json.dumps(receipts))
+          PY
+      - name: Upload structured audit records, never packages or raw build logs
+        if: always() && env.LAB != '' && env.PY != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m35-arm64-receipts
+          path: ${{ runner.temp }}/receipts
+          if-no-files-found: error
+          retention-days: 7
