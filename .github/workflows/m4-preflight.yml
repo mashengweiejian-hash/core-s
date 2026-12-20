@@ -1,0 +1,47 @@
+name: M4 G0 public protocol control
+on:
+  push:
+    branches: [dev/v0.4-m4]
+    paths: ['accept04/public_protocol.py', '.github/workflows/m4-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  public-control:
+    if: github.run_attempt == '1' && github.ref == 'refs/heads/dev/v0.4-m4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: '2'
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: product
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          path: controller
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          path: product
+          ref: 722a79fca8297f53a12974662465031fa22b373e
+          fetch-depth: 0
+      - name: Verify the source and prepare locked public dependencies
+        run: |
+          test "$(git rev-parse HEAD^{tree})" = d66d8e86969502bbaef8ba393598b735464095d2
+          test "$(git -C ../controller rev-parse HEAD^)" = "$(git rev-parse HEAD)"
+          python3 -B scripts/ci.py prepare
+      - name: Build an offline diagnostic copy only
+        run: python3 -B scripts/ci.py install
+      - name: Compare public M3 observations against native Rust
+        run: python3 -Bu ../controller/accept04/public_protocol.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: g0-public-control
+          path: ${{ runner.temp }}/public-audit
+          retention-days: 7
+          if-no-files-found: error
