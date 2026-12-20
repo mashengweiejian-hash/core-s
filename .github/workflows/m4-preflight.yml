@@ -23,6 +23,7 @@ jobs:
         with:
           persist-credentials: false
           path: controller
+          fetch-depth: 0
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
@@ -31,8 +32,46 @@ jobs:
           fetch-depth: 0
       - name: Verify the source and prepare locked public dependencies
         run: |
-          test "$(git rev-parse HEAD^{tree})" = d66d8e86969502bbaef8ba393598b735464095d2
-          test "$(git -C ../controller rev-parse HEAD^)" = "$(git rev-parse HEAD)"
+          python3 -B - <<'PY'
+          import hashlib, os, subprocess
+          from pathlib import Path
+
+          def git(repo, *args):
+              return subprocess.check_output(["git", "-C", repo, *args])
+
+          def expect(ok, label):
+              if not ok:
+                  raise SystemExit("SOURCE_MISMATCH " + label)
+
+          ctl = "../controller"
+          source = "722a79fca8297f53a12974662465031fa22b373e"
+          tree = "d66d8e86969502bbaef8ba393598b735464095d2"
+          prev = "12d48653082f18f0df41e0437895e5cdf7a7a849"
+          head = os.environ["GITHUB_SHA"]
+          for repo, rev in [(".", source), (ctl, head)]:
+              expect(git(repo, "rev-parse", "--is-shallow-repository") == b"false\n", "depth")
+              expect(git(repo, "rev-parse", "HEAD").decode().strip() == rev, "head")
+              expect(git(repo, "rev-parse", source + "^{tree}").decode().strip() == tree, "tree")
+              expect(not git(repo, "status", "--porcelain", "--untracked-files=all"), "checkout")
+          git(ctl, "merge-base", "--is-ancestor", source, head)
+          git(ctl, "merge-base", "--is-ancestor", prev, head)
+          expected = (b"M\0.github/workflows/ci.yml\0A\0.github/workflows/m4-preflight.yml\0"
+                      b"A\0accept04/public_protocol.py\0")
+          def changed(left, right):
+              return git(ctl, "diff", "--no-renames", "--no-ext-diff", "--name-status", "-z", left, right)
+
+          expect(changed(source, head) == expected, "complete manifest")
+          expect(changed(prev, head) == b"M\0.github/workflows/m4-preflight.yml\0", "workflow only")
+          for commit in git(ctl, "rev-list", source + ".." + head).decode().splitlines():
+              parents = git(ctl, "show", "-s", "--format=%P", commit).decode().split()
+              expect(len(parents) == 1, "unexpected merge")
+              allowed = expected if commit == prev else b"M\0.github/workflows/m4-preflight.yml\0"
+              expect(changed(parents[0], commit) == allowed, "intermediate manifest")
+          script = Path(ctl, "accept04/public_protocol.py").read_bytes()
+          digest = hashlib.sha256(script).hexdigest()
+          expect(digest == "5ff89e92cf2f6762daf0c082b99ead2e1938097c34760471af314e56a7f0f961", "public control")
+          print("G0_SOURCE_OK", source, tree, head, digest)
+          PY
           python3 -B scripts/ci.py prepare
       - name: Build an offline diagnostic copy only
         run: python3 -B scripts/ci.py install
