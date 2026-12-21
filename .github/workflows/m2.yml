@@ -1,7 +1,7 @@
 name: M2 mixed evidence
 on:
   push:
-    branches: [dev/v0.4-m2, dev/v0.4-m3, dev/v0.4-m4-1, dev/v0.4-m4-2, dev/v0.4-m4-3]
+    branches: [dev/v0.4-m2, dev/v0.4-m3, dev/v0.4-m4-1, dev/v0.4-m4-2, dev/v0.4-m4-3, dev/v0.4-m4-4]
     paths:
       - 'crates/**'
       - 'scripts/v04/m3/**'

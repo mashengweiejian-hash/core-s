@@ -387,6 +387,28 @@ def public_v3(j, rules, rc):
     return out
 
 
+def unique_object(pairs):
+    # A second ce_id (including an escaped spelling) must not replace the first.
+    result = dict(pairs)
+    require(len(result) == len(pairs))
+    return result
+
+
+def bind_replay(j, requested, snapshot):
+    # Compare the private receipt before projection drops the content address.
+    result = j['l2']
+    decisive = j['status'] in ('BOUNDED_PASS', 'COUNTEREXAMPLE')
+    if decisive or 'ce_id' in result:
+        require(result['ce_id'] == requested)  # requested already matches CE
+    if decisive:
+        require(result['scope'] == 'saved_sequence_only')
+        require(j['l1']['status'] == j['workspace_status'])
+        require(valid(SNAPSHOT, j['snapshot']))
+        require(j['l1']['snapshot'] == result['snapshot'] == j['snapshot'])
+        require(snapshot is None or snapshot == j['snapshot'])
+    require(result.get('mode', 'reference') in ('reference', 'invariant'))
+
+
 def run_v3(argv):
     # The broker owns both argv and schema negotiation on every call.
     source=Path(os.environ['CORE_PUBLIC_POLICY'])
@@ -417,8 +439,10 @@ def run_v3(argv):
         args+=tail
     p=subprocess.run(['cargo','core',*args,'--rules','v0.4','--schema','core.agent.v3','--json'],
                      stdin=subprocess.DEVNULL,capture_output=True,timeout=300,env=dict(os.environ,CARGO_NET_OFFLINE='true'))
-    j=json.loads(p.stdout)
+    j=json.loads(p.stdout, object_pairs_hook=unique_object if cmd=='replay' else None)
     require(j['command']==cmd)
+    if cmd=='replay':
+        bind_replay(j, name, tail[1] if tail else None)
     if cmd=='verify' and j['status'] in ('BOUNDED_PASS','COUNTEREXAMPLE'):
         require(j['l2']['symbol']==name and ('--mode' in args)==(j['l2'].get('mode')=='invariant'))
     if cmd in ('query','impact') and j['status']=='FOUND':
