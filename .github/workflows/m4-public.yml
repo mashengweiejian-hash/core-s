@@ -1,0 +1,99 @@
+name: M4 G0 public replay and record binding
+on:
+  push:
+    branches: [dev/v0.4-m4-236ae52]
+    paths: ['accept04/public_replay.py', '.github/workflows/m4-public.yml']
+permissions:
+  contents: read
+jobs:
+  public-coverage:
+    if: github.run_attempt == '1' && github.ref == 'refs/heads/dev/v0.4-m4-236ae52'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: '2'
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: product
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          path: controller
+          fetch-depth: 0
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          path: product
+          ref: 236ae520fd534a2adb7fbfac7c68b552e00bd794
+          fetch-depth: 0
+      - name: Validate exact ancestry, tree, branch-only CI scope and public control
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+
+          def git(where, *args):
+              return subprocess.check_output(['git','-C',where,*args])
+
+          prod='236ae520fd534a2adb7fbfac7c68b552e00bd794'
+          tree='476fa61c01fd26dd2194702812a9b6fd4e71d0a3'
+          base='867d4cb140593c4f7122aabd991883feb4cae2ae'
+          ctl='../controller'
+          head=os.environ['GITHUB_SHA']
+          assert __debug__ and os.environ['GITHUB_REF']=='refs/heads/dev/v0.4-m4-236ae52'
+          for repo,rev in ((ctl,head),('.',prod)):
+              assert git(repo,'rev-parse','--is-shallow-repository').strip()==b'false'
+              assert git(repo,'rev-parse','HEAD',prod+'^{tree}','v0.3.0^{commit}').decode().split()==[rev,tree,base]
+              assert not git(repo,'status','--porcelain','--untracked-files=all')
+          git(ctl,'merge-base','--is-ancestor',prod,head)
+          permitted={'.github/workflows/ci.yml':'M','.github/workflows/m4-public.yml':'A',
+                     'accept04/public_replay.py':'A'}
+          def delta(a,b):
+              files=git(ctl,'diff','--no-ext-diff','--no-renames','--name-status','-z',a,b).decode().split('\0')
+              assert files.pop()=='' and len(files)%2==0
+              return dict(zip(files[1::2],files[::2]))
+          assert delta(prod,head)==permitted
+          lineage=git(ctl,'rev-list','--reverse',prod+'..'+head).decode().split()
+          for rev in lineage:
+              [parent]=git(ctl,'show','-s','--format=%P',rev).decode().split()
+              assert set(delta(parent,rev))<=set(permitted)
+          def sha(b):
+              return hashlib.sha256(b).hexdigest()
+          controls={}
+          for f in permitted:
+              b=git(ctl,'show',head+':'+f)
+              assert b==Path(ctl,f).read_bytes()
+              controls[f]=sha(b)
+          old=Path('.github/workflows/ci.yml').read_bytes()
+          assert old.count(b'  push:\n')==1
+          assert Path(ctl,'.github/workflows/ci.yml').read_bytes()==old.replace(
+              b'  push:\n',b'  push:\n    branches-ignore: [dev/v0.4-m4-236ae52]\n')
+          assert controls['accept04/public_replay.py']=='987cffc1526d904d250cc6d75d9e7240de81499fd360b3c0582ab0ef0a5599e5'
+          dst=Path(os.environ['RUNNER_TEMP'])/'public-audit'
+          dst.mkdir(mode=0o700)
+          with (dst/'source.json').open('x') as f:
+              json.dump(dict(product=prod,tree=tree,release=base,controller=head,history=lineage,
+                         checked=controls,allowed=permitted,image=os.getenv('ImageOS'),
+                         image_version=os.getenv('ImageVersion'),host=os.getenv('RUNNER_ARCH'),
+                         scored=False,formal_locks=0,generated=0),f,indent=2)
+          print('G0_PUBLIC_SOURCE_OK',prod,tree,head)
+          PY
+      - name: Prepare locked public inputs only
+        run: python3 -B scripts/ci.py prepare
+      - name: Install offline diagnostic copy, no lock or holdout
+        run: python3 -B scripts/ci.py install
+      - name: Compare coverage and verify public replay receipt binding
+        run: python3 -Bu ../controller/accept04/public_replay.py
+      - name: Preserve only the public receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: public-replay-control
+          path: ${{ runner.temp }}/public-audit
+          if-no-files-found: error
+          retention-days: 14
