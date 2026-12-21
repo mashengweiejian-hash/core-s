@@ -96,3 +96,32 @@ fn no_prefix_or_oracle_injection() {
         assert!(ids(&judge(&data(&[bad]))).is_err());
     }
 }
+
+#[test]
+fn replay_only_counts_the_original_event_at_its_saved_step() {
+    let rule = "always:before_event:open:abort";
+    let d = data(&[rule]);
+    let seq = d.alphabet("edit").unwrap();
+    let mut broken = rows();
+    broken[0]["events"] = json!([]);
+    let cause = inspect(&mut judge(&d), &seq, &broken).unwrap().unwrap();
+    let mut saved = json!({"minimal":{"trace":broken,"failure":cause},
+                           "original":{"failure":cause}});
+    let mut j = judge(&d);
+    let (step, id) = replay_target(&j, &seq, &saved).unwrap();
+    assert_eq!((step, id), (1, rule));
+    assert!(j.hits.is_empty() && j.observed.is_empty());
+
+    for (events, expected) in [(json!([]), false), (json!(["abort"]), true)] {
+        let mut repaired = rows();
+        repaired[1]["events"] = events;
+        let mut matched = false;
+        let failure = inspect_hits(&mut j, &seq, &repaired, |i, name| {
+            matched |= (i, name) == (step, id);
+        });
+        assert_eq!(failure, Ok(None));
+        assert_eq!(matched, expected);
+    }
+    saved["minimal"]["failure"]["step"] = json!(0);
+    assert_eq!(replay_target(&j, &seq, &saved), Err("INVALID_RECORD"));
+}

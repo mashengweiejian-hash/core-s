@@ -127,6 +127,38 @@ fn holds(op: &str, x: &[&str], row: &Value, timeline: &[&Value]) -> bool {
     }
 }
 pub fn inspect(j: &mut Judge, seq: &Sequence, rows: &Value) -> Result<Option<Value>> {
+    inspect_hits(j, seq, rows, |_, _| {})
+}
+
+// A content address authenticates the bytes, not the claimed cause. Recompute
+// the first violation from the saved observations without counting old hits.
+pub(super) fn replay_target<'a>(
+    j: &Judge,
+    seq: &Sequence,
+    record: &'a Value,
+) -> Result<(u64, &'a str)> {
+    let saved = &record["minimal"];
+    let failure = &saved["failure"];
+    let root = &failure["root"];
+    let step = failure["step"].as_u64().ok_or("INVALID_RECORD")?;
+    let rule = root["rule"].as_str().ok_or("INVALID_RECORD")?;
+    if record["original"]["failure"]["root"] != *root
+        || inspect(&mut j.clone(), seq, &saved["trace"])
+            .map_err(|_| "INVALID_RECORD")?
+            .as_ref()
+            != Some(failure)
+    {
+        return Err("INVALID_RECORD");
+    }
+    Ok((step, rule))
+}
+
+pub(super) fn inspect_hits(
+    j: &mut Judge,
+    seq: &Sequence,
+    rows: &Value,
+    mut on_hit: impl FnMut(u64, &str),
+) -> Result<Option<Value>> {
     let steps = rows
         .as_array()
         .filter(|s| s.len() == seq.len())
@@ -162,6 +194,7 @@ pub fn inspect(j: &mut Judge, seq: &Sequence, rows: &Value) -> Result<Option<Val
             {
                 continue;
             }
+            on_hit(i as u64, rule);
             *j.hits.entry(rule.clone()).or_default() += 1;
             if !holds(parts[1], &parts[2..], row, &timeline) {
                 let mut path = parts[2].to_owned();

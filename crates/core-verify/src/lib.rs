@@ -58,7 +58,22 @@ fn replay(
     if seq.is_empty() || seq.len() > LENGTH || !seq.iter().all(|a| alphabet.contains(a)) {
         return Err("REPLAY_INPUT_INVALID");
     }
-    let (trace, violation) = run_one(worker, judge, &seq)?;
+    let (trace, violation) = if judge.domain.protocol == 2 {
+        let (step, rule) = invariant::replay_target(judge, &seq, record)?;
+        let trace = worker.run(&seq)?;
+        // Earlier actions can hit the same clause. Only the saved action
+        // discharges this replay, and new violations always take precedence.
+        let mut covered = false;
+        let failure = invariant::inspect_hits(judge, &seq, &trace, |i, id| {
+            covered |= i == step && id == rule;
+        })?;
+        if failure.is_none() && !covered {
+            return Err("NO_REPLAY_COVERAGE");
+        }
+        (trace, failure)
+    } else {
+        run_one(worker, judge, &seq)?
+    };
     let original = &record["minimal"]["failure"]["root"];
     let reproduced = violation.as_ref().is_some_and(|v| v["root"] == *original);
     if violation.is_none() && judge.observed.is_empty() {

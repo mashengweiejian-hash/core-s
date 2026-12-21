@@ -2,7 +2,7 @@
 use super::*;
 use syn::{punctuated::Punctuated, Expr, Meta, Token};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Clause {
     pub(super) name: String,
     pub(super) outcome: String,
@@ -97,6 +97,7 @@ fn differences(a: &Value, b: &Value, prefix: &str, out: &mut BTreeSet<String>) {
     }
 }
 
+#[derive(Clone)]
 pub struct Judge<'a> {
     pub subject: &'a str,
     pub domain: &'a Domain,
