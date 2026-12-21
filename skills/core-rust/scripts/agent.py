@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Trusted local broker. No uploads. Only reconstruct a small public JSON view."""
+import hashlib
 import json
 import os
 import re
@@ -32,7 +33,7 @@ def require(ok):
 
 def policy(path,v3=False):
     # This file belongs to the local operator. Never learn names from diagnostics.
-    data = json.loads(Path(path).read_bytes())
+    data = decode(Path(path).read_bytes())
     if v3:
         grants=data.pop('preview_evidence',{})
         require(type(grants) is dict)
@@ -388,25 +389,112 @@ def public_v3(j, rules, rc):
 
 
 def unique_object(pairs):
-    # A second ce_id (including an escaped spelling) must not replace the first.
+    # json has already decoded Unicode escapes, even inside ignored subtrees.
     result = dict(pairs)
     require(len(result) == len(pairs))
     return result
 
 
-def bind_replay(j, requested, snapshot):
-    # Compare the private receipt before projection drops the content address.
-    result = j['l2']
-    decisive = j['status'] in ('BOUNDED_PASS', 'COUNTEREXAMPLE')
-    if decisive or 'ce_id' in result:
-        require(result['ce_id'] == requested)  # requested already matches CE
+def decode(wire):
+    return json.loads(wire, object_pairs_hook=unique_object,
+                      parse_constant=lambda _: require(False))
+
+
+def bind_l2(j, args, current, modern):
+    cmd, target = args[:2]
+    l1, l2 = j['l1'], j['l2']
+    state = j['status']
+    decisive = state in ('BOUNDED_PASS', 'COUNTEREXAMPLE')
+    require(l1['snapshot'] == current)
+    if modern:
+        require(l1['status'] == j['workspace_status'])
+    if l2['status'] == 'NOT_RUN' and state != 'NOT_RUN':
+        require(state == l1['status'] and state in ('UNKNOWN', 'STALE', 'REJECT', 'ERROR'))
+    else:
+        require(l2['status'] == state and l2['snapshot'] == current)
+        require(state in ('UNKNOWN', 'NOT_RUN', 'REJECT', 'ERROR', 'BOUNDED_PASS', 'COUNTEREXAMPLE'))
+    if 'snapshot' in l2:
+        require(l2['snapshot'] == current)
     if decisive:
-        require(result['scope'] == 'saved_sequence_only')
-        require(j['l1']['status'] == j['workspace_status'])
-        require(valid(SNAPSHOT, j['snapshot']))
-        require(j['l1']['snapshot'] == result['snapshot'] == j['snapshot'])
-        require(snapshot is None or snapshot == j['snapshot'])
-    require(result.get('mode', 'reference') in ('reference', 'invariant'))
+        require(l1['status'] in (('PASS', 'CONDITIONAL') if modern else ('PASS',)))
+        require(valid(SYMBOL, l2['symbol']) and type(l2['seed']) is int and 0 <= l2['seed'] < 2**64)
+    mode = l2.get('mode', 'reference')
+    require(mode == 'reference' or modern and mode == 'invariant')
+    if cmd == 'replay':
+        if decisive or 'ce_id' in l2:
+            require(l2['ce_id'] == target)
+        if decisive or 'scope' in l2:
+            require(l2['scope'] == 'saved_sequence_only')
+        require('counterexample' not in l2 and 'command' not in l2)
+        return
+
+    seed = int(args[args.index('--seed') + 1])
+    requested = 'invariant' if '--mode' in args else 'reference'
+    if decisive or 'mode' in l2:
+        require(mode == requested)
+    if decisive or 'symbol' in l2:
+        require(l2['symbol'] == target)
+    if decisive or 'seed' in l2:
+        require(type(l2['seed']) is int and l2['seed'] == seed)
+    require(not {'origin_snapshot', 'original_root', 'reproduced', 'different_failure'} & l2.keys())
+    if decisive:
+        domain = (l2['counterexample'] if state == 'COUNTEREXAMPLE' else l2)['domain']
+        require(type(domain['protocol']) is int and domain['protocol'] == (2 if requested == 'invariant' else 1))
+        require(('invariant' in domain) == (requested == 'invariant'))
+        require(any(op['symbol'] == target for op in domain['ops']))
+    if state == 'COUNTEREXAMPLE':
+        record = l2['counterexample']
+        require('scope' not in l2 and valid(CE, l2['ce_id']))
+        require(l2['command'] == 'cargo core replay ' + l2['ce_id'] + ' --json')
+        # The CLI saves a key-sorted, compact UTF-8 JSON record (integer domains).
+        encoded = json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()
+        require('ce_' + hashlib.sha256(encoded).hexdigest() == l2['ce_id'])
+        require(record['symbol'] == target and record['snapshot'] == current)
+        require(type(record['seed']) is int and record['seed'] == seed)
+        require(record.get('mode', 'reference') == requested)
+        require(record['schema'] == ('core.ce.v2' if requested == 'invariant' else 'core.ce.v1'))
+    else:
+        require(not {'counterexample', 'ce_id', 'command'} & l2.keys())
+        if decisive or 'scope' in l2:
+            require(l2['scope'] == 'generated_sequences')
+
+
+def receipt(p, args, schema):
+    # Bind the private response before projection discards request identifiers.
+    j = decode(p.stdout)
+    cmd, state = args[0], j['status']
+    modern = schema == 'core.agent.v3'
+    require(j['command'] == cmd and j['schema'] == schema)
+    # Rules are selected on the child argv and hashed into the snapshot.
+    # No current wire schema has a free-standing rules override.
+    require(not {'rules', 'selection', 'target', 'seed', 'mode', 'symbol', 'ce_id'} & j.keys())
+    require(type(p.returncode) is int and p.returncode in (0, 1, 2, 3))
+    if not modern:
+        expected = dict(PASS=0, BOUNDED_PASS=0, REJECT=1, COUNTEREXAMPLE=1,
+                        UNKNOWN=2, STALE=2, AMBIGUOUS=2, NOT_FOUND=2, NOT_RUN=2, ERROR=3)
+        require(expected[state] == p.returncode)
+        require(not {'workspace_status', 'waived', 'effective_exit_code', 'strict_exit_code'} & j.keys())
+    current = j['snapshot']
+    require(valid(SNAPSHOT, current) or
+            (current == 'unavailable' and state in ('STALE', 'UNKNOWN', 'ERROR') and p.returncode != 0))
+    if '--snapshot' in args:
+        # A real STALE receipt intentionally describes another (or unavailable) snapshot.
+        require(current == args[args.index('--snapshot') + 1] or
+                (state == 'STALE' and p.returncode == 2))
+    is_l2 = cmd in ('verify', 'replay')
+    require(('l1' in j) == ('l2' in j) == is_l2)
+    lookup = cmd in ('query', 'impact')
+    found = lookup and state == ('FOUND' if modern else 'PASS')
+    require(('result' in j) == found)
+    if found:
+        require(j['result']['id'] == args[1])
+    if is_l2:
+        bind_l2(j, args, current, modern)
+    elif not modern:
+        require(state in ('PASS', 'REJECT', 'UNKNOWN', 'STALE', 'ERROR') or
+                lookup and state in ('NOT_FOUND', 'AMBIGUOUS'))
+    require(not j.get('waived') or '--advisory' in args)
+    return j
 
 
 def run_v3(argv):
@@ -439,15 +527,7 @@ def run_v3(argv):
         args+=tail
     p=subprocess.run(['cargo','core',*args,'--rules','v0.4','--schema','core.agent.v3','--json'],
                      stdin=subprocess.DEVNULL,capture_output=True,timeout=300,env=dict(os.environ,CARGO_NET_OFFLINE='true'))
-    j=json.loads(p.stdout, object_pairs_hook=unique_object if cmd=='replay' else None)
-    require(j['command']==cmd)
-    if cmd=='replay':
-        bind_replay(j, name, tail[1] if tail else None)
-    if cmd=='verify' and j['status'] in ('BOUNDED_PASS','COUNTEREXAMPLE'):
-        require(j['l2']['symbol']==name and ('--mode' in args)==(j['l2'].get('mode')=='invariant'))
-    if cmd in ('query','impact') and j['status']=='FOUND':
-        require(j['result']['id']==name)
-    require(not j.get('waived') or '--advisory' in args)
+    j=receipt(p, args, 'core.agent.v3')
     return p.returncode,public_v3(j,rules,p.returncode)
 
 
@@ -476,16 +556,12 @@ def run(argv):
         grant = {k: sorted(rules[k]) for k in ("symbols", "bindings", "paths", "terminals")}
         args.extend(["--rules", "v0.3", "--schema", version, "--operation-policy",
                      json.dumps(grant, separators=(",", ":"))])
+    else:
+        args.extend(["--rules", "v0.3"])
     p = subprocess.run(["cargo", "core", *args, "--json"], capture_output=True,
                        stdin=subprocess.DEVNULL, timeout=180,
                        env=dict(os.environ, CARGO_NET_OFFLINE="true"))
-    require(p.returncode in (0, 1, 2, 3))
-    raw = json.loads(p.stdout)
-    require(raw["schema"] == version)
-    value = project(raw, rules)
-    require(value["command"] == command)
-    require((p.returncode == 0) == (value["status"] in {"PASS", "BOUNDED_PASS"}))
-    return p.returncode, value
+    return p.returncode, project(receipt(p, args, version), rules)
 
 
 if __name__ == "__main__":
