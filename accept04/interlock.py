@@ -54,7 +54,9 @@ def run():
 
 
 if __name__ == '__main__':
-    try:
-        run()
-    except Exception as exc:
-        fail(exc)
+    from collect import writing
+    with writing():
+        try:
+            run()
+        except Exception as exc:
+            fail(exc)

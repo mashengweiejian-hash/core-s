@@ -292,7 +292,7 @@ def setup_binding(x,mode,declared=None,metadata=''):
 
 def candidate(x,i,f,q):
     import check_m3 as m
-    from watch import Watch
+    from witness import Watch
     mode='invariant' if i%2 else 'reference'
     ticket=i<2
     regular=x.work/'regular'

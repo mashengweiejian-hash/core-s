@@ -10,7 +10,7 @@ RUN=env['GITHUB_RUN_ID']
 REPO=env['GITHUB_REPOSITORY']
 assert __debug__ and platform.machine()=='arm64' and sys.platform=='darwin' and env['MAC_DEV_QUEUE']=='1'
 assert RUN.isdigit() and REPO=='mashengweiejian-hash/core-s'
-assert REF=='refs/heads/dev/v0.4-m4-6dd99b9-d'
+assert REF=='refs/heads/dev/v0.4-m4-6dd99b9-e'
 for name in ('CARGO_TARGET_DIR','CARGO_REGISTRY_TOKEN','GH_TOKEN','GITHUB_TOKEN','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER'):
     env.pop(name,None)
 env.update(GH_HOST='github.com',CARGO_BUILD_JOBS=env['MAC_DEV_JOBS'],CARGO_NET_OFFLINE='true',
@@ -24,7 +24,7 @@ assert git('-C',control,'rev-parse','HEAD')==CODE and not git('-C',control,'stat
 assert env['RUSTUP_TOOLCHAIN'].startswith('stable')
 assert all(Path(shutil.which(c)).resolve().name=='rustup' for c in ('cargo','rustc'))
 assert any((Path(p)/'libLLVM.dylib').exists() for p in env['DYLD_FALLBACK_LIBRARY_PATH'].split(':'))
-root=Path(tempfile.mkdtemp(prefix='m4.',dir=env['TMPDIR'])).resolve()
+root=Path(tempfile.mkdtemp(prefix='m4.',suffix='.noindex',dir=env['TMPDIR'])).resolve()
 assert not str(root).startswith('/Volumes/') and root.stat().st_dev==(Path.home()/'Developer').stat().st_dev
 evidence=Path(env['M4_DEST'])
 evidence.mkdir(mode=0o700)
@@ -45,6 +45,7 @@ assert sha(control/'accept04/apple.py')==json.loads((out/'source.json').read_byt
 sys.path.insert(0,str(Path('scripts/v04/m3').resolve()))
 import serial
 from interlock import failed
+from peer import stop_once
 last=0
 def remote():
     global last
@@ -150,8 +151,20 @@ try:
     batch('joining',[('join','barrier','join')])
     quiet()
     batch('exam',[('post','runner','post')])
+except BaseException:
+    # A failure to contact the peer must not mask the local cause.
+    try:stop_once(evidence.parent,RUN,CODE)
+    except Exception as err:print('PEER_STOP_ERROR',type(err).__name__,flush=True)
+    raise
 finally:
-    for phase in ('pledged','preflight','joining','exam'):
-        if (root/phase).exists():shutil.copytree(root/phase,evidence/phase)
-    try:cmd(sys.executable,'-Bu','../controller/accept04/collect.py')
-    finally:shutil.copytree(out,evidence/'receipt-apple')
+    primary=sys.exc_info()[0]
+    try:
+        for phase in ('pledged','preflight','joining','exam'):
+            if (root/phase).exists():shutil.copytree(root/phase,evidence/phase)
+        try:cmd(sys.executable,'-Bu','../controller/accept04/collect.py')
+        finally:
+            sealed=root/'sealed-evidence'
+            shutil.copytree(sealed if sealed.is_dir() else out,evidence/'receipt-apple')
+    except Exception as err:
+        print('COLLECT_ERROR',type(err).__name__,flush=True)
+        if primary is None:raise
