@@ -2,6 +2,7 @@ name: Rust contracts
 
 on:
   push:
+    branches-ignore: [dev/v0.4-m4-6dd99b9-b, dev/v0.4-m4-6dd99b9-b-mac]
   pull_request:
   workflow_dispatch:
 
