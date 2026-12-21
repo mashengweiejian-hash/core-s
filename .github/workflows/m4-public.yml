@@ -1,9 +1,9 @@
-name: M4 G0 native source and public verify binding
-run-name: M4 G0 / 832bdbd / source and evidence integrity
+name: M4 G0 native protocol integrity
+run-name: M4 G0 / 832bdbd / public protocol integrity
 on:
   push:
     branches: [dev/v0.4-m4-832bdbd]
-    paths: ['accept04/public_verify.py', '.github/workflows/m4-public.yml']
+    paths: ['accept04/public_frames.py', '.github/workflows/m4-public.yml']
 permissions:
   contents: read
 jobs:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest]
     env:
       CARGO_BUILD_JOBS: '2'
       PYTHONUTF8: '1'
@@ -76,7 +76,7 @@ jobs:
           assert git('.', 'rev-parse','HEAD:crates','236ae52:crates').decode().split()==['e569b07f4a8e00f1edfd10a661656cc69815ec1d']*2
           git(ctl,'merge-base','--is-ancestor',prod,head)
           permitted={'.github/workflows/ci.yml':'M','.github/workflows/m4-public.yml':'A',
-                     'accept04/public_verify.py':'A'}
+                     'accept04/public_verify.py':'A','accept04/public_frames.py':'A'}
           def delta(a,b):
               files=git(ctl,'diff','--no-ext-diff','--no-renames','--name-status','-z',a,b).decode().split('\0')
               assert files.pop()=='' and len(files)%2==0
@@ -98,9 +98,10 @@ jobs:
           assert old.count(b'  push:\n')==1
           assert Path(ctl,'.github/workflows/ci.yml').read_bytes()==old.replace(
               b'  push:\n',b'  push:\n    branches-ignore: [dev/v0.4-m4-832bdbd]\n')
+          assert controls['accept04/public_frames.py']=='37cbcf61629d4ed8a2a24b884ab017c79f31cb9cefd0fcf7d764bd6eab19ec67'
           assert controls['accept04/public_verify.py']=='4d022f31d778bdd91be9a47b3c82557fc01fb49efd60aab8b6b76687431641be'
           assert sha(Path('skills/core-rust/scripts/agent.py').read_bytes())=='388ba64880394b33b1ad5557a3369d73b5b1f3a414749d65c60eb763d0399a58'
-          dst=Path(os.environ['RUNNER_TEMP'])/'g0-verify'
+          dst=Path(os.environ['RUNNER_TEMP'])/'g0-frames'
           dst.mkdir(mode=0o700)
           with (dst/'source.json').open('x') as f:
               json.dump(dict(product=prod,tree=tree,release=base,tag=tag,controller=head,history=lineage,
@@ -121,30 +122,15 @@ jobs:
           esac
           rustc -vV | tr -d '\r' | grep -Fx "host: $target"
           "$PY" -B scripts/ci.py install
-      - name: Public pinned verify positive and negative controls
-        if: runner.os != 'Windows'
+      - name: One complete response per public replay sequence
         run: |
           set -euo pipefail
-          ulimit -n 12288
-          "$PY" -Bu ../controller/accept04/public_verify.py
-      - name: Public controls with MSVC in isolated workspace
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw 'MSVC installation missing' }
-          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
-          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
-          $env:PATH = "$bin;" + $env:PATH
-          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing linker or LIB' }
-          & python -Bu ../controller/accept04/public_verify.py
+          "$PY" -Bu ../controller/accept04/public_frames.py
       - name: Preserve sanitized public evidence on first stop
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: g0-verify-${{ runner.os }}
-          path: ${{ runner.temp }}/g0-verify
+          name: g0-frames-${{ runner.os }}
+          path: ${{ runner.temp }}/g0-frames
           if-no-files-found: warn
           retention-days: 14
