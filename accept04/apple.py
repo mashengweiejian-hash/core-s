@@ -10,7 +10,7 @@ RUN=env['GITHUB_RUN_ID']
 REPO=env['GITHUB_REPOSITORY']
 assert __debug__ and platform.machine()=='arm64' and sys.platform=='darwin' and env['MAC_DEV_QUEUE']=='1'
 assert RUN.isdigit() and REPO=='mashengweiejian-hash/core-s'
-assert REF=='refs/heads/dev/v0.4-m4-6dd99b9-e'
+assert REF=='refs/heads/dev/v0.4-m4-6dd99b9-f'
 for name in ('CARGO_TARGET_DIR','CARGO_REGISTRY_TOKEN','GH_TOKEN','GITHUB_TOKEN','RUSTC_WRAPPER','RUSTC_WORKSPACE_WRAPPER'):
     env.pop(name,None)
 env.update(GH_HOST='github.com',CARGO_BUILD_JOBS=env['MAC_DEV_JOBS'],CARGO_NET_OFFLINE='true',
@@ -137,7 +137,8 @@ def publish_receipt():
     assert git('-C',tmp,'show','HEAD:'+name)==p.read_text().strip()
     assert not remote()
     cmd('git','-C',tmp,'-c','credential.helper=','-c','credential.https://github.com.helper=!/opt/homebrew/bin/gh auth git-credential',
-        'push','https://github.com/'+REPO+'.git','HEAD:'+REF+'-mac')
+        '-c','push.followTags=false','push','--force-with-lease='+REF+'-mac:',
+        'https://github.com/'+REPO+'.git','HEAD:'+REF+'-mac')
     print('APPLE_LOCK',sha(p),git('-C',tmp,'rev-parse','HEAD'),flush=True)
 try:
     batch('pledged',[('pledge','barrier','await')])

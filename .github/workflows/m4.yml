@@ -2,14 +2,14 @@ name: M4 native examination
 run-name: M4 / 6dd99b9 / G0-G5
 on:
   push:
-    branches: [dev/v0.4-m4-6dd99b9-e]
+    branches: [dev/v0.4-m4-6dd99b9-f]
 
 permissions:
   contents: read
   actions: read
 jobs:
   integrity:
-    if: github.event.created && github.run_attempt == '1' && github.ref == 'refs/heads/dev/v0.4-m4-6dd99b9-e'
+    if: github.event.created && github.run_attempt == '1' && github.ref == 'refs/heads/dev/v0.4-m4-6dd99b9-f'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 355
     strategy:
@@ -72,7 +72,7 @@ jobs:
           tag='21b0eef619f828ca2d6c3c611e2df77b41999c4e'
           head=os.environ['GITHUB_SHA']
           assert __debug__ and sys.version_info >= (3,12)
-          assert os.environ['GITHUB_REF']=='refs/heads/dev/v0.4-m4-6dd99b9-e'
+          assert os.environ['GITHUB_REF']=='refs/heads/dev/v0.4-m4-6dd99b9-f'
           assert os.environ['RUNNER_ARCH']=={'Windows':'X64','Linux':'X64','macOS':'ARM64'}[os.environ['RUNNER_OS']]
           for repo,rev in ((ctl,head),('.',prod)):
               assert git(repo,'rev-parse','--is-shallow-repository').strip()==b'false'
@@ -82,6 +82,7 @@ jobs:
           git(ctl,'merge-base','--is-ancestor',prod,head)
           permitted={'.github/workflows/ci.yml':'M','.github/workflows/m4.yml':'A'}
           permitted['scripts/v04/bench.py']='M'
+          permitted['scripts/v04/g5_dispatch.rs']='A'
           for f in 'apple apparatus barrier cases common design runner timing collect readers interlock witness peer'.split():
               permitted['accept04/'+f+'.py']='A'
           def delta(a,b):
@@ -104,7 +105,7 @@ jobs:
           old=Path('.github/workflows/ci.yml').read_bytes()
           assert old.count(b'  push:\n')==1
           assert Path(ctl,'.github/workflows/ci.yml').read_bytes()==old.replace(
-              b'  push:\n',b'  push:\n    branches-ignore: [dev/v0.4-m4-6dd99b9-e, dev/v0.4-m4-6dd99b9-e-mac]\n')
+              b'  push:\n',b'  push:\n    branches-ignore: [dev/v0.4-m4-6dd99b9-f, dev/v0.4-m4-6dd99b9-f-mac]\n')
 
           assert sha(Path('skills/core-rust/scripts/agent.py').read_bytes())=='388ba64880394b33b1ad5557a3369d73b5b1f3a414749d65c60eb763d0399a58'
           dst=Path(os.environ['RUNNER_TEMP'])/'evidence'

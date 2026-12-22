@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 REPOSITORY = 'mashengweiejian-hash/core-s'
-BRANCH = 'dev/v0.4-m4-6dd99b9-e'
+BRANCH = 'dev/v0.4-m4-6dd99b9-f'
 
 
 def stop_run(request, run_id, commit):

@@ -12,7 +12,15 @@ def batch(n):
     clock=x.work/('timer.exe' if os.name=='nt' else 'timer')
     subprocess.run(['rustc','--edition','2021',ROOT/'scripts/v04/m3/observe.rs','-o',clock],check=True)
     log=x.work/'units'
-    x.env.update(CARGO=str(clock),REAL_CARGO=str(Path(shutil.which('cargo')).absolute()),PHASE_FILE=str(log))
+    # cargo core replaces CARGO before invoking its subcommand. Reattach the
+    # external observer there, retaining the real cargo core dispatch overhead.
+    wrapper=x.work/'dispatch'
+    wrapper.mkdir(mode=0o700)
+    subprocess.run(['rustc','--edition','2021',HERE.parent/'scripts/v04/g5_dispatch.rs','-o',wrapper/BIN],check=True)
+    x.env.update(G5_TIMER=str(clock),G5_REAL_CLI=str(x.cli),PHASE_FILE=str(log),
+                 REAL_CARGO=str(Path(shutil.which('cargo')).absolute()),
+                 PATH=str(wrapper)+os.pathsep+x.env['PATH'])
+    assert Path(shutil.which('cargo-core',path=x.env['PATH'])).samefile(wrapper/BIN)
     ledger=x.app/'src/ledger.rs'
     names=['exact','charge'][:n]
     ns='invoice_import::ledger::'
