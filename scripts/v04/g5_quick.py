@@ -49,7 +49,7 @@ def identity():
     assert read('git','rev-parse','--is-shallow-repository') == 'false'
     changed = read('git','diff','--name-only',PRODUCT,'HEAD').splitlines()
     assert changed == ['.github/workflows/ci.yml','.github/workflows/g5-quick.yml',
-                       'scripts/v04/bench.py','scripts/v04/g5_quick.py']
+                       'scripts/v04/bench.py','scripts/v04/g5_dispatch.rs','scripts/v04/g5_quick.py']
     assert bench.sha(Path(bench.__file__)) == '2bd9e49ed917c2c7111d04d90af578d5abec281ae9c2cea2ab2fe58fb2693314'
     assert not read('git','status','--porcelain')
     return dict(commit=read('git','rev-parse','HEAD'),product=PRODUCT,baseline=BASE,
@@ -111,7 +111,15 @@ def batch(n):
     clock=x.work/('timer.exe' if os.name=='nt' else 'timer')
     subprocess.run(['rustc','--edition','2021',ROOT/'scripts/v04/m3/observe.rs','-o',clock],check=True)
     log=x.work/'units'
-    x.env.update(CARGO=str(clock),REAL_CARGO=str(Path(shutil.which('cargo')).absolute()),PHASE_FILE=str(log))
+    # cargo core replaces CARGO before invoking its subcommand. Reattach the
+    # external observer there, retaining the real cargo core dispatch overhead.
+    wrapper=x.work/'dispatch'
+    wrapper.mkdir(mode=0o700)
+    subprocess.run(['rustc','--edition','2021',ROOT/'scripts/v04/g5_dispatch.rs','-o',wrapper/BIN],check=True)
+    x.env.update(G5_TIMER=str(clock),G5_REAL_CLI=str(x.cli),PHASE_FILE=str(log),
+                 REAL_CARGO=str(Path(shutil.which('cargo')).absolute()),
+                 PATH=str(wrapper)+os.pathsep+x.env['PATH'])
+    assert Path(shutil.which('cargo-core',path=x.env['PATH'])).samefile(wrapper/BIN)
     ledger=x.app/'src/ledger.rs'
     names=['exact','charge'][:n]
     ns='invoice_import::ledger::'
@@ -129,8 +137,11 @@ def batch(n):
             row=dict(n=n,j=j,side=key,ms=ms,sha=sha(p.stdout),rc=p.returncode,args=args)
             with (OUT/'mixed-times.jsonl').open('ab') as f:f.write(encode(row)+b'\n')
             d=json.loads(p.stdout)
-            phases=summarize(log)
             ops=[op for e in d['diagnostics'] for op in e.get('available_operations',[])]
+            save(OUT/'receipts'/f'{n}-{j}-{key}.json',row|dict(
+                units_seen=log.is_file(), reject=d.get('status')=='REJECT', candidates=len(ops),
+                builds=(d.get('cache') or {}).get('advice',{}).get('adapter_builds')))
+            phases=summarize(log)
             assert p.returncode==1 and d['status']=='REJECT' and d['roots'][QUO]['evidence']=='trusted_boundary'
             assert {op['symbol'] for op in ops}=={ns+k for k in names} and len(ops)==n
             assert d['cache']['advice']['adapter_builds']==n and all(o['behavior']=='BOUNDED_PASS' and o['verification']['reference_checked'] for o in ops)
