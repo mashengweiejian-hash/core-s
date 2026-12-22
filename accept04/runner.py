@@ -116,7 +116,7 @@ def extras():
     for name in ('pairs','causes','views','broker','clean_preview','preview_binding','duplicate_keys','replay_coverage','replay_receipt','receipt_binding','frame_eof'):
         pyjob(name,'v04/m3/'+name,LAB/name,NEW,*(['soft'] if name=='views' else []))
 def cost():
-    pyjob('bench','v04/bench',LAB/'bench',BASE.parent,NEW.parent)
+    stage('bench', [*py, '../controller/scripts/v04/bench.py', LAB/'bench', BASE.parent, NEW.parent])
     stage('mixed-timing',[*py,HERE/'timing.py'])
 def run():
     assert __debug__ and os.environ['CARGO_NET_OFFLINE']=='true'
