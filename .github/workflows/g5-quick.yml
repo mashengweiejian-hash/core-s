@@ -1,0 +1,67 @@
+name: G5 public preflight
+on:
+  push:
+    branches: [dev/v0.4-g5-preflight-6dd99b9-a]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.event.created && github.run_attempt == '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+      CARGO_BUILD_JOBS: '2'
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify lineage and prepare only locked dependencies
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 6dd99b9fbe7bb56e63f14ad310e79f55ed46533f HEAD
+          git diff --exit-code 6dd99b9 -- crates examples Cargo.toml Cargo.lock
+          test "$(git rev-parse 'v0.3.0^{commit}')" = 867d4cb140593c4f7122aabd991883feb4cae2ae
+          "$PY" -B scripts/ci.py prepare
+      - name: Build both CLIs on this runner
+        run: |
+          set -euo pipefail
+          cd scripts/v04
+          "$PY" -B -c 'from freeze import BASE, export; from pathlib import Path; import os; d=Path(os.environ["RUNNER_TEMP"])/"pf"; d.mkdir(); export(BASE,d/"base")'
+          cd ../..
+          cargo install --locked --offline --root "$RUNNER_TEMP/pf/old" --path "$RUNNER_TEMP/pf/base/crates/cargo-core"
+          cargo install --locked --offline --root "$RUNNER_TEMP/pf/new" --path crates/cargo-core
+      - name: Public pairs on Linux
+        if: runner.os == 'Linux'
+        run: '"$PY" -Bu scripts/v04/g5_quick.py "$RUNNER_TEMP/pf" "$RUNNER_TEMP/public-g5"'
+      - name: Public pairs on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC installation missing' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          $env:PATH = "$bin;" + $env:PATH
+          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing linker or LIB' }
+          & python -Bu scripts/v04/g5_quick.py "$env:RUNNER_TEMP/pf" "$env:RUNNER_TEMP/public-g5"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: public-g5-${{ runner.os }}
+          path: ${{ runner.temp }}/public-g5
+          if-no-files-found: error
+          retention-days: 7
