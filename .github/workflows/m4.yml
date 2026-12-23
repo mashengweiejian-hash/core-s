@@ -1,0 +1,242 @@
+name: M4 native examination
+run-name: M4 G / 6bb27ce / G0-G5
+on:
+  push:
+    branches: [dev/v0.4-m4-6bb27ce-g]
+
+permissions:
+  contents: read
+  actions: read
+jobs:
+  integrity:
+    if: github.event.created && github.run_attempt == '1' && github.ref == 'refs/heads/dev/v0.4-m4-6bb27ce-g'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 355
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - {role: keeper, os: ubuntu-latest}
+          - {role: linux, os: ubuntu-latest}
+          - {role: windows, os: windows-latest}
+          - {role: apple, os: macos-latest}
+    env:
+      M4_ROLE: ${{ matrix.role }}
+      CARGO_BUILD_JOBS: '2'
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: product
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          path: controller
+          fetch-depth: 0
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          path: product
+          ref: 6bb27ced4a070754b99300be11153d33775e081f
+          fetch-depth: 0
+      - name: Native Python and exact product lineage before any build
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Windows) PY=python ;;
+            Linux) PY=python3 ;;
+            macOS)
+              test "$(uname -m)" = arm64
+              PY=""
+              for candidate in /opt/homebrew/bin/python3 python3 "$RUNNER_TOOL_CACHE"/Python/3.1{4,3,2}*/arm64/bin/python3; do
+                if "$candidate" -c 'import platform,sys; assert sys.version_info >= (3,12) and platform.machine()=="arm64" and __debug__' 2>/dev/null; then
+                  PY=$(command -v "$candidate")
+                  break
+                fi
+              done
+              test -n "$PY"
+              ;;
+            *) exit 1 ;;
+          esac
+          echo "PY=$PY" >> "$GITHUB_ENV"
+          "$PY" -B - <<'PY'
+          import hashlib, json, os, platform, subprocess, sys
+          from pathlib import Path
+          def git(where,*args):
+              return subprocess.check_output(['git','-C',where,*args])
+          ctl='../controller'
+          prod='6bb27ced4a070754b99300be11153d33775e081f'
+          tree='1c77db21a1ddf3682bbf33cd7881dfcf2d38c30e'
+          base='867d4cb140593c4f7122aabd991883feb4cae2ae'
+          tag='21b0eef619f828ca2d6c3c611e2df77b41999c4e'
+          head=os.environ['GITHUB_SHA']
+          assert __debug__ and sys.version_info >= (3,12)
+          assert os.environ['GITHUB_REF']=='refs/heads/dev/v0.4-m4-6bb27ce-g'
+          assert os.environ['RUNNER_ARCH']=={'Windows':'X64','Linux':'X64','macOS':'ARM64'}[os.environ['RUNNER_OS']]
+          for repo,rev in ((ctl,head),('.',prod)):
+              assert git(repo,'rev-parse','--is-shallow-repository').strip()==b'false'
+              assert git(repo,'rev-parse','HEAD',prod+'^{tree}','v0.3.0','v0.3.0^{commit}').decode().split()==[rev,tree,tag,base]
+              assert not git(repo,'status','--porcelain','--untracked-files=all')
+          assert git('.', 'diff','--name-only','6dd99b9fbe7bb56e63f14ad310e79f55ed46533f',prod).decode().splitlines()==['crates/core-verify/src/worker.rs','crates/core-verify/src/worker/segmentation.rs','scripts/v04/m3/frame_eof.py']
+          git(ctl,'merge-base','--is-ancestor',prod,head)
+          permitted={'.github/workflows/ci.yml':'M','.github/workflows/m4.yml':'A'}
+          permitted['scripts/v04/bench.py']='M'
+          permitted['scripts/v04/g5_dispatch.rs']='A'
+          for f in 'apparatus barrier cases common design runner timing collect readers interlock witness'.split():
+              permitted['accept04/'+f+'.py']='A'
+          def delta(a,b):
+              files=git(ctl,'diff','--no-ext-diff','--no-renames','--name-status','-z',a,b).decode().split('\0')
+              assert files.pop()=='' and len(files)%2==0
+              return dict(zip(files[1::2],files[::2]))
+          assert delta(prod,head)==permitted
+          lineage=git(ctl,'rev-list','--reverse',prod+'..'+head).decode().split()
+          for rev in lineage:
+              [parent]=git(ctl,'show','-s','--format=%P',rev).decode().split()
+              assert set(delta(parent,rev))<=set(permitted)
+          def sha(b):
+              return hashlib.sha256(b).hexdigest()
+          controls={}
+          for f in permitted:
+              b=git(ctl,'show',head+':'+f)
+              assert b==Path(ctl,f).read_bytes()
+              assert git(ctl,'ls-tree',head,f).startswith(b'100644 blob ')
+              controls[f]=sha(b)
+          old=Path('.github/workflows/ci.yml').read_bytes()
+          assert old.count(b'  push:\n')==1
+          assert Path(ctl,'.github/workflows/ci.yml').read_bytes()==old.replace(
+              b'  push:\n',b'  push:\n    branches-ignore: [dev/v0.4-m4-6bb27ce-g]\n')
+
+          assert sha(Path('skills/core-rust/scripts/agent.py').read_bytes())=='388ba64880394b33b1ad5557a3369d73b5b1f3a414749d65c60eb763d0399a58'
+          dst=Path(os.environ['RUNNER_TEMP'])/'evidence'
+          dst.mkdir(mode=0o700)
+          basepath=Path(os.environ['RUNNER_TEMP'])/'m4'
+          basepath.mkdir(mode=0o700)
+          with open(os.environ['GITHUB_ENV'],'a') as out:
+              print('M4_LAB='+str(basepath),file=out)
+              if sys.platform=='darwin':
+                  import tempfile
+                  print('TMPDIR='+os.environ['TMPDIR'],file=out)
+          with (dst/'source.json').open('x') as f:
+              json.dump(dict(product=prod,tree=tree,release=base,tag=tag,controller=head,history=lineage,
+                        checked=controls,allowed=permitted,image=os.getenv('ImageOS'),
+                        image_version=os.getenv('ImageVersion'),host=platform.machine(),os=platform.system()),f,indent=2)
+          print('G0_SOURCE_OK',prod,tree,head)
+          PY
+      - name: Seal salted commitment and control manifest
+        if: matrix.role == 'keeper'
+        run: '"$PY" -Bu ../controller/accept04/barrier.py commit'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.role == 'keeper'
+        with:
+          name: pledge
+          path: ${{ runner.temp }}/evidence/commit.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify sealed commitment before builds
+        if: matrix.role != 'keeper'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$PY" -Bu ../controller/accept04/barrier.py await'
+      - name: Prepare pinned dependencies and binstall
+        if: matrix.role != 'keeper'
+        run: |
+          "$PY" -B scripts/ci.py prepare
+          "$PY" -B scripts/v04/m3/client.py "$M4_LAB/client"
+      - name: pre native Unix
+        if: matrix.role != 'keeper' && runner.os != 'Windows'
+        run: |
+          if test "$(uname -s)" = Darwin; then ulimit -n 12288; fi
+          "$PY" -Bu ../controller/accept04/runner.py pre
+      - name: pre native MSVC
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC installation missing' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          $env:PATH = "$bin;" + $env:PATH
+          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing linker or LIB' }
+          & python -Bu ../controller/accept04/runner.py pre
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.role != 'keeper'
+        with:
+          name: binary-${{ runner.os }}
+          path: ${{ runner.temp }}/m4/dist/bundle/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.role != 'keeper'
+        with:
+          name: lock-${{ runner.os }}
+          path: ${{ runner.temp }}/evidence/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Merge and publish all three locks
+        if: matrix.role == 'keeper'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$PY" -Bu ../controller/accept04/barrier.py merge'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.role == 'keeper'
+        with:
+          name: trilock
+          path: ${{ runner.temp }}/evidence/merged.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify published lock and generate once
+        if: matrix.role == 'keeper'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$PY" -Bu ../controller/accept04/barrier.py reveal'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.role == 'keeper'
+        with:
+          name: cases
+          path: ${{ runner.temp }}/evidence/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Match local lock before any held-out input
+        if: matrix.role != 'keeper'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$PY" -Bu ../controller/accept04/barrier.py join'
+      - name: post native Unix
+        env:
+          GH_TOKEN: ${{ github.token }}
+        if: matrix.role != 'keeper' && runner.os != 'Windows'
+        run: |
+          if test "$(uname -s)" = Darwin; then ulimit -n 12288; fi
+          "$PY" -Bu ../controller/accept04/interlock.py
+      - name: post native MSVC
+        env:
+          GH_TOKEN: ${{ github.token }}
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC installation missing' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          $env:PATH = "$bin;" + $env:PATH
+          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing linker or LIB' }
+          & python -Bu ../controller/accept04/interlock.py
+          exit $LASTEXITCODE
+      - name: Collect closed evidence fields
+        id: close_evidence
+        if: always() && matrix.role != 'keeper' && env.M4_LAB != ''
+        run: '"$PY" -Bu ../controller/accept04/collect.py'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: receipt-${{ matrix.role }}
+          path: ${{ runner.temp }}/${{ steps.close_evidence.outcome == 'success' && 'sealed-evidence' || 'evidence' }}/
+          if-no-files-found: warn
+          retention-days: 14
