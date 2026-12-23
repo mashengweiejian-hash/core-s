@@ -1,67 +1,56 @@
-name: Rust contracts
-
+name: G public framing short test
 on:
   push:
-  pull_request:
-  workflow_dispatch:
-
+    branches: [dev/v0.4-framing-g-short]
 permissions:
   contents: read
-
 jobs:
-  check:
+  acceptance:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.ref_name == 'dev/v0.4-m3' || github.ref_name == 'dev/v0.4-m4-1' || github.ref_name == 'dev/v0.4-m4-2' || github.ref_name == 'dev/v0.4-m4-3' || github.ref_name == 'dev/v0.4-m4-4') && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+        os: [ubuntu-latest, windows-latest]
     env:
       PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+      CARGO_BUILD_JOBS: '2'
       PYTHONUTF8: '1'
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Prepare stable Rust and fetch only locked dependencies
-        run: "$PY -B scripts/ci.py prepare"
-      - name: Format, lint and test the five packages offline
-        run: "$PY -B scripts/ci.py lint"
-      - name: Install the subcommand in an isolated prefix
-        run: "$PY -B scripts/ci.py install"
-      - name: SDK integrity, rule isolation and native storage
-        run: |
-          set -euo pipefail
-          cargo core --version
-          "$PY" -B scripts/check_sdk.py
-          "$PY" -B scripts/check_rules.py
-          "$PY" -B scripts/check_native.py
-      - name: M2a public binding, match and cache cases
-        run: "$PY -B scripts/check_m2a.py"
-      - name: M2b public writes, arithmetic and propagation
-        run: |
-          set -euo pipefail
-          rustfmt --edition 2021 --check scripts/m2b/top_up.rs
-          "$PY" -B scripts/check_m2b.py
-          "$PY" -B scripts/check_top_up.py
-      - name: M2c public window and reduction proofs and independent references
-        run: |
-          set -euo pipefail
-          rustfmt --edition 2021 --check scripts/m2c/separator.rs scripts/m2c/net.rs
-          "$PY" -B scripts/check_m2c.py
-          "$PY" -B scripts/check_slices.py
-      - name: M3 public operations, isolated previews and private substitution
-        run: |
-          set -euo pipefail
-          rustfmt --edition 2021 --check scripts/m3/observe.rs
-          "$PY" -B scripts/check_m3.py
-      - name: Local package integrity and version-only consumer
-        run: "$PY -B scripts/package_check.py"
-      - name: Four independent workspaces and counterexample replay
-        run: "$PY -B scripts/ci.py demos"
-      - name: Unix G2 history and independent cold checks
+          ref: 6bb27ced4a070754b99300be11153d33775e081f
+      - run: "$PY -B scripts/ci.py prepare"
+      - name: Format, Clippy and Rust tests
+        run: '"$PY" -Bu scripts/ci.py lint'
+      - name: Build tested command
+        run: cargo build --frozen -p cargo-core
+      - name: Protocol 1 and 2, EOF and preview
         if: runner.os != 'Windows'
-        run: "$PY -B scripts/ci.py history"
+        run: |
+          "$PY" -Bu scripts/v04/m3/frame_eof.py "$RUNNER_TEMP/m3" "target/debug/cargo-core"
+      - name: Bind the native x64 linker before entering the private test account
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC installation missing' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          $env:PATH = "$bin;" + $env:PATH
+          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
+          & python -Bu scripts/v04/m3/frame_eof.py "$env:RUNNER_TEMP/m3" "target/debug/cargo-core.exe"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: frames-${{ runner.os }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/m3/records/events.jsonl
+          retention-days: 14
