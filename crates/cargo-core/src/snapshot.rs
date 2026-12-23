@@ -83,7 +83,10 @@ impl Toolchain {
                 || key.starts_with("CARGO_TARGET_") && key != "CARGO_TARGET_DIR"
             {
                 let raw = v.to_string_lossy();
-                if raw.contains("feature") && raw.contains("--cfg")
+                if o.rules == core_engine::Rules::V05
+                    && raw.contains("test")
+                    && raw.contains("--cfg")
+                    || raw.contains("feature") && raw.contains("--cfg")
                     || key == "CARGO_BUILD_TARGET"
                     || key.ends_with("WRAPPER") && !raw.is_empty()
                 {
@@ -133,7 +136,8 @@ impl Project {
                     continue;
                 }
                 let data = fs::read_to_string(path).map_err(|_| Fault("CONFIG_IO"))?;
-                if data.contains("--cfg") && data.contains("feature")
+                if tool.0["rules"] == "v0.5" && data.contains("--cfg") && data.contains("test")
+                    || data.contains("--cfg") && data.contains("feature")
                     || data.contains("rustc-wrapper")
                     || data.contains("rustc-workspace-wrapper")
                     || data.lines().any(|l| {

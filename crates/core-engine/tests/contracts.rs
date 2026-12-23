@@ -9,9 +9,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const GROUPS: [&str; 6] = [
+const GROUPS: [&str; 7] = [
     "allocation",
     "arithmetic",
+    "inventory",
     "control",
     "panic",
     "propagation",
@@ -35,6 +36,8 @@ struct Suite {
 struct Expected {
     id: String,
     root: String,
+    #[serde(default, rename = "v0.5")]
+    development: Option<Box<Expected>>,
     status: String,
     exit: u8,
     diagnostics: Vec<Diagnostic>,
@@ -115,17 +118,27 @@ impl Suite {
 
 fn matches(want: &Expected, analysis: &Analysis, exit: u8, doc: &Value) -> bool {
     let actual = doc["diagnostics"].as_array().unwrap();
+    let indexed = !want.root.is_empty();
+    let roots = indexed
+        .then(|| want.root.clone())
+        .into_iter()
+        .collect::<BTreeSet<_>>();
     exit == want.exit
         && doc["status"] == want.status
-        && doc["coverage"]["roots"] == 1
-        && analysis.root_ids == BTreeSet::from([want.root.clone()])
+        && doc["coverage"]["roots"] == roots.len()
+        && analysis.root_ids == roots
+        && (indexed || (exit == 2 && !actual.is_empty()))
         && actual.len() == want.diagnostics.len()
         && actual.iter().zip(&want.diagnostics).all(|(d, w)| {
             d["level"] == "L1"
                 && d["symbol"] == want.root
                 && d["code"] == w.code
                 && d["reason"] == w.reason
-                && w.path_prefix.first() == Some(&want.root)
+                && if indexed {
+                    w.path_prefix.first() == Some(&want.root)
+                } else {
+                    w.path_prefix.is_empty() && d["path"] == json!([])
+                }
                 && d["path"].as_array().is_some_and(|path| {
                     path.len() >= w.path_prefix.len()
                         && path.iter().zip(&w.path_prefix).all(|(a, b)| a == b)
@@ -142,12 +155,21 @@ fn run(dir: &Path) -> Value {
         let want: Expected = load(&case.join("expected.json"));
         assert_eq!(&want.id, id, "wrong expected.json in {id}");
         let (group, _) = id.split_once('/').unwrap();
-        coverage.insert((group, want.status.clone()));
+        if let Some(v) = &want.development {
+            assert_eq!(&v.id, id);
+            assert!(v.development.is_none());
+        }
         for version in &suite.rules {
+            let want = if version == "v0.5" {
+                want.development.as_deref().unwrap_or(&want)
+            } else {
+                &want
+            };
+            coverage.insert((group, want.status.clone()));
             let rules = Rules::parse(version).unwrap();
             assert_eq!(rules.name(), version);
             let (analysis, exit, doc) = suite.evaluate(&case, rules, &Value::Null);
-            let ok = matches(&want, &analysis, exit, &doc);
+            let ok = matches(want, &analysis, exit, &doc);
             if !ok {
                 eprintln!("{id} {version}: expected {want:?}, got exit={exit} {doc}");
             }

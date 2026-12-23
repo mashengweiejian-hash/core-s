@@ -1,0 +1,33 @@
+{
+  "id": "inventory/lint-violation",
+  "root": "",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "FILE_ATTRIBUTE",
+      "path_prefix": []
+    },
+    {
+      "code": "UNKNOWN",
+      "reason": "NO_ROOTS",
+      "path_prefix": []
+    }
+  ],
+  "v0.5": {
+    "id": "inventory/lint-violation",
+    "root": "sample::run",
+    "status": "REJECT",
+    "exit": 1,
+    "diagnostics": [
+      {
+        "code": "PANIC",
+        "reason": "EXPLICIT_PANIC",
+        "path_prefix": [
+          "sample::run"
+        ]
+      }
+    ]
+  }
+}

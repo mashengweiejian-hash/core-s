@@ -1,6 +1,8 @@
 //! Rebind every build. Only successful L1 proof records may cross invocations.
 mod alternatives;
+mod audit;
 mod boundary;
+mod local;
 pub use boundary::boundary_signature;
 mod declarations;
 mod imports;
@@ -100,6 +102,7 @@ struct Scope {
 }
 #[derive(Default)]
 struct Index {
+    local: local::Local,
     mixed: Option<Value>,
     generated: BTreeSet<String>,
     peripheral: BTreeSet<String>,
@@ -223,7 +226,7 @@ pub fn check_with_operations(
             }
         }
     }
-    if index.mixed.is_some() {
+    if index.mixed.is_some() || rules == Rules::V05 {
         index.check_inventory(report);
     }
     if report.roots == 0 {

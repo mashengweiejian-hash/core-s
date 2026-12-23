@@ -1,0 +1,33 @@
+{
+  "id": "inventory/opaque-receiver",
+  "root": "",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "FILE_ATTRIBUTE",
+      "path_prefix": []
+    },
+    {
+      "code": "UNKNOWN",
+      "reason": "NO_ROOTS",
+      "path_prefix": []
+    }
+  ],
+  "v0.5": {
+    "id": "inventory/opaque-receiver",
+    "root": "sample::run",
+    "status": "UNKNOWN",
+    "exit": 2,
+    "diagnostics": [
+      {
+        "code": "UNKNOWN",
+        "reason": "UNMODELED_TYPE_OR_DROP",
+        "path_prefix": [
+          "sample::run"
+        ]
+      }
+    ]
+  }
+}

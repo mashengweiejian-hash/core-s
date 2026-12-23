@@ -17,6 +17,9 @@ impl Index {
                 parts.join("::").as_str(),
                 "Box::new" | "std::boxed::Box::new"
             ) {
+                if self.is_core_only(module) {
+                    return Err("NO_STD_PATH");
+                }
                 return Ok(ALLOC.into());
             }
         }
@@ -64,6 +67,14 @@ impl Index {
         let scope = &self.scopes[module];
         let krate = module.split("::").next().unwrap();
         let deps = &self.units[krate].deps;
+        if self.is_core_only(module)
+            && parts
+                .iter()
+                .find(|p| !p.is_empty())
+                .is_some_and(|p| matches!(p.as_str(), "std" | "Box"))
+        {
+            return Err("NO_STD_PATH");
+        }
         if self.rules.supports_v3() && !deps.contains_key(&parts[0]) {
             if let Some(key) = standard(&parts) {
                 return Ok(key.into());

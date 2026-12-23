@@ -43,7 +43,25 @@ impl Index {
         let Ok(ast) = syn::parse_file(&source) else {
             return r.block("UNSUPPORTED_PARSE");
         };
-        if ast.shebang.is_some() || !ast.attrs.iter().all(plain) {
+        if self.rules == Rules::V05 {
+            if ast.shebang.is_some() {
+                return r.block("FILE_ATTRIBUTE");
+            }
+            for a in &ast.attrs {
+                if !module.contains("::")
+                    && a.path().is_ident("no_std")
+                    && matches!(a.meta, syn::Meta::Path(_))
+                {
+                    self.local.no_std.insert(module.to_owned());
+                } else if !audit::metadata(a) {
+                    return r.block("FILE_ATTRIBUTE");
+                }
+            }
+            let deps = &self.units[module.split("::").next().unwrap()].deps;
+            if deps.contains_key("core") || deps.contains_key("std") {
+                return r.block("SHADOWED_NAME");
+            }
+        } else if ast.shebang.is_some() || !ast.attrs.iter().all(plain) {
             return r.block("FILE_ATTRIBUTE");
         }
         let mut dir = src.parent().unwrap().to_owned();
@@ -64,6 +82,7 @@ impl Index {
     ) {
         let krate = module.split("::").next().unwrap();
         let mut scope = Scope::default();
+        let local = self.rules == Rules::V05;
         for item in items {
             let at = location(file, item.span());
             let block =
@@ -72,6 +91,7 @@ impl Index {
                 Item::Fn(f) => (&f.attrs, Some(&f.sig.ident)),
                 Item::Mod(m) => (&m.attrs, Some(&m.ident)),
                 Item::Const(c) => (&c.attrs, Some(&c.ident)),
+                Item::Type(t) if local => (&t.attrs, Some(&t.ident)),
                 Item::Struct(s) => (&s.attrs, Some(&s.ident)),
                 Item::Enum(e) => (&e.attrs, Some(&e.ident)),
                 Item::Impl(i) => (&i.attrs, None),
@@ -83,11 +103,13 @@ impl Index {
             };
             let mut enabled = true;
             for a in attrs.iter().filter(|a| a.path().is_ident("cfg")) {
-                match a
-                    .parse_args::<syn::Meta>()
-                    .ok()
-                    .and_then(|m| active(&m, &self.units[krate].features))
-                {
+                match a.parse_args::<syn::Meta>().ok().and_then(|m| {
+                    if local && m.path().is_ident("test") && matches!(m, syn::Meta::Path(_)) {
+                        Some(false) // library build, never the test harness
+                    } else {
+                        active(&m, &self.units[krate].features)
+                    }
+                }) {
                     Some(v) => enabled &= v,
                     None => block(r, "UNSUPPORTED_ATTRIBUTE"),
                 }
@@ -102,10 +124,30 @@ impl Index {
                 self.layout
                     .push((module.to_owned(), item.to_token_stream().to_string()));
             }
+            if local {
+                self.classify_item(module, file, &item, id, r);
+            }
             let mut entry = None;
             let mut contract = None;
             for attr in attrs {
-                if plain(attr) || attr.path().is_ident("cfg") {
+                if attr.path().is_ident("cfg")
+                    || if local {
+                        audit::passive(attr)
+                    } else {
+                        plain(attr)
+                    }
+                {
+                    continue;
+                }
+                if local
+                    && matches!(item, Item::Struct(_) | Item::Enum(_))
+                    && audit::data_attr(attr)
+                {
+                    let key = format!("{module}::{}", id.unwrap());
+                    if attr.path().is_ident("derive") {
+                        self.generated.insert(key.clone());
+                    }
+                    self.hide_type(key, "UNMODELED_TYPE_OR_DROP");
                     continue;
                 }
                 if self.rules.supports_v2()
@@ -157,6 +199,31 @@ impl Index {
             }
             let reserved = |name: &str| {
                 scalar(name)
+                    || (local
+                        && matches!(
+                            name,
+                            "Clone"
+                                | "Copy"
+                                | "Debug"
+                                | "Default"
+                                | "Eq"
+                                | "PartialEq"
+                                | "Hash"
+                                | "Ord"
+                                | "PartialOrd"
+                                | "matches"
+                                | "assert"
+                                | "assert_eq"
+                                | "unreachable"
+                                | "format"
+                                | "vec"
+                                | "write"
+                                | "writeln"
+                                | "println"
+                                | "eprintln"
+                                | "cfg"
+                                | "include_str"
+                        ))
                     || matches!(
                         name,
                         "std"
@@ -187,7 +254,8 @@ impl Index {
             }
             match item {
                 Item::Use(u) => {
-                    if !matches!(u.vis, Visibility::Inherited) {
+                    let reexport = !matches!(u.vis, Visibility::Inherited);
+                    if reexport && !local {
                         block(r, "REEXPORT");
                         continue;
                     }
@@ -219,10 +287,27 @@ impl Index {
                         grouped,
                     } in leaves
                     {
+                        let base = parts.iter().find(|s| !s.is_empty()).map(String::as_str);
+                        if self.is_core_only(module) && matches!(base, Some("std" | "Box")) {
+                            block(r, "NO_STD_PATH");
+                            continue;
+                        }
+                        if reexport {
+                            if parts.len() < 2
+                                || matches!(base, Some("core" | "std"))
+                                || self.units[krate].deps.contains_key(&parts[0])
+                            {
+                                block(r, "REEXPORT");
+                                continue;
+                            }
+                            self.local
+                                .blocked
+                                .insert(format!("{module}::{alias}"), "UNMODELED_REEXPORT");
+                        }
                         let same_dep = grouped
                             && self.units[krate].deps.contains_key(&alias)
                             && parts.join("::").trim_start_matches("::") == alias;
-                        let same_builtin = grouped
+                        let same_builtin = (grouped || local)
                             && !self.units[krate].deps.contains_key(&parts[0])
                             && resolve::standard(&parts).is_some_and(|key| {
                                 key.rsplit("::").next() == Some(alias.as_str())
@@ -243,6 +328,10 @@ impl Index {
                             } else {
                                 block(r, "SHADOWED_IMPORT");
                             }
+                        } else if reexport {
+                            // Reserve the alias, but do not follow it as a proved binding.
+                            scope.aliases.remove(&alias);
+                            scope.locals.insert(alias);
                         } else if grouped {
                             self.leaves
                                 .push((module.into(), alias, location(file, span)));
@@ -270,12 +359,19 @@ impl Index {
                 Item::Const(c) => {
                     if let Some(v) = integer_constant(&c) {
                         self.constants.insert(format!("{module}::{}", c.ident), v);
+                    } else if local {
+                        self.local
+                            .blocked
+                            .insert(format!("{module}::{}", c.ident), "UNMODELED_CONSTANT");
                     } else {
                         block(r, "UNSUPPORTED_CONSTANT")
                     }
                 }
+                Item::Type(t) => {
+                    self.hide_type(format!("{module}::{}", t.ident), "UNMODELED_TYPE_ALIAS")
+                }
                 Item::Fn(body) => {
-                    if self.mixed.is_some() && !crate::inventory::enumerable(&body) {
+                    if !local && self.mixed.is_some() && !crate::inventory::enumerable(&body) {
                         block(r, "INCOMPLETE_INVENTORY");
                     }
                     let key = format!("{module}::{}", body.sig.ident);
@@ -339,11 +435,20 @@ impl Index {
                                 .insert(format!("{module}::{}", s.ident), fields);
                         }
                     }
-                    if s.fields.iter().any(|f| !f.attrs.is_empty()) {
+                    if !local && s.fields.iter().any(|f| !f.attrs.is_empty()) {
                         block(r, "FIELD_ATTRIBUTE");
                     }
                 }
                 Item::Enum(e) => {
+                    if local
+                        && (!e.generics.params.is_empty()
+                            || e.variants
+                                .iter()
+                                .any(|v| v.discriminant.is_some() || !v.fields.is_empty()))
+                    {
+                        self.hide_type(format!("{module}::{}", e.ident), "UNMODELED_TYPE_OR_DROP");
+                        continue;
+                    }
                     if !e.generics.params.is_empty() {
                         block(r, "GENERIC_ENUM");
                     }
@@ -352,7 +457,9 @@ impl Index {
                         e.variants.iter().map(|v| v.ident.to_string()).collect(),
                     );
                     if e.variants.iter().any(|v| {
-                        !v.attrs.is_empty() || v.discriminant.is_some() || !v.fields.is_empty()
+                        (!local && !v.attrs.is_empty())
+                            || v.discriminant.is_some()
+                            || !v.fields.is_empty()
                     }) {
                         block(r, "ENUM_OUTSIDE_SUBSET");
                     }

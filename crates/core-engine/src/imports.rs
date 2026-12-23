@@ -54,12 +54,23 @@ impl Index {
     pub(super) fn bind_groups(&mut self, report: &mut Report) {
         for (module, alias, at) in std::mem::take(&mut self.leaves) {
             let parts = self.scopes[&module].aliases[&alias].clone();
+            let foreign_std = self.rules == Rules::V05
+                && parts
+                    .iter()
+                    .find(|s| !s.is_empty())
+                    .is_some_and(|s| matches!(s.as_str(), "std" | "core"));
+            if foreign_std && resolve::standard(&parts).is_none() {
+                // Cargo has checked the import. Do not invent a target or a summary.
+                continue;
+            }
             let result = self.resolve_parts(&module, parts, false).and_then(|key| {
                 if key.starts_with("::")
                     || (self.mixed.is_some() && key.starts_with('@'))
                     || self.scopes.contains_key(&key)
                     || self.functions.contains_key(&key)
                     || self.constants.contains_key(&key)
+                    || self.local.blocked.contains_key(&key)
+                    || self.local.types.contains(&key)
                     || self.records.contains_key(&key)
                     || self.resources.contains_key(&key)
                     || self.enums.contains_key(&key)

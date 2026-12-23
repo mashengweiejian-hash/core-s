@@ -1,0 +1,25 @@
+{
+  "id": "inventory/core-prelude",
+  "root": "",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "FILE_ATTRIBUTE",
+      "path_prefix": []
+    },
+    {
+      "code": "UNKNOWN",
+      "reason": "NO_ROOTS",
+      "path_prefix": []
+    }
+  ],
+  "v0.5": {
+    "id": "inventory/core-prelude",
+    "root": "sample::run",
+    "status": "PASS",
+    "exit": 0,
+    "diagnostics": []
+  }
+}

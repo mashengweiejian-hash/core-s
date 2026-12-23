@@ -11,6 +11,13 @@ pub(super) struct Resource {
 
 impl Index {
     pub(super) fn validate_declarations(&mut self, r: &mut Report) {
+        if self.rules == Rules::V05 {
+            let all = std::mem::take(&mut self.impls);
+            self.impls = all
+                .into_iter()
+                .filter(|(m, _, i)| !self.peripheral_impl(m, i))
+                .collect();
+        }
         for id in self.resources.keys().cloned().collect::<Vec<_>>() {
             let res = &self.resources[&id];
             let at = location(&res.file, res.fields.span());
@@ -34,6 +41,10 @@ impl Index {
                 r.issue("UNKNOWN", "UNRESOLVED_STATE_ENUM", &id, at, &[]);
                 continue;
             };
+            if self.peripheral.contains(&key) {
+                r.issue("UNKNOWN", "UNRESOLVED_STATE_ENUM", &id, at, &[]);
+                continue;
+            }
             if !tags.contains(&res.spec.initial) || !res.spec.terminals.is_subset(tags) {
                 r.issue("CONTRACT", "UNDECLARED_VARIANT", &id, at, &[]);
                 continue;

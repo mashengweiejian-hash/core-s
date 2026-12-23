@@ -133,7 +133,19 @@ impl Index {
             .iter()
             .map(|(m, t)| (m, t, &self.scopes[m].aliases))
             .collect();
-        let types = digest(json!(layouts).to_string());
+        let types = if self.rules == Rules::V05 {
+            digest(
+                json!([
+                    layouts,
+                    self.local.no_std,
+                    self.local.blocked,
+                    self.peripheral
+                ])
+                .to_string(),
+            )
+        } else {
+            digest(json!(layouts).to_string())
+        };
         let mut nodes = BTreeMap::new();
         let defs = self.functions.iter().map(|(id, f)| (id.clone(), f)).chain(
             self.drops

@@ -110,7 +110,7 @@ impl Index {
         failed: &BTreeMap<String, Vec<Value>>,
     ) -> Value {
         let mut support = BTreeSet::new();
-        let mut skipped = BTreeSet::new();
+        let mut skipped = self.local.skipped.clone();
         let mut verified = 0usize;
         let mut trusted = 0usize;
         let mut violations = 0usize;

@@ -1,6 +1,6 @@
 {
-  "cases": 18,
-  "evaluations": 36,
+  "cases": 23,
+  "evaluations": 46,
   "failed": 0,
   "level": "engine L1",
   "manifest": "../../crates/core-engine/tests/fixtures/manifest.json",
@@ -354,6 +354,222 @@
       ],
       "rules": "v0.5",
       "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "FILE_ATTRIBUTE",
+          "symbol": ""
+        },
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "NO_ROOTS",
+          "symbol": ""
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/inventory/core-prelude/expected.json",
+      "id": "inventory/core-prelude",
+      "input": "../../crates/core-engine/tests/fixtures/inventory/core-prelude/input.rs",
+      "matched": true,
+      "roots": [],
+      "rules": "v0.4",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/inventory/core-prelude/expected.json",
+      "id": "inventory/core-prelude",
+      "input": "../../crates/core-engine/tests/fixtures/inventory/core-prelude/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.5",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "FILE_ATTRIBUTE",
+          "symbol": ""
+        },
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "NO_ROOTS",
+          "symbol": ""
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/inventory/lint-violation/expected.json",
+      "id": "inventory/lint-violation",
+      "input": "../../crates/core-engine/tests/fixtures/inventory/lint-violation/input.rs",
+      "matched": true,
+      "roots": [],
+      "rules": "v0.4",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "path": [
+            "sample::run",
+            "x Equal 42",
+            "if@5=true"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/inventory/lint-violation/expected.json",
+      "id": "inventory/lint-violation",
+      "input": "../../crates/core-engine/tests/fixtures/inventory/lint-violation/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.5",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "FILE_ATTRIBUTE",
+          "symbol": ""
+        },
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "NO_ROOTS",
+          "symbol": ""
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/inventory/metadata/expected.json",
+      "id": "inventory/metadata",
+      "input": "../../crates/core-engine/tests/fixtures/inventory/metadata/input.rs",
+      "matched": true,
+      "roots": [],
+      "rules": "v0.4",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/inventory/metadata/expected.json",
+      "id": "inventory/metadata",
+      "input": "../../crates/core-engine/tests/fixtures/inventory/metadata/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.5",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "FILE_ATTRIBUTE",
+          "symbol": ""
+        },
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "NO_ROOTS",
+          "symbol": ""
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/inventory/no-prelude/expected.json",
+      "id": "inventory/no-prelude",
+      "input": "../../crates/core-engine/tests/fixtures/inventory/no-prelude/input.rs",
+      "matched": true,
+      "roots": [],
+      "rules": "v0.4",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "FILE_ATTRIBUTE",
+          "symbol": ""
+        },
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "NO_ROOTS",
+          "symbol": ""
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/inventory/no-prelude/expected.json",
+      "id": "inventory/no-prelude",
+      "input": "../../crates/core-engine/tests/fixtures/inventory/no-prelude/input.rs",
+      "matched": true,
+      "roots": [],
+      "rules": "v0.5",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "FILE_ATTRIBUTE",
+          "symbol": ""
+        },
+        {
+          "code": "UNKNOWN",
+          "path": [],
+          "reason": "NO_ROOTS",
+          "symbol": ""
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/inventory/opaque-receiver/expected.json",
+      "id": "inventory/opaque-receiver",
+      "input": "../../crates/core-engine/tests/fixtures/inventory/opaque-receiver/input.rs",
+      "matched": true,
+      "roots": [],
+      "rules": "v0.4",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "path": [
+            "sample::run"
+          ],
+          "reason": "UNMODELED_TYPE_OR_DROP",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/inventory/opaque-receiver/expected.json",
+      "id": "inventory/opaque-receiver",
+      "input": "../../crates/core-engine/tests/fixtures/inventory/opaque-receiver/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.5",
+      "status": "UNKNOWN"
     },
     {
       "diagnostics": [],

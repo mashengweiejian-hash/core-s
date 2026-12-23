@@ -1,0 +1,18 @@
+{
+  "id": "inventory/no-prelude",
+  "root": "",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "FILE_ATTRIBUTE",
+      "path_prefix": []
+    },
+    {
+      "code": "UNKNOWN",
+      "reason": "NO_ROOTS",
+      "path_prefix": []
+    }
+  ]
+}

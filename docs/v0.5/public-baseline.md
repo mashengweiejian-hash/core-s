@@ -46,3 +46,21 @@ Each variant starts from a fresh copy of the original function in [starter](../.
 | `panic!("capacity exceeded");` | UNKNOWN | UNSUPPORTED_STATEMENT |
 | `let _heap = Box::new(amount);` | REJECT | ALLOC / EXPLICIT_HEAP_REQUEST |
 | `let _heap = vec![amount];` | UNKNOWN | UNSUPPORTED_EXPRESSION |
+
+## M2.1 · explicit v0.5 comparison
+
+With the development CLI, add `--compare-v05` to the offline command above.
+For each annotation set the runner first checks the original v0.4 outcome,
+then checks the v0.5 inventory, snapshot separation and per-symbol reasons.
+The four public entries all reach analysis and return `UNKNOWN` with
+`UNMODELED_TYPE_OR_DROP`. No entry is verified. The library inventory
+contains 45 explicit functions including 41 skipped functions when all
+four roots are selected. Two generated regions are counted separately.
+The host library build excludes test-only declarations.
+
+The file-level allowlist covers literal documentation metadata, lint levels
+and host `no_std` with a core prelude. Item-level constant, alias, re-export
+and nominal impl names can be reserved without proving their semantics.
+A reachable opaque dependency stops the affected root. Unknown file
+attributes, ambiguous bindings and expansions that could hide declarations
+still stop indexing. This comparison leaves the stable baseline unchanged.

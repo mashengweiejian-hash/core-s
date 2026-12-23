@@ -124,7 +124,13 @@ impl Machine<'_> {
         if self.program.mixed.is_some() {
             self.s.checked.insert(id.into());
         }
-        if self.program.mixed.is_some() && crate::inventory::touches_opaque(self.program, f) {
+        if self.program.rules == Rules::V05 {
+            if let Some(reason) = self.program.local_guard(f) {
+                self.s.stack.push(id.into());
+                return unknown(at, reason);
+            }
+        } else if self.program.mixed.is_some() && crate::inventory::touches_opaque(self.program, f)
+        {
             return unknown(at, "UNMODELED_TYPE_OR_DROP");
         }
         if let Some(why) = guard.0 {

@@ -179,7 +179,7 @@ def run(task):
     os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
     if task == "pilot":
         cli = target / "debug" / ("cargo-core.exe" if os.name == "nt" else "cargo-core")
-        args = [sys.executable, "-Bu", "scripts/v05/public.py", "--cli", cli]
+        args = [sys.executable, "-Bu", "scripts/v05/public.py", "--cli", cli, "--compare-v05"]
         if os.environ.get("GITHUB_ACTIONS") != "true":
             return call(*args)
         # No private sources or external projects. The offline runner verifies

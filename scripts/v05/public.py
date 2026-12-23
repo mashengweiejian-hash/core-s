@@ -79,8 +79,8 @@ def prepare(base, cli):
     return env
 
 
-def check(app, env, rc):
-    p = subprocess.run(["cargo", "core", "check", "--rules", "v0.4", "--schema",
+def check(app, env, rc, rules="v0.4"):
+    p = subprocess.run(["cargo", "core", "check", "--rules", rules, "--schema",
                         "core.agent.v3", "--json"], cwd=app, env=env, stdout=subprocess.PIPE)
     doc = json.loads(p.stdout)
     require(doc["schema"] == "core.agent.v3" and doc["command"] == "check"
@@ -95,7 +95,7 @@ def native(app, env):
         subprocess.run(["cargo", command, "--lib", "--frozen"], cwd=app, env=env, check=True)
 
 
-def pilot(base, env, archive):
+def pilot(base, env, archive, compare):
     app = unpack(archive or cached(ARCHIVE, SHA), ARCHIVE, SHA, base)
     require(json.loads((app / ".cargo_vcs_info.json").read_bytes())["git"]["sha1"] == REV
             and tomllib.loads((app / "Cargo.toml").read_text())["package"]["license"]
@@ -124,6 +124,20 @@ def pilot(base, env, archive):
                 and doc["coverage"]["complete"] is False and not doc.get("roots")
                 and doc.get("inventory") is None, f"review baseline change for {name}")
         results[name] = dict(status=doc["status"], reasons=errors, entered=False)
+        if compare:
+            current, issues = check(app, env, 2, "v0.5")
+            want = {"pkg_config::" + k for k in (ROOTS if name not in ROOTS else [name])}
+            n = len(want)
+            expected = dict(complete=True, R=n, N=45, U=n, V=0, T=0, F=0,
+                            skipped=45 - n, support=0, generated=2)
+            require(all(current["coverage"][k] == v for k, v in expected.items())
+                    and current["snapshot"] != doc["snapshot"]
+                    and set(current["roots"]) == want
+                    and all(row["evidence"] == "unknown" for row in current["roots"].values())
+                    and issues == [("UNKNOWN", "UNMODELED_TYPE_OR_DROP")] * n
+                    and {d["symbol"] for d in current["diagnostics"]
+                         if d["severity"] != "warning"} == want, f"v0.5 inventory drift for {name}")
+            results[name]["v0.5"] = dict(coverage=expected, roots=sorted(want), reasons=issues)
     return dict(commit=REV, mode="reproduction", measured_roots=0, attempts=results)
 
 
@@ -150,12 +164,13 @@ def main():
     p.add_argument("--cli", required=True, type=Path)
     p.add_argument("--archive", type=Path)
     p.add_argument("--only", choices=["pilot", "controls", "both"], default="both")
+    p.add_argument("--compare-v05", action="store_true")
     args = p.parse_args()
     with tempfile.TemporaryDirectory() as work:
         base = Path(work).resolve()
         env = prepare(base, args.cli.resolve(strict=True))
         if args.only != "controls":
-            print(json.dumps(pilot(base, env, args.archive), sort_keys=True))
+            print(json.dumps(pilot(base, env, args.archive, args.compare_v05), sort_keys=True))
         if args.only != "pilot":
             print(json.dumps(controls(base, env), sort_keys=True))
 

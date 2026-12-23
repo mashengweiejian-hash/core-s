@@ -1,6 +1,6 @@
 # Core S · Engine L1 capability matrix
 
-18 independent cases · 36 rule evaluations · 0 mismatches · 0 skipped. [Configuration](../../crates/core-engine/tests/fixtures/manifest.json) · [JSON with paths](capabilities.json)
+23 independent cases · 46 rule evaluations · 0 mismatches · 0 skipped. [Configuration](../../crates/core-engine/tests/fixtures/manifest.json) · [JSON with paths](capabilities.json)
 
 UNKNOWN means insufficient evidence. Match compares the observed result with a reviewed expectation. No Cargo binding, platform, L2 or internal path counts are included.
 
@@ -24,6 +24,16 @@ UNKNOWN means insufficient evidence. Match compares the observed result with a r
 | [control/loop](../../crates/core-engine/tests/fixtures/control/loop/input.rs) | v0.5 | UNKNOWN | UNKNOWN | UNSUPPORTED_EXPRESSION | [expected](../../crates/core-engine/tests/fixtures/control/loop/expected.json) | true |
 | [control/wrong-exit](../../crates/core-engine/tests/fixtures/control/wrong-exit/input.rs) | v0.4 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/control/wrong-exit/expected.json) | true |
 | [control/wrong-exit](../../crates/core-engine/tests/fixtures/control/wrong-exit/input.rs) | v0.5 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/control/wrong-exit/expected.json) | true |
+| [inventory/core-prelude](../../crates/core-engine/tests/fixtures/inventory/core-prelude/input.rs) | v0.4 | UNKNOWN | UNKNOWN, UNKNOWN | FILE_ATTRIBUTE, NO_ROOTS | [expected](../../crates/core-engine/tests/fixtures/inventory/core-prelude/expected.json) | true |
+| [inventory/core-prelude](../../crates/core-engine/tests/fixtures/inventory/core-prelude/input.rs) | v0.5 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/inventory/core-prelude/expected.json) | true |
+| [inventory/lint-violation](../../crates/core-engine/tests/fixtures/inventory/lint-violation/input.rs) | v0.4 | UNKNOWN | UNKNOWN, UNKNOWN | FILE_ATTRIBUTE, NO_ROOTS | [expected](../../crates/core-engine/tests/fixtures/inventory/lint-violation/expected.json) | true |
+| [inventory/lint-violation](../../crates/core-engine/tests/fixtures/inventory/lint-violation/input.rs) | v0.5 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/inventory/lint-violation/expected.json) | true |
+| [inventory/metadata](../../crates/core-engine/tests/fixtures/inventory/metadata/input.rs) | v0.4 | UNKNOWN | UNKNOWN, UNKNOWN | FILE_ATTRIBUTE, NO_ROOTS | [expected](../../crates/core-engine/tests/fixtures/inventory/metadata/expected.json) | true |
+| [inventory/metadata](../../crates/core-engine/tests/fixtures/inventory/metadata/input.rs) | v0.5 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/inventory/metadata/expected.json) | true |
+| [inventory/no-prelude](../../crates/core-engine/tests/fixtures/inventory/no-prelude/input.rs) | v0.4 | UNKNOWN | UNKNOWN, UNKNOWN | FILE_ATTRIBUTE, NO_ROOTS | [expected](../../crates/core-engine/tests/fixtures/inventory/no-prelude/expected.json) | true |
+| [inventory/no-prelude](../../crates/core-engine/tests/fixtures/inventory/no-prelude/input.rs) | v0.5 | UNKNOWN | UNKNOWN, UNKNOWN | FILE_ATTRIBUTE, NO_ROOTS | [expected](../../crates/core-engine/tests/fixtures/inventory/no-prelude/expected.json) | true |
+| [inventory/opaque-receiver](../../crates/core-engine/tests/fixtures/inventory/opaque-receiver/input.rs) | v0.4 | UNKNOWN | UNKNOWN, UNKNOWN | FILE_ATTRIBUTE, NO_ROOTS | [expected](../../crates/core-engine/tests/fixtures/inventory/opaque-receiver/expected.json) | true |
+| [inventory/opaque-receiver](../../crates/core-engine/tests/fixtures/inventory/opaque-receiver/input.rs) | v0.5 | UNKNOWN | UNKNOWN | UNMODELED_TYPE_OR_DROP | [expected](../../crates/core-engine/tests/fixtures/inventory/opaque-receiver/expected.json) | true |
 | [panic/dead](../../crates/core-engine/tests/fixtures/panic/dead/input.rs) | v0.4 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/panic/dead/expected.json) | true |
 | [panic/dead](../../crates/core-engine/tests/fixtures/panic/dead/input.rs) | v0.5 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/panic/dead/expected.json) | true |
 | [panic/message](../../crates/core-engine/tests/fixtures/panic/message/input.rs) | v0.4 | UNKNOWN | UNKNOWN | UNSUPPORTED_STATEMENT | [expected](../../crates/core-engine/tests/fixtures/panic/message/expected.json) | true |
