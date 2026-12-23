@@ -10,6 +10,25 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+mod segmentation;
+
+fn read_frame(out: &mut BufReader<impl Read>) -> Result<Value> {
+    let mut bytes = vec![];
+    out.take(131073)
+        .read_until(b'\n', &mut bytes)
+        .map_err(|_| "ADAPTER_READ")?;
+    if bytes.len() > 131072 || !bytes.ends_with(b"\n") {
+        return Err("ADAPTER_TRUNCATED");
+    }
+    let value = decode(&bytes)?;
+    // Exactly one outstanding request. No next frame is due yet.
+    if !out.buffer().is_empty() {
+        return Err("ADAPTER_EXTRA_OUTPUT");
+    }
+    Ok(value)
+}
+
 pub struct Worker {
     child: Child,
     tx: Sender<String>,
@@ -44,22 +63,7 @@ impl Worker {
         let (responses, rx) = mpsc::channel();
         let (finished, eof) = mpsc::channel();
         thread::spawn(move || {
-            let read = |out: &mut BufReader<_>| -> Result<Value> {
-                let mut bytes = vec![];
-                out.take(131073)
-                    .read_until(b'\n', &mut bytes)
-                    .map_err(|_| "ADAPTER_READ")?;
-                if bytes.len() > 131072 || !bytes.ends_with(b"\n") {
-                    return Err("ADAPTER_TRUNCATED");
-                }
-                let value = decode(&bytes)?;
-                // Exactly one outstanding request. No next frame is due yet.
-                if !out.buffer().is_empty() {
-                    return Err("ADAPTER_EXTRA_OUTPUT");
-                }
-                Ok(value)
-            };
-            if responses.send(read(&mut output)).is_err() {
+            if responses.send(read_frame(&mut output)).is_err() {
                 return;
             }
             for line in requests {
@@ -69,7 +73,7 @@ impl Worker {
                 {
                     return;
                 }
-                if responses.send(read(&mut output)).is_err() {
+                if responses.send(read_frame(&mut output)).is_err() {
                     return;
                 }
             }

@@ -6,6 +6,9 @@ from duplicate_keys import (INVOICE, MODES, STARTER, bind, check, expect, proof,
 from pairs import Lab, prepare, sha
 
 EXTRA = 'ADAPTER_EXTRA_OUTPUT'
+# Send the malformed frame only after the corresponding request. This fixes
+# its boundary even when pipe writes are split or coalesced by the OS.
+MALFORMED = {'after-header': 0, 'after-reply': 1}
 TRUNCATED = 'ADAPTER_TRUNCATED'
 REPLY = '        println!("[{}]", rows.join(","));'
 DOUBLE = r'''        let live = format!("[{}]", rows.join(","));
@@ -36,12 +39,11 @@ def fixture(prefix, label):
         return text.rstrip()[:-1] + '    ' + TAILS[label] + '\n}\n'
     if label == 'cut-header':
         return text.replace('println!("{header}");', 'print!("{header}"); return;')
-    if label == 'header-extra':
-        return text.replace('println!("{header}");', r'print!("{header}\n[");')
     if label == 'cut-reply':
         return text.replace(REPLY, '        print!("[{}]", rows.join(",")); return;')
-    if label == 'reply-extra':
-        return text.replace(REPLY, r'        print!("[{}]\n[", rows.join(","));')
+    if label in MALFORMED:
+        prefix = '        if line_no == %d { print!("["); }' % MALFORMED[label]
+        return text.replace(REPLY, prefix + '\n' + REPLY)
     if label == 'double':
         return text.replace(REPLY, DOUBLE)
     assert label == 'valid'
@@ -74,16 +76,20 @@ def starter(x):
         business(None)
         reasons = {k:EXTRA for k in TAILS}
         reasons.update({'nonzero':'ADAPTER_EXIT', 'no-eof':'VERIFY_TIMEOUT',
-                        'cut-header':TRUNCATED, 'cut-reply':TRUNCATED,
-                        'header-extra':EXTRA, 'reply-extra':EXTRA})
+                        'cut-header':TRUNCATED, 'cut-reply':TRUNCATED})
+        reasons.update(dict.fromkeys(MALFORMED, 'ADAPTER_JSON'))
+        def published():
+            return {f.relative_to(app): sha(f.read_bytes()) for f in
+                    (app/'target/core/v1').glob('*/counterexamples/*.json')}
+        existing = published()
         for label, reason in reasons.items():
             bind(x, app/'Cargo.toml', mode, fixture(STARTER,label))
             expect(x, mode, label, 'UNKNOWN', reason=reason)
-        existing = sorted((app/'target/core/v1').glob('*/counterexamples/*.json'))
+            assert published() == existing
         business(1)
         bind(x, app/'Cargo.toml', mode, fixture(STARTER,'partial'))
         expect(x, mode, 'no-published-ce', 'UNKNOWN', reason=EXTRA)
-        assert sorted((app/'target/core/v1').glob('*/counterexamples/*.json')) == existing
+        assert published() == existing
 
 
 def previews(x):
@@ -92,7 +98,7 @@ def previews(x):
     broken += '\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn exact(amount:u32)->u32{amount}\n'
     src.write_text(broken, newline='\n')
     for mode in MODES:
-        for label in ('valid','extra-line','delayed'):
+        for label in ('valid','extra-line','delayed', *MALFORMED):
             bind(x,x.manifest,mode,fixture(INVOICE,label))
             doc, diag = check(x)
             assert doc['cache']['advice']['adapter_builds'] == 1
