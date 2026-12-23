@@ -4,6 +4,8 @@
 
 Core S 帮助 Rust 开发者和 AI 编程助手找出漏还的资源、隐藏分配和可能触发 panic 的路径。它在受限 Rust 子集上检查契约，并把业务违规缩减成可重放的短序列。通过 `cargo core` 使用，业务工程仍可独立运行 `cargo test`。
 
+缓存好锁定依赖后，在仓库根目录运行 `cargo test --locked -p core-engine --test contracts` 即可离线复现[公开 L1 矩阵](docs/v0.5/capabilities.md)。[案例清单](crates/core-engine/tests/fixtures/manifest.json)包含子集外写法。测试直接调用引擎，无需安装 CLI 或 Python。
+
 ## 15 秒看懂一次漏还
 
 在 [file-link](examples/file-link/transfer/src/lib.rs) 的取消分支里，连接已归还。下面这行让日志看起来正确，文件租约却还在手里。

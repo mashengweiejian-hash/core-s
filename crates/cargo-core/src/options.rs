@@ -132,9 +132,7 @@ impl Options {
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
         }
-        if ((o.invariant || o.advisory) && !o.agent_v3)
-            || o.agent_v3 && o.rules != core_engine::Rules::V04
-        {
+        if ((o.invariant || o.advisory) && !o.agent_v3) || o.agent_v3 && !o.rules.supports_v4() {
             return Err(Fault("AGENT_VERSION"));
         }
         if (o.agent_v2 || o.disabled) && (!o.rules.supports_v3() || o.command != "check")
@@ -143,12 +141,10 @@ impl Options {
         {
             return Err(Fault("AGENT_VERSION"));
         }
-        if o.cache_off && (o.rules != core_engine::Rules::V04 || o.command != "check") {
+        if o.cache_off && (!o.rules.supports_v4() || o.command != "check") {
             return Err(Fault("PREVIEW_CACHE"));
         }
-        if o.preview_stats
-            && (!o.stats || o.rules != core_engine::Rules::V04 || o.command != "check")
-        {
+        if o.preview_stats && (!o.stats || !o.rules.supports_v4() || o.command != "check") {
             return Err(Fault("PREVIEW_STATS"));
         }
         if !json {

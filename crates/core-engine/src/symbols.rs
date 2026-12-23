@@ -149,8 +149,10 @@ impl Index {
                 opaque: false,
             };
             bind.visit_item_fn(&f.body);
+            // Direct engine callers can supply a prior ledger without the CLI snapshot.
             let input = digest(
                 json!([
+                    self.rules.name(),
                     id,
                     types,
                     f.file,

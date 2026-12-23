@@ -4,8 +4,9 @@ from pathlib import Path
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
-DEMOS = ["starter", "queue-demo", "file-link", "credit"]
+from e2e import EXAMPLES, ROOT
+
+DEMOS = list(EXAMPLES)
 
 
 def call(*args, cwd=ROOT):

@@ -1,0 +1,180 @@
+"""Plan fast jobs from the Cargo graph. Full evidence runs live only in rc.yml."""
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import unquote
+
+from ci import ROOT, call
+
+
+def output(*cmd):
+    return subprocess.check_output(cmd, cwd=ROOT, text=True)
+
+
+def workspace():
+    doc = json.loads(output("cargo", "metadata", "--format-version=1", "--no-deps", "--locked", "--offline"))
+    return {p["name"]: p for p in doc["packages"]}
+
+
+def changed():
+    # Compare PR merge results to the target. A first branch push has no before SHA.
+    base = os.environ.get("BASE_SHA", "")
+    if base and not base.strip("0"):
+        try:
+            base = output("git", "merge-base", "HEAD", "origin/main").strip()
+        except subprocess.CalledProcessError:
+            return None
+    if not re.fullmatch("[a-f0-9]{40}", base):
+        return None
+    try:
+        return output("git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD").split("\0")[:-1]
+    except subprocess.CalledProcessError:
+        return None  # force push with unreachable parent: all fast gates, never RC
+
+
+def select(files, packages):
+    touched, jobs = set(), set()
+    broad = not files
+    for path in files or []:
+        parts = path.split("/")
+        if path.startswith("docs/v0.5/capabilities."):
+            jobs.add("contracts")
+        elif path.endswith(".md") or path.startswith("docs/"):
+            continue
+        elif path.startswith(("crates/core-engine/tests/fixtures/", "crates/core-engine/tests/contracts.rs")):
+            jobs.update(("fmt", "contracts"))
+        elif parts[0] == "crates" and len(parts) >= 3 and parts[1] in packages:
+            touched.add(parts[1])
+        elif path in ("scripts/ci.py", "scripts/fast_ci.py", "scripts/e2e.py") or path.startswith(".github/workflows/"):
+            jobs.update(("fmt", "sdk", "rules", "contracts", "rust"))
+        elif path == "scripts/check_rules.py":
+            jobs.add("rules")
+        elif path == "scripts/check_sdk.py" or path.startswith("skills/"):
+            jobs.add("sdk")
+        else:
+            broad = True
+    if broad:
+        jobs.update(("fmt", "sdk", "rules", "contracts"))
+        touched.update(packages)
+    if "rust" in jobs and not touched:
+        touched.update(packages)
+    # Include transitive callers, even for a leaf-only change to core-spec.
+    while True:
+        more = {name for name, p in packages.items()
+                if any(d["name"] in touched for d in p["dependencies"])}
+        if more <= touched:
+            break
+        touched.update(more)
+    if touched:
+        jobs.update(("fmt", "rust"))
+    if "core-engine" in touched:
+        jobs.add("contracts")
+    if "cargo-core" in touched:
+        jobs.update(("rules", "sdk"))
+    if "core-contracts" in touched:
+        jobs.add("sdk")
+    return sorted(jobs), sorted(touched)
+
+
+def check_selection(packages):
+    # Fail closed if the expected reverse edges or fixture-only path disappear.
+    for changed_path, want, dependents in [
+        ("docs/build.md", set(), set()),
+        ("crates/core-engine/tests/fixtures/panic/dead/input.rs", {"fmt", "contracts"}, set()),
+        ("crates/core-engine/src/rules.rs", {"fmt", "rust", "contracts", "rules", "sdk"},
+         {"core-engine", "cargo-core"}),
+        ("crates/core-spec/src/lib.rs", {"fmt", "rust", "contracts", "rules", "sdk"}, set(packages)),
+        ("scripts/check_rules.py", {"rules"}, set()),
+    ]:
+        jobs, selected = select([changed_path], packages)
+        if set(jobs) != want or set(selected) != dependents:
+            raise ValueError(f"incorrect plan for {changed_path}: {jobs}, {selected}")
+
+
+def plan():
+    files, packages = changed(), workspace()
+    check_selection(packages)
+    jobs, selected = select(files, packages)
+    # The plan job doubles as the documentation gate. Do not feed PR paths to a shell.
+    for rel in (files if files is not None else output("git", "ls-files", "*.md").splitlines()):
+        path = ROOT / rel
+        if not rel.endswith(".md") or not path.is_file():
+            continue
+        data = path.read_text(encoding="utf-8")
+        if len(re.findall(r"^\s*```", data, re.M)) % 2:
+            raise ValueError(f"unclosed fence in {rel}")
+        for href in re.findall(r"\]\(([^()\s]+)\)", data):
+            dest = href.split("#", 1)[0]
+            if not dest or ":" in dest:
+                continue
+            target = (path.parent / unquote(dest)).resolve()
+            if not target.is_relative_to(ROOT) or not target.exists():
+                raise ValueError(f"missing local link in {rel}: {dest}")
+    include = [{"task": x, "os": os_name} for x in jobs
+               for os_name in (["ubuntu-latest"] if x == "fmt" else ["ubuntu-latest", "windows-latest"])]
+    result = {"matrix": {"include": include}, "packages": selected, "run": bool(include)}
+    print(json.dumps(result, indent=2))
+    if "GITHUB_OUTPUT" in os.environ:
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            for key, val in result.items():
+                print(f"{key}={json.dumps(val)}", file=out)
+
+
+def matrix():
+    def evaluate():
+        call("cargo", "test", "--locked", "-p", "core-engine", "--test", "contracts")
+        return {name: (ROOT / "target/capabilities" / name).read_bytes()
+                for name in ("capabilities.md", "capabilities.json")}
+
+    first, second = evaluate(), evaluate()
+    if first != second:
+        raise ValueError("non-deterministic capability matrix")
+    for name, data in second.items():
+        if data != (ROOT / "docs/v0.5" / name).read_bytes():
+            raise ValueError(f"{name} out of date. Review the matrix under target/capabilities.")
+    print("Both matrices are byte-identical across runs and match the public copies.")
+
+
+def rust():
+    packages = workspace()
+    names = json.loads(os.environ.get("PACKAGES", "[]")) or sorted(packages)
+    flags = [arg for p in names for arg in ("-p", p)]
+    call("cargo", "clippy", "--locked", *flags, "--all-targets", "--", "-D", "warnings")
+    for name in names:
+        # The matrix lane owns contracts. Discover other integration tests from Cargo.
+        args = []
+        if name == "core-engine":
+            args.append("--lib")
+            for target in packages[name]["targets"]:
+                if "test" in target["kind"] and target["name"] != "contracts":
+                    args.extend(("--test", target["name"]))
+        call("cargo", "test", "--locked", "-p", name, *args)
+
+
+def run(task):
+    if task == "plan":
+        return plan()
+    if task == "fmt":
+        return call("cargo", "fmt", "--all", "--check")
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        call("cargo", "fetch", "--locked")
+        if task in ("sdk", "rules"):
+            call("cargo", "fetch", "--locked", cwd=ROOT / "examples/starter")
+    os.environ["CARGO_NET_OFFLINE"] = "true"
+    if task == "contracts":
+        return matrix()
+    if task == "rust":
+        return rust()
+    if task not in ("sdk", "rules"):
+        raise ValueError(task)
+    call("cargo", "build", "--locked", "-p", "cargo-core")
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
+    os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
+    call(sys.executable, "-Bu", f"scripts/check_{task}.py")
+
+
+if __name__ == "__main__":
+    run(sys.argv[1])

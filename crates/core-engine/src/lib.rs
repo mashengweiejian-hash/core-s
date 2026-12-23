@@ -169,14 +169,14 @@ pub fn check_with_operations(
         ..Index::default()
     };
     let advice = match advice {
-        Some(Advice::Mixed(rows, inner)) if rules == Rules::V04 => {
+        Some(Advice::Mixed(rows, inner)) if rules.supports_v4() => {
             index.mixed = Some(rows);
             Some(*inner)
         }
         other => other,
     };
     match advice.filter(|_| rules.supports_v3()) {
-        Some(Advice::Inventory(rows)) if rules == Rules::V04 => index.mixed = Some(rows),
+        Some(Advice::Inventory(rows)) if rules.supports_v4() => index.mixed = Some(rows),
         Some(Advice::Inventory(_) | Advice::Mixed(..)) => {
             report.block("RULES_REQUIRED");
             return Analysis::default();

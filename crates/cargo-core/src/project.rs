@@ -66,7 +66,7 @@ impl Project {
         let mut built_features = BTreeMap::new();
         for package in array(&m["packages"])? {
             let id = text(&package["id"])?;
-            if o.rules == core_engine::Rules::V04 && !members.contains(&package["id"]) {
+            if o.rules.supports_v4() && !members.contains(&package["id"]) {
                 let dir = Path::new(text(&package["manifest_path"])?)
                     .parent()
                     .ok_or(Fault("BAD_MANIFEST"))?;

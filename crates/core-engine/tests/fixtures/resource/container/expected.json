@@ -1,0 +1,16 @@
+{
+  "id": "resource/container",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "RESOURCE_CONTAINER",
+      "path_prefix": [
+        "sample::run",
+        "ticket = sample::Ticket#0:Open"
+      ]
+    }
+  ]
+}

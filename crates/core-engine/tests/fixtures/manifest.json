@@ -1,0 +1,30 @@
+{
+  "unit": "sample",
+  "contract_macro": true,
+  "features": [],
+  "dependencies": {},
+  "rules": [
+    "v0.4",
+    "v0.5"
+  ],
+  "cases": [
+    "allocation/box",
+    "allocation/local",
+    "allocation/vector",
+    "arithmetic/guard",
+    "arithmetic/overflow",
+    "arithmetic/shift",
+    "control/early-return",
+    "control/loop",
+    "control/wrong-exit",
+    "panic/dead",
+    "panic/message",
+    "panic/reachable",
+    "propagation/deep-box",
+    "propagation/forward",
+    "propagation/generic",
+    "resource/abandon",
+    "resource/container",
+    "resource/release"
+  ]
+}

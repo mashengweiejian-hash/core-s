@@ -1,0 +1,7 @@
+{
+  "id": "panic/dead",
+  "root": "sample::run",
+  "status": "PASS",
+  "exit": 0,
+  "diagnostics": []
+}

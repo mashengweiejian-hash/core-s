@@ -2,6 +2,25 @@
 
 支持 macOS arm64、Linux x86_64 GNU 和 Windows x86_64 MSVC。使用近期稳定版 Rust、rustfmt、Clippy、链接器和 Python 3.12 或以上（完整验收需要 tarfile 数据过滤）。源码应保留 LF 换行。文件锁与 TCP 回环测试需要临时目录写权限及本机回环权限。下列示例使用 Unix shell，Windows 可直接使用 CI 对应的 Python 命令和原生 MSVC 工具链。
 
+## 公开复现引擎判定
+
+在有锁定依赖缓存的仓库根目录执行一条命令。首次准备只需 `cargo fetch --locked`，断网核验可预设 `CARGO_NET_OFFLINE=true`。
+
+```sh
+cargo test --locked -p core-engine --test contracts
+```
+
+- [唯一清单](../crates/core-engine/tests/fixtures/manifest.json)记录单元、依赖、宏、特性、规则与案例 ID。每个 ID 对应一份 `input.rs` 和一份独立审阅的 `expected.json`。先确定预期，再测试。每条规则核对根、状态、退出码、诊断总数、码、原因及有序路径前缀。测试还在临时副本检验重复 ID、漏预期和错诊断必失败。
+- [Rust 测试入口](../crates/core-engine/tests/contracts.rs)将实际结果写到 `target/capabilities/`。对照 [Markdown](v0.5/capabilities.md) 与 [JSON](v0.5/capabilities.json)。每版 18 例中各有 6 个 PASS、REJECT、UNKNOWN。两版共 36 项判定，不把子集外当成功证明。矩阵只覆盖引擎 L1，单独的宽整数单测每规则枚举 786,432 组输入，不计入案例数。
+- 新增案例先登记 ID、源码、期望和依据，再审阅实际矩阵并同步到 `docs/v0.5/`。不要从输出改写预期。专项 CI 两次生成逐字节比对，再对照随库矩阵。未来语义改变时应保留旧规则预期。
+- 默认仍为 `v0.4`。开发规则 `--rules v0.5` 暂时沿用其判定，但隔离快照、证明、审批和反例。只验证某条规则的开发入口不代表已完成历史回归。
+
+## 快速 CI 与发行验收分离
+
+[日常检查](../.github/workflows/ci.yml)按推送或 PR 的文件差异和 Cargo 反向依赖选作业。纯文档检查相对链接与代码围栏。引擎用例只跑格式与双端矩阵。改动规则时格式、受影响 Rust 包、契约矩阵、SDK 与 CLI 身份专项并行。无法取得比较基准时跑全部快速作业。各作业独立检出，先按锁文件获取依赖，随后 Cargo 离线运行。
+
+[调度器](../scripts/fast_ci.py)复用 [CI 入口](../scripts/ci.py)与示例注册表。取消日常任务重复枚举四个示例、逐平台串行安装、重复跑契约夹具和默认历史回归。清单发现、断言和矩阵汇总只在 Rust 实现一次，Python 不重新解释预期。保留 SDK 身份检查、独立参考、真实 Cargo 绑定、L2 进程及历史冷热裁判。下面的完整流程仅供获批的发行候选使用。
+
 ## 获取依赖
 
 GitHub Releases 分发源码与三端预编译包，参见[安装指南](protocol.md)。工具工作区与五个示例分别锁定依赖。以下命令在仓库根的同一 shell 中运行。已准备好缓存时可跳过联网获取步骤。
@@ -48,7 +67,7 @@ python3 -B scripts/package_check.py
 - [SDK 检查](../scripts/check_sdk.py) 修改临时副本的源码、清单与构建目标，要求不受信输入被拒。同时检查规则切换、失效快照与隔离输出。
 - [端到端测试](../scripts/e2e.py) 在每个副本中检查静态违规时 L2 被拦截、过期快照不可查询、同因反例缩减、修复前复现和修复后重放。各业务入口的种子固定为 7。对真实项目使用单独的目标目录并保留反例，演示临时目录会在结束后释放。
 - [本地打包验收](../scripts/package_check.py) 只在临时目录中准备锁定的第三方依赖和五个包。依次执行 Cargo 打包及解包编译校验，核对两份许可，从打包后的 CLI 安装，以仅声明版本号的消费端测试宏、静态检查和反例协议。脚本允许未提交的源码参与本地审核，不能代替对最终提交的复核。它不上传文件，也不修改全局 Cargo 配置。
-- [CI](../.github/workflows/ci.yml) 对三种 runner 先获取依赖，再限制 Cargo 离线执行。`CARGO_NET_OFFLINE` 仅约束 Cargo，网络隔离仍由运行环境负责。工作流只有仓库读取权限，无发布步骤。
+- [RC 工作流](../.github/workflows/rc.yml) 仅手动触发并填写 `RC`。每个最终候选集中验收一次，对三种 runner 先获取依赖，再限制 Cargo 离线执行。`CARGO_NET_OFFLINE` 仅约束 Cargo，网络隔离仍由运行环境负责。工作流只有仓库读取权限，无发布步骤。
 
 ## 升级和回退
 

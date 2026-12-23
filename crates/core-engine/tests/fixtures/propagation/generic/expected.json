@@ -1,0 +1,17 @@
+{
+  "id": "propagation/generic",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNSUPPORTED_SIGNATURE",
+      "path_prefix": [
+        "sample::run",
+        "sample::relay",
+        "sample::leaf"
+      ]
+    }
+  ]
+}

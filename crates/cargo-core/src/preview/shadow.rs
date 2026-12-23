@@ -90,7 +90,7 @@ impl Shadow {
             || q.units.len() != p.units.len()
             || q.replacements != p.replacements
             || q.bindings != p.bindings
-            || ((o.agent_v2 || o.rules == core_engine::Rules::V04)
+            || ((o.agent_v2 || o.rules.supports_v4())
                 && Some(&q.target) != o.preview_target.as_ref())
         {
             return None;

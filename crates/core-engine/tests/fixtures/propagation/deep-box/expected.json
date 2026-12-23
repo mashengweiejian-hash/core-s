@@ -1,0 +1,18 @@
+{
+  "id": "propagation/deep-box",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "ALLOC",
+      "reason": "EXPLICIT_HEAP_REQUEST",
+      "path_prefix": [
+        "sample::run",
+        "sample::relay",
+        "sample::leaf",
+        "::std::boxed::Box::new"
+      ]
+    }
+  ]
+}

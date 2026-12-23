@@ -1,0 +1,15 @@
+{
+  "id": "allocation/vector",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNSUPPORTED_EXPRESSION",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

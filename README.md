@@ -4,6 +4,8 @@
 
 Core S helps Rust developers and AI coding agents find leaked resources, hidden allocations, and paths that can panic. It checks contracts along control-flow paths in a restricted subset of Rust and shrinks behavioral failures into short, replayable sequences. Run it with `cargo core` alongside your existing `cargo test` workflow.
 
+From a checkout with the locked dependencies cached, run `cargo test --locked -p core-engine --test contracts` to reproduce the [public L1 matrix](docs/v0.5/capabilities.md) offline. The [inputs and expected diagnostics](crates/core-engine/tests/fixtures/manifest.json) include unsupported cases. This test runs the engine directly, without the CLI or Python.
+
 ## A missed release in 15 seconds
 
 The cancellation branch in [file-link](examples/file-link/transfer/src/lib.rs) returns a connection. The next line makes the log look right even though the caller still holds the file lease.

@@ -325,7 +325,7 @@ impl Policy {
 
 // The approval is a presentation/exit decision, never a proof input.
 // A fresh read after verification binds the complete strict snapshot.
-pub fn waiver(root: &Path, doc: &Value) -> Option<Value> {
+pub fn waiver(root: &Path, doc: &Value, rules: core_engine::Rules) -> Option<Value> {
     let cov = &doc["coverage"];
     if cov["complete"] != true
         || cov["F"] != 0
@@ -336,7 +336,7 @@ pub fn waiver(root: &Path, doc: &Value) -> Option<Value> {
     }
     let local = policy(root).ok()?;
     let w = &local["advisory"];
-    if w["rules"] != "v0.4"
+    if w["rules"] != rules.name()
         || w["snapshot"] != doc["snapshot"]
         || w["expires"].as_u64()? <= time().ok()?
         || w.as_object()?.len() != 4

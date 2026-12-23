@@ -164,7 +164,7 @@ impl Preview<'_> {
         let shadow = shadow::Shadow::stage(p, s, d, op)?;
         let mut o = self.options.clone();
         o.manifest = Some(shadow.0.join("Cargo.toml").to_str()?.into());
-        let experimental = o.rules == core_engine::Rules::V04;
+        let experimental = o.rules.supports_v4();
         o.preview_target = Some(if o.agent_v2 || experimental {
             shadow.0.join("target")
         } else {
@@ -325,8 +325,7 @@ impl Preview<'_> {
         }
         let mut proven = vec![];
         for mut op in ops {
-            if (o.agent_v2 || o.rules == core_engine::Rules::V04) && Instant::now() >= self.deadline
-            {
+            if (o.agent_v2 || o.rules.supports_v4()) && Instant::now() >= self.deadline {
                 d["operations_status"] = json!(unavailable);
                 return;
             }
@@ -404,7 +403,7 @@ pub fn verify(
         let advice = json!({"attempts":preview.cost.attempts,"cargo_checks":preview.cost.checks,
             "adapter_builds":preview.cost.tests,"counterexamples":preview.cost.counterexamples,"failures":preview.cost.failures,
             "elapsed_ms":start.elapsed().as_millis(),"diagnostic_bytes":json!(report.diagnostics).to_string().len()});
-        if o.rules == core_engine::Rules::V04 {
+        if o.rules.supports_v4() {
             output.advice = Some(advice);
         } else {
             // Preserve previously shipped rule identities verbatim.

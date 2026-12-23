@@ -161,7 +161,7 @@ pub fn finish(job: Session, o: &Options) -> ExitCode {
     let waiver = if o.advisory {
         job.workspace
             .as_deref()
-            .and_then(|root| crate::governance::waiver(root, &body))
+            .and_then(|root| crate::governance::waiver(root, &body, o.rules))
     } else {
         None
     };
