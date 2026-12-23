@@ -22,7 +22,7 @@ pub(super) fn flatten(
             parts.push(p.ident.to_string());
             return flatten(&p.tree, parts, rules, grouped, out);
         }
-        UseTree::Group(g) if rules == Rules::V03 && !g.items.is_empty() => {
+        UseTree::Group(g) if rules.supports_v3() && !g.items.is_empty() => {
             for child in &g.items {
                 flatten(child, parts.clone(), rules, true, out)?;
             }
@@ -56,6 +56,7 @@ impl Index {
             let parts = self.scopes[&module].aliases[&alias].clone();
             let result = self.resolve_parts(&module, parts, false).and_then(|key| {
                 if key.starts_with("::")
+                    || (self.mixed.is_some() && key.starts_with('@'))
                     || self.scopes.contains_key(&key)
                     || self.functions.contains_key(&key)
                     || self.constants.contains_key(&key)

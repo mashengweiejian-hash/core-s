@@ -1,6 +1,6 @@
 # Core S
 
-**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.3.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.3.0)
+**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.4.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.4.0)
 
 Core S helps Rust developers and AI coding agents find leaked resources, hidden allocations, and paths that can panic. It checks contracts along control-flow paths in a restricted subset of Rust and shrinks behavioral failures into short, replayable sequences. Run it with `cargo core` alongside your existing `cargo test` workflow.
 
@@ -25,12 +25,17 @@ Core S compiles and statically checks the candidates in `available_operations`. 
 
 ## Three-minute quickstart
 
-You'll need Git, a recent stable Rust toolchain with Cargo, a native linker, and Python 3.10+ for the demos and agent scripts. Install from source. The five internal packages are currently available from this repository only. Initial build time depends on your machine and network.
+Use stable Rust, Cargo and a native linker to check projects. The demos use Python 3.11+. For a prebuilt CLI on **Linux x86_64 GNU**, **Windows x86_64 MSVC** or **Apple Silicon macOS**, enter the tagged checkout and run the last command with cargo-binstall installed.
 
 ```sh
-git clone --branch v0.3.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.4.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
-cargo install --locked --path crates/cargo-core
+cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
+```
+
+Use the checked-in manifest to select the GitHub asset. For manual integrity verification, see the [installer and checksum guide](docs/protocol.md). To build from source instead, run `cargo install --locked --path crates/cargo-core` from the checkout. Then try the demo.
+
+```sh
 cargo core --version
 cargo fetch --locked --manifest-path examples/file-link/Cargo.toml
 python3 -B scripts/e2e.py file-link
@@ -56,7 +61,7 @@ Start with a small Cargo workspace containing the library you want to check. Wit
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.3.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.4.0" }
 ```
 
 ```rust
@@ -89,8 +94,9 @@ Try asking your agent to “check resource obligations, inspect affected callers
 | [queue-demo](examples/queue-demo) | 8 | Claim, return, cancellation, expiry, and version conflicts |
 | [file-link](examples/file-link) | 6 | File locks, loopback connections, and cleanup across exits |
 | [credit](examples/credit) | 8 | Reserve, commit, cancel, and roll back on failure |
+| [invoice-import](examples/invoice-import) | 3 verified + 1 conditional | Same-package serde, ledger and external pricing |
 
-The examples have 23 checked roots. File and network I/O, surrounding CLIs, reference models, and unannotated functions do not automatically receive the same guarantees.
+The four original examples retain their 23 checked roots. The mixed example is counted separately. File and network I/O, surrounding CLIs, reference models, and unannotated functions do not automatically receive the same guarantees.
 
 | Experiment | Observation | Limits |
 |---|---|---|
@@ -99,9 +105,13 @@ The examples have 23 checked roots. File and network I/O, surrounding CLIs, refe
 
 See the [study design and preregistered decisions](docs/evidence.md). These observations come from frozen research builds. Release compatibility is tested separately.
 
-## Choosing a check mode
+## What changed in 0.4.0
 
-The default rules are **`v0.3`**. Use `--rules v0.1` or `--rules v0.2` to reproduce older decisions. Keep the same rule version across a check, query, verification and replay. The JSON schema still defaults to `core.agent.v1`.
+Core S 0.4.0 brings path-sensitive Rust contracts into mixed-dependency crates. Keep the DTOs and serialization in the same package as your checked state machine. In [invoice-import](examples/invoice-import), three roots are independently verified. The fourth, `pricing::quote`, depends on an explicitly approved `trusted_boundary` and stays **CONDITIONAL** (strict exit 2). A build approval alone never proves a call safe.
+
+- The CLI now defaults to `v0.4` rules. Pin `--rules v0.1`, `--rules v0.2` or `--rules v0.3` for older decisions. The default JSON view stays `core.agent.v1`. Opt into `core.agent.v3` for mixed workspaces, per-root evidence, invariant verification and advisory checks. The broker retains public v1/v2 and negotiates `core.public.v3` per request.
+- Reuse reviewed dependencies in isolated previews. Use `check --stats --preview-stats` for measurements or `--preview-cache off` for a cold preview. Passing paths do no extra candidate builds. Repeated arithmetic facts share a budget slot only while operand identities remain valid.
+- `verify --mode invariant` tests declared properties without a mirror model. `l2_bindings` pins the adapter for suggestions. No fallback occurs after a protocol mismatch. `--advisory` changes the effective check exit only for explicitly approved exceptions. It cannot create a proof.
 
 ```sh
 cargo core check --json --no-suggestions
@@ -110,21 +120,19 @@ cargo core check --json --schema core.agent.v2
 
 Use the first command for fast feedback while editing. The second requests the optional v2 check view. It distinguishes resource cleanup (`insert`) from direct call replacements (`replace`) for `ALLOC` and `PANIC`. Declare [which calls serve the same purpose](docs/v0.3/M3.md) in the workspace manifest. Core S checks candidates in a temporary copy. Review their behavior before editing. Neither command changes the L1 verdict.
 
-## Platforms and release evidence
+## Results and limits
 
-Core S runs on Linux x86_64 GNU, macOS on Apple Silicon and native Windows x86_64 MSVC. Windows needs the MSVC build tools and no WSL or administrator privileges. Use `python` in place of `python3` if needed. The [CI workflow](.github/workflows/ci.yml) checks the four workspaces, including 48,300 bounded attempts per rule set. Cargo and test adapters execute project code. Use a trusted workspace or a restricted environment.
+[M4 batch H](https://github.com/mashengweiejian-hash/core-s/actions/runs/51308602999) tested candidate `6bb27ce` with explicit v0.4 rules before the release switch. Linux and Windows used GitHub Actions. Apple Silicon macOS ran locally. These are fixture results, not a performance guarantee for other projects.
 
-The [locked M4 evaluation](https://github.com/mashengweiejian-hash/core-s/blob/95da66d190ceff19b4d81a43076e5b021f0a027a/docs/v0.3/m4/REPORT.md) tested commit `679ddb2` with explicit `--rules v0.3` before the release switch. Linux and Windows ran on GitHub Actions. macOS ran locally on Apple Silicon.
-
-| Measurement | Observation |
+| Measurement | Result |
 |---|---|
-| Shared holdout | **102/102 on each platform** across 8 native, 70 semantic and 24 operation cases. All platforms used the same cases. |
-| Semantic decisions | `UNKNOWN` fell from 66 to 14 out of 70, a **78.79%** net reduction versus v0.2. One previously passing case became unknown. |
-| Application code | L1 certified unchanged bodies of `transfer::has_separator`, `wallet::top_up` and `wallet::net` in annotated copies. Independent references checked their behavior. |
-| Regression | No drift across 1,473 primary G2 checks on each Unix host. Windows ran the applicable suite. |
-| Warm passing checks | Median latency rose **0.8% to 5.1%** across two batches per host. Linux and macOS used v0.2.1 as the baseline. Windows used M1 (`362fda9 --rules v0.2`) because v0.2.1 could not validate the SDK path there. |
+| 144 shared cases on three hosts | 432/432 matched the independent expectations |
+| Four rule sets on Linux and macOS | 4,016/4,016 regression checks and 42/42 versioned replay and rejection checks |
+| Warm previews, one or two candidates | Median time fell 64.9%–85.6% versus v0.3.0 on the same host |
+| Mixed workspace with L2 | Median time fell 55.4%–86.5% with reuse enabled versus disabled on the same candidate |
+| Hand-maintained L2 adapter lines, three examples | 186 to 81, down 56.45%. Undeclared behavior still requires a reference model or separate tests. |
 
-Two limits matter in daily use. Warm checks with one or two resource candidates took **about 3–7 seconds** at the median due to isolated rebuilds. Prefer `--no-suggestions` for frequent checks. Safe build reuse is a priority. Repeated dynamic arithmetic on a single path can exhaust `DYNAMIC_LIMIT` and return `UNKNOWN` even for safe code.
+**Limits.** Fully cold single-candidate runs cost 6.91%–15.33% more while populating the pool, within the registered limit. The Mac monitor saw external compilation in 31/1,252 samples during the early cold and native-cache PASS phases. All samples were retained. Only GitHub Releases distributes source and prebuilt archives. No crates.io publication is included. Internal phase timing in `worker.rs` is deferred beyond 0.4.0.
 
 [Architecture and boundaries](docs/architecture.md) · [CLI and protocol](docs/protocol.md) · [Build and test](docs/build.md) · [Changelog](CHANGELOG.md) · *Detailed guides are in Chinese.*
 

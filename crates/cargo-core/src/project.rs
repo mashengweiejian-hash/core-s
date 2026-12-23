@@ -9,13 +9,16 @@ use std::{
 use Error::{Blocked, Fault};
 
 pub struct Project {
+    pub policy: Option<crate::governance::Policy>,
     pub root: PathBuf,
+    pub materials: BTreeMap<String, PathBuf>,
     pub units: BTreeMap<String, Unit>,
     pub features: BTreeMap<String, BTreeSet<String>>,
     pub pinned: BTreeSet<PathBuf>,
     pub target: PathBuf,
     pub graph: String,
     pub replacements: Value,
+    pub bindings: crate::binding::Bindings,
     pub extra: BTreeSet<PathBuf>,
     pub adapters: BTreeMap<String, (String, String, PathBuf)>,
 }
@@ -36,23 +39,47 @@ impl Project {
     pub fn load(m: &Value, o: &Options) -> Result<Self> {
         let root = PathBuf::from(text(&m["workspace_root"])?);
         let members = array(&m["workspace_members"])?;
+        let proposed = &m["metadata"]["core"]["trusted_boundary"];
+        let declared = &m["metadata"]["core"]["l2_bindings"];
+        if !o.agent_v3
+            && (!declared.is_null()
+                || !proposed.is_null()
+                || m["metadata"]["core"]["mixed"] == true)
+        {
+            return Err(Blocked("REQUIRES_CORE_AGENT_V3"));
+        }
+        let bindings = crate::binding::parse(declared)?;
+        let policy = o
+            .agent_v3
+            .then(|| crate::governance::Policy::load(m, o))
+            .transpose()?;
         let mut units = BTreeMap::new();
         let mut pinned_files = BTreeSet::new();
         let mut extra = BTreeSet::new();
         let mut adapters = BTreeMap::new();
         let mut cli = BTreeSet::new();
         let mut sdk = crate::trust::Sdk::default();
+        let mut materials = BTreeMap::new();
         let mut macro_id = None;
         let mut trusted = BTreeMap::new();
         let mut names = BTreeSet::new();
         let mut built_features = BTreeMap::new();
         for package in array(&m["packages"])? {
             let id = text(&package["id"])?;
+            if o.rules == core_engine::Rules::V04 && !members.contains(&package["id"]) {
+                let dir = Path::new(text(&package["manifest_path"])?)
+                    .parent()
+                    .ok_or(Fault("BAD_MANIFEST"))?;
+                materials.insert(id.to_owned(), dir.to_owned());
+            }
             if crate::trust::registry(package) {
                 trusted.insert(id, text(&package["name"])?);
                 continue;
             }
             if !members.contains(&package["id"]) {
+                if policy.as_ref().is_some_and(|p| p.external.contains(id)) {
+                    continue;
+                }
                 sdk.add(package, id, &mut pinned_files)?;
                 trusted.insert(id, text(&package["name"])?);
                 if package["name"] == "core-contracts" && macro_id.replace(id).is_some() {
@@ -132,6 +159,9 @@ impl Project {
         sdk.validate(nodes)?;
         for node in nodes {
             let id = text(&node["id"])?;
+            if policy.as_ref().is_some_and(|p| p.external.contains(id)) {
+                continue;
+            }
             if cli.contains(id) {
                 for edge in array(&node["deps"])? {
                     if !units.contains_key(text(&edge["pkg"])?) {
@@ -169,11 +199,41 @@ impl Project {
                     units.get_mut(id).unwrap().contract_macro = true;
                     continue;
                 }
-                let name = units
-                    .get(to)
-                    .ok_or(Blocked("NON_WORKSPACE_EDGE"))?
-                    .name
-                    .clone();
+                let name = if policy.as_ref().is_some_and(|p| p.external.contains(to)) {
+                    if matches!(
+                        alias,
+                        "Box"
+                            | "drop"
+                            | "Option"
+                            | "Result"
+                            | "Some"
+                            | "Ok"
+                            | "None"
+                            | "Err"
+                            | "Drop"
+                            | "panic"
+                            | "u8"
+                            | "u16"
+                            | "u32"
+                            | "u64"
+                            | "usize"
+                            | "i8"
+                            | "i16"
+                            | "i32"
+                            | "i64"
+                            | "isize"
+                            | "bool"
+                    ) {
+                        return Err(Blocked("AMBIGUOUS_DEPENDENCY"));
+                    }
+                    format!("@{alias}")
+                } else {
+                    units
+                        .get(to)
+                        .ok_or(Blocked("NON_WORKSPACE_EDGE"))?
+                        .name
+                        .clone()
+                };
                 if matches!(alias, "std" | "core" | "core_contracts")
                     || units
                         .get_mut(id)
@@ -216,6 +276,9 @@ impl Project {
             units.retain(|_, u| keep.contains(&u.name));
         }
         Ok(Self {
+            policy,
+            bindings,
+            materials,
             root,
             units,
             features: built_features,

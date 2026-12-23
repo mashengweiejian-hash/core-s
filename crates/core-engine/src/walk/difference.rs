@@ -12,6 +12,7 @@ pub(super) struct Domain {
     names: BTreeMap<String, usize>,
     d: Vec<Vec<i128>>,
     generation: usize,
+    index: BTreeMap<Operation, (String, Point)>,
     sums: Vec<sums::Sum>,
     revisions: usize,
 }
@@ -21,13 +22,25 @@ impl Default for Domain {
             names: BTreeMap::new(),
             d: vec![vec![0]],
             generation: 0,
+            index: BTreeMap::new(),
             sums: vec![],
             revisions: 0,
         }
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+// A coordinate is scoped to one path. An assignment creates a new version.
+// No text keys, branch joins, commutation or reuse of an overflow verdict.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Operation {
+    pub x: Point,
+    pub y: Point,
+    pub sub: bool,
+    pub mode: super::numbers::arithmetic::Mode,
+    pub bounds: (i128, i128),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Point {
     pub index: usize,
     pub offset: i128,
@@ -38,6 +51,41 @@ impl Point {
     }
 }
 impl Domain {
+    pub fn forget_operations(&mut self) {
+        self.index.clear();
+    }
+    #[cfg(test)]
+    pub fn relation_count(&self) -> usize {
+        self.sums.len()
+    }
+
+    pub fn result(
+        &mut self,
+        key: Operation,
+        range: (i128, i128),
+        indexed: bool,
+    ) -> Result<(String, Point), &'static str> {
+        if let Some(found) = indexed.then(|| self.index.get(&key)).flatten().cloned() {
+            self.restrict(found.1, Point::constant(0), range)?;
+            self.close_sums()?;
+            return Ok(found);
+        }
+        let name = self.fresh(if key.sub { "difference" } else { "sum" });
+        let z = Point {
+            index: self.intern(&name, range.0, range.1)?,
+            offset: 0,
+        };
+        // For subtraction, x-y=z means z+y=x, also when y is negative.
+        if key.sub {
+            self.sum(z, key.y, key.x)?
+        } else {
+            self.sum(key.x, key.y, z)?
+        }
+        if indexed {
+            self.index.insert(key, (name.clone(), z));
+        }
+        Ok((name, z))
+    }
     pub fn fresh(&mut self, name: &str) -> String {
         self.generation += 1;
         format!("@{}:{name}", self.generation)

@@ -124,6 +124,7 @@ impl Machine<'_> {
         {
             return unknown(l.span(), "LOOP_CARRIED_STATE");
         }
+        self.s.domain.forget_operations();
         Ok(stop)
     }
     pub(super) fn range_loop(&mut self, f: &Function, l: &ExprForLoop) -> Run {

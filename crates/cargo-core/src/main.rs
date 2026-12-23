@@ -1,5 +1,8 @@
 mod agent;
+mod binding;
 mod build;
+mod evidence;
+mod governance;
 mod l2;
 mod native;
 mod options;
@@ -27,12 +30,14 @@ struct Session {
     analysis: Analysis,
     change: Value,
     stale: bool,
+    workspace: Option<std::path::PathBuf>,
     level_two: Option<l2::Outcome>,
+    preview: preview::Output,
 }
 impl Session {
     fn run(&mut self, o: &Options) -> Result<()> {
         let mut p = build::metadata(o)?;
-        let store = if o.cold {
+        let store = if o.cold || o.agent_v3 {
             None
         } else {
             Some(store::Store::open(&p.target, &p.root)?)
@@ -45,6 +50,7 @@ impl Session {
         p = next;
         let tools = snapshot::Toolchain::detect(o)?;
         let s = p.snapshot(&tools)?;
+        self.workspace = Some(p.root.clone());
         self.id.clone_from(&s.id);
         if o.snapshot.as_ref().is_some_and(|want| *want != s.id) {
             return Err(Error::Blocked("STALE"));
@@ -61,13 +67,38 @@ impl Session {
                 &s.sources,
                 &prior["database"],
                 o.rules,
-                o.agent_v2
-                    .then(|| core_engine::Advice::Discover(p.replacements.clone())),
+                if o.agent_v3 {
+                    {
+                        let rows = s.binding["governance"]["entries"].clone();
+                        Some(if o.command == "check" {
+                            core_engine::Advice::Mixed(
+                                rows,
+                                Box::new(core_engine::Advice::Discover(p.replacements.clone())),
+                            )
+                        } else {
+                            core_engine::Advice::Inventory(rows)
+                        })
+                    }
+                } else {
+                    o.agent_v2
+                        .then(|| core_engine::Advice::Discover(p.replacements.clone()))
+                },
                 r,
             );
+            if let Err(e) = binding::validate(&p, &s, &self.analysis.database) {
+                // Discovery results have not been verified. Never send them to a client.
+                for d in &mut r.diagnostics {
+                    if d.get("available_operations").is_some() {
+                        d["available_operations"] = json!([]);
+                        d["operations_status"] =
+                            json!(if o.disabled { "disabled" } else { "incomplete" });
+                    }
+                }
+                return Err(e);
+            }
         }
-        if o.rules.supports_v2() {
-            preview::verify(&p, o, &s, &tools, r, &mut self.analysis);
+        if (!o.agent_v3 || o.command == "check") && o.rules.supports_v2() {
+            self.preview = preview::verify(&p, o, &s, &tools, r, &mut self.analysis);
         }
         let end = build::metadata(o).map_err(|_| Error::Blocked("STALE"))?;
         if end.target != p.target
@@ -80,7 +111,8 @@ impl Session {
             return Err(Error::Blocked("STALE"));
         }
         let a = &mut self.analysis;
-        let success = !a.database.is_null()
+        let success = (!o.agent_v3 || a.database["inventory"]["coverage"]["U"] == 0)
+            && !a.database.is_null()
             && r.roots > 0
             && r.diagnostics.iter().all(|v| v["severity"] == "warning");
         if a.stats.is_null() {
@@ -143,7 +175,7 @@ fn main() -> ExitCode {
     let argv = args.strip_prefix(&["core".to_owned()]).unwrap_or(&args);
     if argv.len() == 1 && matches!(argv[0].as_str(), "--version" | "-V") {
         println!(
-            "cargo-core {} (rules v0.3 default, v0.1 and v0.2 opt-in)",
+            "cargo-core {} (rules v0.4 default, v0.1, v0.2 and v0.3 opt-in)",
             env!("CARGO_PKG_VERSION")
         );
         return ExitCode::SUCCESS;
@@ -155,7 +187,11 @@ fn main() -> ExitCode {
     let o = match Options::parse() {
         Ok(o) => {
             if let Err(e) = job.run(&o) {
-                job.error(e);
+                if o.agent_v3 && o.snapshot.is_some() && matches!(e, Error::Blocked(_)) {
+                    job.error(Error::Blocked("STALE"));
+                } else {
+                    job.error(e);
+                }
             }
             o
         }
@@ -167,6 +203,9 @@ fn main() -> ExitCode {
             }
         }
     };
+    if o.agent_v3 {
+        return evidence::finish(job, &o);
+    }
     let (mut code, mut body) = job.report.finish(&job.id);
     if o.agent_v2 {
         body["schema"] = json!("core.agent.v2");
@@ -175,7 +214,15 @@ fn main() -> ExitCode {
     if job.stale {
         body["status"] = json!("STALE");
     } else if o.stats {
+        // Extension data belongs to this response, after commit/revoke.
+        // A blocked preflight retains the legacy null cache.
         body["cache"] = job.analysis.stats;
+        if let Some(advice) = job.preview.advice {
+            body["cache"]["advice"] = advice;
+        }
+        if o.preview_stats {
+            body["preview_cache"] = Value::Array(job.preview.stages);
+        }
     }
     if matches!(o.command.as_str(), "verify" | "replay") {
         body["l1"] = json!({"status":body["status"],"snapshot":job.id});

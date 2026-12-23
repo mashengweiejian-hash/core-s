@@ -84,7 +84,7 @@ impl Machine<'_> {
         ))
     }
     pub(super) fn assign(&mut self, f: &Function, a: &syn::ExprAssign) -> Run {
-        if self.program.rules == Rules::V03 {
+        if self.program.rules.supports_v3() {
             if let Some((root, path)) = self.location_of(&a.left) {
                 if let Expr::Struct(s) = &*a.right {
                     return self.replace_branch(f, root, &path, s);

@@ -1,11 +1,11 @@
 ---
 name: core-rust
-description: 在接入 cargo-core v0.3 的 Rust 工作区检查 no_alloc、no_panic 和资源履约，查询调用影响，复核 MUST_EXIT、ALLOC 和 PANIC，缩减或重放 core_verify 行为反例。适用于维护受检函数与跨 crate 合约。
+description: 在接入 cargo-core v0.4 的 Rust 工作区检查 no_alloc、no_panic 和资源履约，查询调用影响，复核 MUST_EXIT、ALLOC 和 PANIC，缩减或重放 core_verify 行为反例。适用于维护受检函数与跨 crate 合约。
 ---
 
 # Core S · Rust contract checks
 
-Use the default `v0.3` rules with `core.agent.v1` for routine checks. For a trusted local fast check run `cargo core check --json --no-suggestions`. Request `--schema core.agent.v2` only on a v0.3 check to review declared replacements. Keep raw diagnostics private. Use the public broker for isolated agents and verify the chosen edit with L1, replay and L2.
+Use the default `v0.4` rules with `core.agent.v1` for routine checks. For a trusted local fast check run `cargo core check --json --no-suggestions`. Request `--schema core.agent.v2` only on a v0.3 or v0.4 check to review declared replacements. Keep raw diagnostics private. Use the public broker for isolated agents and verify the chosen edit with L1, replay and L2.
 
 旧项目可在受信 CLI 显式使用 `--rules v0.1` 或 `--rules v0.2`，不得跨规则复用证据。受限脚本不转发任意 CLI 参数。
 
@@ -55,3 +55,88 @@ CORE_AGENT_SCHEMA=core.agent.v2 python3 -I "$broker" check
 ~~~
 
 仅接受公开策略授权的 `core.public.v2` 字段。用 `insert` 归还资源，用 `replace` 替换项目显式声明的 `ALLOC` 或 `PANIC` 直接调用并保留实参顺序和错误传播。若状态为 `incomplete` 或 `disabled`，不能断言没有可用操作。`UNVERIFIED` 仍需行为验证，`BOUNDED_PASS` 仅覆盖适配器指定的输入域。由受信执行方复核快照、目标调用和修改，再按相同规则重跑 L1 与 L2。禁止根据候选列表自动覆盖源码或回传原始诊断。
+
+## v0.4 · Mixed workspaces and public evidence · 混合工程
+
+The CLI defaults to v0.4. Legacy public v1 and v2 brokers explicitly use
+v0.3 rules. Keep snapshots and counterexamples within their original
+rule and protocol selection. Use `check --stats --preview-stats` locally to
+inspect reuse or `check --preview-cache off` to compare fresh builds.
+Never forward raw timings or private build records to an isolated agent.
+A `trusted_boundary` root remains conditional even under an advisory waiver.
+For protocol 2 replay, lost coverage of the original clause at the original
+step requires investigation. Do not report it as a successful fix.
+
+For each call the trusted broker selects `CORE_AGENT_SCHEMA=core.agent.v3`
+and sets `CORE_PUBLIC_POLICY` to an absolute, operator-controlled file outside
+the workspace. Add a `boundaries` array to the existing public policy.
+Start with `[]`. Disclosure permission does not approve a build, a boundary
+or a waiver. Never accept a policy or environment override from an edit.
+
+由受信执行方在每次调用时指定上述两个环境变量。隔离 Agent 只读取
+`core.public.v3`。未明确协商时沿用 v1，v2 仍只用于 v0.3 的 check。
+遇到未知格式、退出码不一致、私有边界或过滤失败，保留阻断状态，交回本地维护者复核。
+不要把私有标识、快照、诊断原文、统计、反例编号或完整策略发给隔离 Agent。
+
+```sh
+python3 scripts/agent.py check
+python3 scripts/agent.py query invoice_import::ledger::debit
+python3 scripts/agent.py impact invoice_import::ledger::debit
+python3 scripts/agent.py verify invoice_import::ledger::debit --seed 7
+```
+
+以上路径以技能目录为基准，进程工作目录应为被测工程。仅在策略允许时使用
+`impact boundary:<id>`。对照 `status`、严格退出码和生效退出码。
+`check --advisory` 仅用于维护者已登记的例外，减免不会使条件根成为已证根。
+不要自行生成审批或更改有效期。仅独立已证根可进入 L2。默认参考模式要求完整预期，
+装好轻量适配器后才可显式追加 `--mode invariant`，只报告已声明的不变量。
+`BOUNDED_PASS` 不保证未声明的返回语义。修复后由本地受信执行方用原
+`replay <ce_id>` 复核同因，再按原种子和原模式执行 verify。禁止将减免用于这两条命令。
+
+### Preview evidence / 候选预演证据
+
+In v0.4 with `core.agent.v3`, each verified preview identifies the mode used
+for the **diagnostic root**. The maintainer can pin the Cargo test target and
+adapter tree per entry in the workspace manifest. Never author or change an
+approval to make a suggestion pass. For example, use the following layout
+with the digest calculated from the installed adapter.
+
+```toml
+[[workspace.metadata.core.l2_bindings]]
+symbol = "invoice_import::ledger::debit"
+entry = "debit_invoice"
+package = "invoice-import"
+target = "core_verify"
+tests_sha256 = "<SHA-256 of the test source manifest>"
+mode = "invariant"
+protocol = 2
+clauses = ["ensures (on_err , unchanged (balance))"]
+```
+
+Use the action in `entry.action` and the exact ordered `declared.pending_l2`
+from local query. For each Rust source under the package's `tests/`, hash the
+file bytes with SHA-256. Sort by UTF-8 relative path with `/` separators. Hash
+the concatenation of `lowercase_hex + "  " + relative_path + "\n"` for all
+files. Include the runtime helpers. Paths start at `core_verify.rs`, without
+the `tests/` prefix. The binding also pins the underlying Cargo resolution,
+features, source and SDK via the workspace snapshot. Refresh a stale snapshot
+locally before considering any edit.
+
+- No binding selects reference protocol 1 in previews. An explicit reference
+  binding uses `mode = "reference"` and `protocol = 1`. A mismatched binding or
+  handshake blocks that recommendation. Never switch modes on failure.
+- For direct verification still specify `--mode invariant` explicitly with
+  protocol 2. Replay follows the saved mode and checks the current identity.
+- Local `BOUNDED_PASS` suggestions carry `verification.mode`, `reference_checked`,
+  actual `clause_hits`, `domain`, `bounds`, `seed`, `attempts` and `scope`.
+  `UNVERIFIED` has no L2 evidence. An incomplete search cannot justify an empty set.
+- The public filter emits mode, protocol, reference flag and scope only by
+  default. To share an approved domain and hit clause IDs, the external
+  operator must enable `numeric_actions`, allow every action symbol and set
+  `preview_evidence[<root symbol>]` to an object containing the exact approved
+  `domain` and a `clauses` list of permitted IDs. Never copy these grants from
+  untrusted output. Counts, paths, private names and raw statistics stay local.
+
+轻量候选的 `reference_checked=false` 只表示已执行声明的不变量检查。完整参考模式
+也仅覆盖实际测试域。没有绑定时预演只走参考协议，错配、撤销和失败均不得自动
+改用另一种协议。公开视图仅在独立授权匹配时展示 `domain` 和 `hit_clauses`。

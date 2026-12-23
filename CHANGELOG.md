@@ -1,5 +1,47 @@
 # Changelog · 变更记录
 
+## 0.4.0
+
+### English
+
+Core S 0.4.0 brings path-sensitive Rust contracts into mixed-dependency crates. Keep the DTOs and serialization in the same package as your checked state machine. In [invoice-import](examples/invoice-import), three roots are independently verified. The fourth, `pricing::quote`, depends on an explicitly approved `trusted_boundary` and stays **CONDITIONAL** (strict exit 2). A build approval alone never proves a call safe.
+
+- The CLI now defaults to `v0.4` rules. Pin `--rules v0.1`, `--rules v0.2` or `--rules v0.3` for older decisions. The default JSON view stays `core.agent.v1`. Opt into `core.agent.v3` for mixed workspaces, per-root evidence, invariant verification and advisory checks. The broker retains public v1/v2 and negotiates `core.public.v3` per request.
+- Reuse reviewed dependencies in isolated previews. Use `check --stats --preview-stats` for measurements or `--preview-cache off` for a cold preview. Passing paths do no extra candidate builds. Repeated arithmetic facts share a budget slot only while operand identities remain valid.
+- `verify --mode invariant` tests declared properties without a mirror model. `l2_bindings` pins the adapter for suggestions. No fallback occurs after a protocol mismatch. `--advisory` changes the effective check exit only for explicitly approved exceptions. It cannot create a proof.
+
+[M4 batch H](https://github.com/mashengweiejian-hash/core-s/actions/runs/51308602999) tested candidate `6bb27ce` with explicit v0.4 rules before the release switch. Linux and Windows used GitHub Actions. Apple Silicon macOS ran locally. These are fixture results, not a performance guarantee for other projects.
+
+| Measurement | Result |
+|---|---|
+| 144 shared cases on three hosts | 432/432 matched the independent expectations |
+| Four rule sets on Linux and macOS | 4,016/4,016 regression checks and 42/42 versioned replay and rejection checks |
+| Warm previews, one or two candidates | Median time fell 64.9%–85.6% versus v0.3.0 on the same host |
+| Mixed workspace with L2 | Median time fell 55.4%–86.5% with reuse enabled versus disabled on the same candidate |
+| Hand-maintained L2 adapter lines, three examples | 186 to 81, down 56.45%. Undeclared behavior still requires a reference model or separate tests. |
+
+**Limits.** Fully cold single-candidate runs cost 6.91%–15.33% more while populating the pool, within the registered limit. The Mac monitor saw external compilation in 31/1,252 samples during the early cold and native-cache PASS phases. All samples were retained. Only GitHub Releases distributes source and prebuilt archives. No crates.io publication is included. Internal phase timing in `worker.rs` is deferred beyond 0.4.0.
+
+### 简体中文
+
+Core S 0.4.0 支持在混合依赖的 Rust 包里检查契约。状态机可以和 DTO、序列化代码共存。[invoice-import](examples/invoice-import) 的四个入口中，三个独立通过静态检查。`pricing::quote` 依赖显式审批的 `trusted_boundary`，仍为 **CONDITIONAL**，严格退出码为 2。构建许可不会为外部调用背书。
+
+- 默认规则切换至 `v0.4`，可用 `--rules v0.1`、`--rules v0.2` 或 `--rules v0.3` 复现旧判定。默认 JSON 视图仍为 `core.agent.v1`。混合工程、逐根证据、轻量验证与软门禁使用 `core.agent.v3`。公开过滤器保留 v1/v2，按次协商 `core.public.v3`。
+- 隔离预演复用已审依赖。`check --stats --preview-stats` 查看耗时，`--preview-cache off` 关闭复用。通过路径不额外构建候选。重复算术事实只在操作数身份不变时共用预算。
+- `verify --mode invariant` 无需镜像参考模型，只核验声明的性质。`l2_bindings` 固定建议所用的适配器，协议错配不会降级。`--advisory` 只调整获批例外的实际检查退出码，不能产生证明。
+
+[M4 H 批](https://github.com/mashengweiejian-hash/core-s/actions/runs/51308602999) 在发版切换前针对候选 `6bb27ce` 显式使用 v0.4 规则。Linux 与 Windows 来自 GitHub Actions，Apple Silicon macOS 在本机实测。结果仅适用于这些试件，其他工程需独立测量。
+
+| 测量项 | 结果 |
+|---|---|
+| 三端共享 144 题 | 432/432 次执行符合独立预期 |
+| Linux 与 macOS 的四版本对照 | 4,016/4,016 回归无漂移，42/42 版本化重放与拒绝校验通过 |
+| 单、双候选热检 | 同机对照 v0.3.0，耗时中位数降低 64.9%–85.6% |
+| 绑定 L2 的混合工程 | 同一候选开关复用对照，耗时中位数降低 55.4%–86.5% |
+| 三工程 L2 适配器手工维护行数 | 186 降至 81，减少 56.45%。未声明的行为仍需参考模型或独立测试。 |
+
+**局限。** 首次建池使全冷单候选耗时增加 6.91%–15.33%，在预登记上限内。Mac 早段全冷和保留原生缓存的 PASS 阶段，监测记录有 31/1,252 次采样发现外部编译活动。全部样本保留。当前仅通过 GitHub Releases 分发源码和预编译包，未上架 crates.io。`worker.rs` 内部阶段计时诊断留待 0.4.0 之后处理。
+
 ## 0.3.0
 
 ### English

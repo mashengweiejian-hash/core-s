@@ -2,12 +2,12 @@
 use super::*;
 use syn::{punctuated::Punctuated, Expr, Meta, Token};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Clause {
-    name: String,
-    outcome: String,
-    field: String,
-    expected: Option<Value>,
+    pub(super) name: String,
+    pub(super) outcome: String,
+    pub(super) field: String,
+    pub(super) expected: Option<Value>,
 }
 fn terms(m: &Meta) -> Option<Vec<Meta>> {
     Some(
@@ -97,6 +97,7 @@ fn differences(a: &Value, b: &Value, prefix: &str, out: &mut BTreeSet<String>) {
     }
 }
 
+#[derive(Clone)]
 pub struct Judge<'a> {
     pub subject: &'a str,
     pub domain: &'a Domain,
@@ -106,9 +107,15 @@ pub struct Judge<'a> {
 }
 impl Judge<'_> {
     pub fn complete(&self) -> bool {
+        if self.domain.protocol == 2 {
+            return crate::invariant::complete(self);
+        }
         self.clauses.iter().all(|c| self.hits.contains_key(&c.name))
     }
     pub fn inspect(&mut self, seq: &Sequence, rows: &Value) -> Result<Option<Value>> {
+        if self.domain.protocol == 2 {
+            return crate::invariant::inspect(self, seq, rows);
+        }
         let steps = rows
             .as_array()
             .filter(|x| x.len() == seq.len())

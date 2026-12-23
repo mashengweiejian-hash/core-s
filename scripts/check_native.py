@@ -126,7 +126,7 @@ def check(parent):
             result = f.result()
             require(result["snapshot"] == snap and result["status"] == "PASS", "concurrent reader")
         snapshots = [pool.submit(t.core, "check", "--rules", v, "--cold")
-                     for v in ("v0.2", "v0.3")]
+                     for v in ("v0.2", "v0.4")]
         ids = {f.result()["snapshot"] for f in snapshots}
         require(len(ids) == 2 and snap in ids, "cross-snapshot channels")
     state, = root.glob("*/state.json")

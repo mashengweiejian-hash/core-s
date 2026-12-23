@@ -16,12 +16,12 @@ impl Machine<'_> {
                     _ => Ok(v.clone()),
                 };
             }
-            if key == "None" && self.program.rules != Rules::V03 {
+            if key == "None" && !self.program.rules.supports_v3() {
                 return Ok(Val::sum("None", Val::Unit));
             }
         }
         if let Ok(id) = self.program.resolve(&f.module, &p.path) {
-            if self.program.rules == Rules::V03 {
+            if self.program.rules.supports_v3() {
                 if id == "::Option::None" {
                     return Ok(Val::sum("None", Val::Unit));
                 }
@@ -127,8 +127,8 @@ impl Machine<'_> {
                     .push(format!("?@{} {}", t.span().start().line, v.label()));
                 match v {
                     Val::Sum("Ok", payload) => Ok(*payload),
-                    Val::Sum("Some", payload) if self.program.rules == Rules::V03 => Ok(*payload),
-                    Val::Sum("None", _) if self.program.rules == Rules::V03 => {
+                    Val::Sum("Some", payload) if self.program.rules.supports_v3() => Ok(*payload),
+                    Val::Sum("None", _) if self.program.rules.supports_v3() => {
                         self.s.insertion = Some((t.span(), "try"));
                         Err(Signal::Return(v))
                     }
@@ -162,7 +162,7 @@ impl Machine<'_> {
                 {
                     match self.eval(f, &u.expr)? {
                         Val::Int(n) => Ok(Val::Int(n)),
-                        Val::Record(_) if self.program.rules == Rules::V03 => {
+                        Val::Record(_) if self.program.rules.supports_v3() => {
                             let Some((id, name)) = self.referent(&u.expr) else {
                                 return unknown(u.span(), "DEREFERENCE");
                             };
@@ -259,7 +259,7 @@ impl Machine<'_> {
             return unknown(m.span(), "GENERIC_METHOD");
         }
         let name = m.method.to_string();
-        if self.program.rules == Rules::V03 {
+        if self.program.rules.supports_v3() {
             match name.as_str() {
                 "any" => return self.window_any(f, m),
                 "try_fold" => return self.try_fold(f, m),
@@ -377,7 +377,7 @@ impl Machine<'_> {
                     return unknown(at, "INTEGER_ARGUMENT");
                 };
                 if !used
-                    && self.program.rules == Rules::V03
+                    && self.program.rules.supports_v3()
                     && matches!(name.as_str(), "checked_add" | "checked_sub")
                     && !b.narrowed(&self.s).exact()
                     && !(name == "checked_add" && n.narrowed(&self.s).exact())

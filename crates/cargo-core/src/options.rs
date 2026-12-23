@@ -16,12 +16,18 @@ pub struct Options {
     pub release: bool,
     pub cold: bool,
     pub stats: bool,
+    pub preview_stats: bool,
     pub rules: core_engine::Rules,
+    pub shadow_owners: std::collections::BTreeMap<String, String>,
     pub preview_target: Option<std::path::PathBuf>,
     pub allowed: std::collections::BTreeSet<String>,
     pub seed: Option<u64>,
     pub agent_v2: bool,
+    pub agent_v3: bool,
+    pub invariant: bool,
+    pub advisory: bool,
     pub disabled: bool,
+    pub cache_off: bool,
     pub limit: Option<usize>,
     pub timeout_ms: Option<u64>,
     pub policy: Option<serde_json::Value>,
@@ -62,6 +68,10 @@ impl Options {
                     rules = true;
                     o.rules = core_engine::Rules::parse(&value()?).ok_or(Fault("BAD_RULES"))?;
                 }
+                "--mode" if o.command == "verify" && !o.invariant && value()? == "invariant" => {
+                    o.invariant = true
+                }
+                "--advisory" if o.command == "check" && !o.advisory => o.advisory = true,
                 "--json" if !json => json = true,
                 "--workspace" if !workspace && o.package.is_none() => workspace = true,
                 "-p" | "--package" if !workspace && o.package.is_none() => {
@@ -87,7 +97,12 @@ impl Options {
                 "--allow-operation" => {
                     o.allowed.insert(value()?);
                 }
-                "--schema" if !o.agent_v2 && value()? == "core.agent.v2" => o.agent_v2 = true,
+                "--schema" if !o.agent_v2 && !o.agent_v3 => match value()?.as_str() {
+                    "core.agent.v2" => o.agent_v2 = true,
+                    "core.agent.v3" => o.agent_v3 = true,
+                    _ => return Err(Fault("BAD_ARGUMENT")),
+                },
+                "--preview-cache" if !o.cache_off && value()? == "off" => o.cache_off = true,
                 "--no-suggestions" => o.disabled = true,
                 "--preview-limit" if o.limit.is_none() => {
                     o.limit = Some(
@@ -112,15 +127,29 @@ impl Options {
                         Some(serde_json::from_str(&value()?).map_err(|_| Fault("BAD_POLICY"))?);
                 }
                 "--stats" => o.stats = true,
+                "--preview-stats" if !o.preview_stats => o.preview_stats = true,
                 "--cold" => o.cold = true,
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
         }
-        if (o.agent_v2 || o.disabled)
-            && (o.rules != core_engine::Rules::V03 || o.command != "check")
-            || (!o.agent_v2 && (o.limit.is_some() || o.policy.is_some() || o.timeout_ms.is_some()))
+        if ((o.invariant || o.advisory) && !o.agent_v3)
+            || o.agent_v3 && o.rules != core_engine::Rules::V04
         {
             return Err(Fault("AGENT_VERSION"));
+        }
+        if (o.agent_v2 || o.disabled) && (!o.rules.supports_v3() || o.command != "check")
+            || (!(o.agent_v2 || (o.agent_v3 && o.command == "check"))
+                && (o.limit.is_some() || o.policy.is_some() || o.timeout_ms.is_some()))
+        {
+            return Err(Fault("AGENT_VERSION"));
+        }
+        if o.cache_off && (o.rules != core_engine::Rules::V04 || o.command != "check") {
+            return Err(Fault("PREVIEW_CACHE"));
+        }
+        if o.preview_stats
+            && (!o.stats || o.rules != core_engine::Rules::V04 || o.command != "check")
+        {
+            return Err(Fault("PREVIEW_STATS"));
         }
         if !json {
             return Err(Fault("EXPECTED_JSON"));
@@ -131,7 +160,11 @@ impl Options {
         Ok(o)
     }
     pub fn selection(&self) -> serde_json::Value {
-        json!({"rules":self.rules.name(),"package":self.package,"target":self.target,"features":self.features,
-            "profile":if self.release{"release"}else{"dev"}})
+        let mut value = json!({"rules":self.rules.name(),"package":self.package,"target":self.target,"features":self.features,
+            "profile":if self.release{"release"}else{"dev"}});
+        if self.agent_v3 {
+            value["schema"] = json!("core.agent.v3");
+        }
+        value
     }
 }

@@ -86,9 +86,12 @@ impl Shadow {
     pub fn rebind(&self, p: &Project, o: &Options) -> Option<Project> {
         let q = build::metadata(o).ok()?;
         if q.root != self.0
+            || (o.agent_v3 && q.policy.as_ref()?.contracts != p.policy.as_ref()?.contracts)
             || q.units.len() != p.units.len()
             || q.replacements != p.replacements
-            || (o.agent_v2 && Some(&q.target) != o.preview_target.as_ref())
+            || q.bindings != p.bindings
+            || ((o.agent_v2 || o.rules == core_engine::Rules::V04)
+                && Some(&q.target) != o.preview_target.as_ref())
         {
             return None;
         }

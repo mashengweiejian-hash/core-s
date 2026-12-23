@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 from e2e import Trial, require
 
-VERSIONS = ("v0.1", "v0.2", "v0.3")
+VERSIONS = ("v0.1", "v0.2", "v0.3", "v0.4")
 
 
 def check(parent):
@@ -18,7 +18,7 @@ def check(parent):
         snapshots[rules] = doc["snapshot"]
     require(len(set(snapshots.values())) == len(VERSIONS), "snapshot collision")
     default = t.core("check")
-    require(default["schema"] == "core.agent.v1" and default["snapshot"] == snapshots["v0.3"],
+    require(default["schema"] == "core.agent.v1" and default["snapshot"] == snapshots["v0.4"],
             "default rule or JSON schema drift")
     fast = t.core("check", "--no-suggestions")
     extended = t.core("check", "--schema", "core.agent.v2", "--no-suggestions")
@@ -39,7 +39,7 @@ def check(parent):
                 and hit["result"]["evidence"] == "verified", "same rule hit")
     t.core("check", "--rules", "v9", rc=3)
     t.core("check", "--rules", "v0.2", "--rules", "v0.3", rc=3)
-    print("Three rule identities, 12 stale lookups, 6 cold transitions and 6 warm hits passed")
+    print("Four rule identities, 24 stale lookups, 12 cold transitions and 12 warm hits passed")
 
 
 if __name__ == "__main__":

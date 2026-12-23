@@ -15,7 +15,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
       PYTHONUTF8: '1'
@@ -65,3 +65,28 @@ jobs:
       - name: Unix G2 history and independent cold checks
         if: runner.os != 'Windows'
         run: "$PY -B scripts/ci.py history"
+      - name: Exercise invoice-import and verify both native installers
+        if: runner.os != 'Windows'
+        run: "$PY -Bu scripts/release.py"
+      - name: Bind the native x64 linker before entering the private test account
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC installation missing' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          $env:PATH = "$bin;" + $env:PATH
+          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
+          & python -Bu scripts/release.py
+      - name: Preserve verified host bundle for release review
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && runner.os != 'macOS'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cargo-core-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/native-release/bundle
+            ${{ runner.temp }}/native-release/receipt.json

@@ -31,6 +31,10 @@ struct Identity {
 const OLD_MACRO: &str = "6c0426f3e941d40d6abbe261520b0f95ce9025ce24065beccbcd737eedbbfd7a";
 const OLD_SPEC: &str = "0d0bbe5a3a133665de2f763ebfdb2bdc21b9963328e2474daff447a9fed2c7b0";
 const MACRO_SRC: &str = "982929fd876a67f2bd05fdfe89c3edc2e36bf11caa6e9d90771586d1731d3f49";
+// The additive observation ID helper does not change SDK parsing. Keep
+// published identities and test the same reviewed source under the two
+// local compatibility manifests without admitting a new registry version.
+const OBSERVATIONS: &str = "b8d857c6559f355d3552e8dec6d7f683ef48162c5aad0145131c52fd3586c9b1";
 const SPEC_SRC: &str = "a0aaae9c9ae16251667977a77247df36d99065ad838a218300b32b2dc99cae35";
 
 struct Pair {
@@ -40,6 +44,33 @@ struct Pair {
     spec: Identity,
 }
 const PAIRS: &[Pair] = &[
+    Pair {
+        version: "0.4.0",
+        packaged: false,
+        contracts: Identity {
+            manifest: "01e49847f1a39616d14774d5d3fe305663b68ff0be99fb73d033f3e14dfe19cf",
+            source: MACRO_SRC,
+        },
+        spec: Identity {
+            manifest: "f979961b50c381c0bbaa0dbf03108b64fd57bf1e8a2e2a732c0fb7ae6f898a1e",
+            source: OBSERVATIONS,
+        },
+    },
+    // Normalized by Cargo. This pair pins the exact reviewed manifest and source,
+    // independently of whether a local registry substitutes for crates.io.
+    Pair {
+        version: "0.4.0",
+        packaged: true,
+        contracts: Identity {
+            manifest: "e9250178d466598ed407a3a97208acc9c8cf1557442603da60faccc02bbb1a80",
+            source: MACRO_SRC,
+        },
+        spec: Identity {
+            manifest: "e19d8794dcb4090ee721ad6e0eb53930b34027ccca705e6c443e290d3ea10b3e",
+            source: OBSERVATIONS,
+        },
+    },
+    // Keep both 0.3.0 layouts for prior workspaces.
     Pair {
         version: "0.3.0",
         packaged: false,
@@ -209,7 +240,11 @@ impl<'a> Sdk<'a> {
                 origin
                     && p["version"] == pair.version
                     && manifest_hash == pin.manifest
-                    && source_hash == pin.source
+                    && (source_hash == pin.source
+                        || (pin.source == SPEC_SRC
+                            && (pair.version == "0.3.0"
+                                || (!pair.packaged && matches!(pair.version, "0.2.0" | "0.2.1")))
+                            && source_hash == OBSERVATIONS))
             })
             .ok_or(Blocked("MACRO_CONTENT_MISMATCH"))?;
         if self

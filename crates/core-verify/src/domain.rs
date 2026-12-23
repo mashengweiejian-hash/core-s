@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct Domain {
     pub protocol: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invariant: Option<crate::invariant::Binding>,
     pub ops: Vec<Op>,
 }
 #[derive(Deserialize, Serialize)]
@@ -38,7 +40,11 @@ pub fn wire(seq: &Sequence) -> String {
 
 impl Domain {
     pub fn alphabet(&self, subject: &str) -> Result<Vec<Action>> {
-        if self.protocol != 1 || !self.ops.iter().any(|op| op.symbol == subject) {
+        if !matches!(
+            (self.protocol, self.invariant.is_some()),
+            (1, false) | (2, true)
+        ) || !self.ops.iter().any(|op| op.symbol == subject)
+        {
             return Err("UNBOUND_ADAPTER");
         }
         let mut names = BTreeSet::new();

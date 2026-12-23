@@ -135,7 +135,7 @@ impl Machine<'_> {
     }
 
     pub(super) fn window_panic(&self, m: &syn::Macro) -> bool {
-        self.program.rules == Rules::V03
+        self.program.rules.supports_v3()
             && self
                 .s
                 .locals

@@ -9,7 +9,7 @@ pub(crate) fn plain_sum<'a>(
     path: &'a syn::Path,
     tag: &str,
 ) -> Option<Vec<&'a Type>> {
-    if index.rules == Rules::V03 {
+    if index.rules.supports_v3() {
         let mut base = path.clone();
         base.segments.last_mut()?.arguments = PathArguments::None;
         if index.resolve(&f.module, &base).ok()? != format!("::{tag}") {
@@ -121,6 +121,12 @@ impl Machine<'_> {
         let at = sig.ident.span();
         let mut guard = BodyGuard::default();
         guard.visit_block(&f.body.block);
+        if self.program.mixed.is_some() {
+            self.s.checked.insert(id.into());
+        }
+        if self.program.mixed.is_some() && crate::inventory::touches_opaque(self.program, f) {
+            return unknown(at, "UNMODELED_TYPE_OR_DROP");
+        }
         if let Some(why) = guard.0 {
             return unknown(at, why);
         }
@@ -258,7 +264,7 @@ impl Machine<'_> {
             }
             args.push(self.eval(f, e)?);
         }
-        let constructor = if self.program.rules == Rules::V03 {
+        let constructor = if self.program.rules.supports_v3() {
             match self.program.resolve(&f.module, &p.path).as_deref() {
                 Ok("::Option::Some") => Some("Some"),
                 Ok("::Result::Ok") => Some("Ok"),
@@ -308,6 +314,9 @@ impl Machine<'_> {
             }
             return unknown(c.span(), "BOX_VALUE");
         }
+        if self.program.mixed.is_some() && target.starts_with('@') {
+            return self.external(f, &target, &args, c.span());
+        }
         let Some(g) = self.program.functions.get(&target) else {
             return unknown(c.span(), "NO_DEFINITION");
         };
@@ -324,11 +333,17 @@ impl Machine<'_> {
                 return unknown(c.span(), "MISSING_CONTRACT");
             }
         }
-        if self.program.rules == Rules::V03 {
+        if self.program.rules.supports_v3() {
             Self::check_disjoint(&args, c.span())?;
         }
         self.check_site(&target, c.span(), &args)?;
+        if self.program.mixed.is_some() {
+            self.s.callers.push(location(&f.file, c.span()));
+        }
         let result = self.invoke(&target, g, Some(args));
+        if self.program.mixed.is_some() {
+            self.s.callers.pop();
+        }
         if matches!(result, Err(Signal::Stop("PANIC" | "ALLOC", _, _))) {
             if let Some(mut site) = direct {
                 site["target"] = json!(target);
@@ -344,7 +359,7 @@ pub(super) fn payload(index: &Index, f: &Function, t: &Type) -> Option<String> {
     if simple(t) {
         return Some(quote::ToTokens::to_token_stream(t).to_string());
     }
-    if index.rules == Rules::V03 {
+    if index.rules.supports_v3() {
         if let Type::Path(p) = t {
             let id = index.resolve(&f.module, &p.path).ok()?;
             if p.qself.is_none() && index.enums.contains_key(&id) {

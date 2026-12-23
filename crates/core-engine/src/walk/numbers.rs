@@ -7,7 +7,7 @@ use super::{
 use std::cmp::Ordering::{self, Equal, Greater, Less};
 use syn::BinOp;
 
-mod arithmetic;
+pub(super) mod arithmetic;
 mod dynamic;
 mod stdlib;
 #[cfg(test)]
@@ -224,7 +224,7 @@ impl Machine<'_> {
                 return unknown(at, "ASSIGN_PLACE");
             };
             Target::Local(i)
-        } else if self.program.rules == Rules::V03 {
+        } else if self.program.rules.supports_v3() {
             let Some((id, path)) = self.location_of(&b.left) else {
                 return unknown(at, "ASSIGN_TARGET");
             };

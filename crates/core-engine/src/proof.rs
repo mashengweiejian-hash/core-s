@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Default, Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Evidence {
+    #[serde(skip)]
+    pub sites: BTreeMap<String, Value>,
     pub visited: BTreeSet<String>,
     pub edges: BTreeSet<(String, String)>,
     pub terminals: BTreeMap<String, BTreeSet<String>>,
@@ -128,13 +130,27 @@ impl Index {
                 pass.evaluate(self, &key);
             }
         }
+        let clean;
+        let eligible = if self.mixed.is_some() {
+            clean = pass
+                .proofs
+                .iter()
+                .filter(|(_, e)| e.sites.is_empty())
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            &clean
+        } else {
+            &pass.proofs
+        };
         for issues in pass.failed.values() {
             for mut issue in issues.iter().cloned() {
-                if self.rules.supports_v2() && issue["code"] == "MUST_EXIT" {
-                    self.suggest(&mut issue, &pass.proofs, &pass.failed);
+                if self.mixed.is_some() && self.replacements.is_none() {
+                    issue.as_object_mut().unwrap().remove("_witness");
+                } else if self.rules.supports_v2() && issue["code"] == "MUST_EXIT" {
+                    self.suggest(&mut issue, eligible, &pass.failed);
                 }
                 if let Some(policy) = &self.replacements {
-                    self.decorate(&mut issue, policy, &pass.proofs, &pass.failed);
+                    self.decorate(&mut issue, policy, eligible, &pass.failed);
                 }
                 r.diagnostics.push(issue);
             }
@@ -159,6 +175,42 @@ impl Index {
         let stats = json!({"executed":pass.executed,"visited":pass.visited,"reused":pass.reused,
             "invalidated":invalidated,"added":inputs.keys().filter(|k|!old.inputs.contains_key(*k)).collect::<Vec<_>>()});
         let root_ids = pass.proofs.keys().cloned().collect();
+        if self.mixed.is_some() {
+            let mut rows = summaries(
+                nodes,
+                &Ledger {
+                    roots: pass.proofs.clone(),
+                    inputs,
+                    interfaces,
+                },
+            );
+            let index = self.inventory(&mut rows, &pass.proofs, &pass.failed);
+            if self.trial.is_some() {
+                for (id, v) in &pass.proofs {
+                    rows[id]["trial_edges"] = json!(v.edges);
+                }
+            }
+            for (id, issues) in &pass.failed {
+                if issues.len() == 1
+                    && safe_debt(&self.functions[id].body)
+                    && rows[id]["evidence"] == "unknown"
+                {
+                    rows[id]["reviewable"] = json!("literal_shift");
+                }
+            }
+            // Keep the engine result fail-closed even for consumers outside the CLI.
+            r.conditional = index["coverage"]["T"] != 0;
+            if index["coverage"]["U"] != 0
+                && !r.diagnostics.iter().any(|d| d["severity"] == "unknown")
+            {
+                r.block("UNRESOLVED_EVIDENCE");
+            }
+            return Analysis {
+                root_ids,
+                database: json!({"symbols":rows,"inventory":index}),
+                stats,
+            };
+        }
         if !pass.failed.is_empty() {
             return Analysis {
                 root_ids,
@@ -232,4 +284,26 @@ fn summaries(nodes: BTreeMap<String, Node>, ledger: &Ledger) -> Value {
         rows.insert(id, s);
     }
     json!(rows)
+}
+
+// Only a literal u32 shifted by a known in-range literal qualifies. A
+// general unsupported expression may hide a call or a failing branch.
+fn safe_debt(f: &syn::ItemFn) -> bool {
+    use syn::{BinOp, Expr, Lit, Stmt};
+    let [Stmt::Expr(Expr::Binary(x), None)] = f.block.stmts.as_slice() else {
+        return false;
+    };
+    let literal = |e: &Expr| match e {
+        Expr::Lit(v) if v.attrs.is_empty() => match &v.lit {
+            Lit::Int(i) if i.suffix() == "u32" => i.base10_parse::<u32>().ok(),
+            _ => None,
+        },
+        _ => None,
+    };
+    f.sig.inputs.is_empty()
+        && f.sig.generics.params.is_empty()
+        && x.attrs.is_empty()
+        && matches!(x.op, BinOp::Shl(_) | BinOp::Shr(_))
+        && literal(&x.left).is_some()
+        && literal(&x.right).is_some_and(|r| r < 32)
 }

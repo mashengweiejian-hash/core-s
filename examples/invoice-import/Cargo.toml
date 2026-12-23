@@ -1,0 +1,49 @@
+[package]
+name = "invoice-import"
+edition = "2021"
+version = "0.4.0"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+external-hot = []
+
+[dependencies]
+core-contracts = { path = "../../crates/core-contracts", version = "=0.4.0" }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.154"
+rates = { path = "../../scripts/v04/mixed/provider", package = "exchange-quote", version = "=1.0.0" }
+
+[[test]]
+name = "core_verify"
+harness = false
+
+[workspace]
+resolver = "2"
+
+[workspace.metadata.core]
+mixed = true
+
+[[workspace.metadata.core.trusted_boundary]]
+id = "pricing.rate.v1"
+version = "1"
+owner = "billing"
+reason = "Fee schedule from an external provider"
+review = "Local operator review of the immutable provider, scalar ABI and schedule"
+expires = 1893456000
+roots = ["invoice_import::pricing::quote"]
+kind = "rust"
+source = "path"
+binding = "invoice_import::rates"
+package = "exchange-quote"
+package_version = "1.0.0"
+path = "basis"
+signature = "fn(u32)->u32"
+target = "aarch64-apple-darwin"
+no_alloc = true
+no_panic = true
+min = 0
+max = 4294967295
+result_min = 0
+result_max = 42949672
+writes = []

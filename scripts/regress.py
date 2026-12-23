@@ -104,7 +104,7 @@ def run(work, args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rules", required=True, choices=["v0.1", "v0.2", "v0.3"])
+    parser.add_argument("--rules", required=True, choices=["v0.1", "v0.2", "v0.3", "v0.4"])
     parser.add_argument("--binary", type=Path, default=shutil.which("cargo-core"))
     parser.add_argument("--part", choices=["history", "extended", "all"], default="all")
     parser.add_argument("--save", type=Path)

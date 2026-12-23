@@ -3,4 +3,4 @@ resolver="2"
 members=["amount","wallet","statement"]
 
 [workspace.dependencies]
-core-contracts = { path = "../../crates/core-contracts", version = "=0.3.0" }
+core-contracts = { path = "../../crates/core-contracts", version = "=0.4.0" }

@@ -127,6 +127,15 @@ impl Index {
                     block(r, "INVALID_ENTRY");
                     continue;
                 }
+                if self.mixed.is_some()
+                    && matches!(&item, Item::Struct(..))
+                    && self.serde_derive(krate, attr)
+                {
+                    let id = format!("{module}::{}", id.unwrap());
+                    self.generated.insert(id.clone());
+                    self.peripheral.insert(id);
+                    continue;
+                }
                 if !core_spec::is_contract(attr) || !self.units[krate].contract_macro {
                     block(r, "UNSUPPORTED_ATTRIBUTE");
                     continue;
@@ -190,7 +199,7 @@ impl Index {
                     if let Err(span) =
                         imports::flatten(&u.tree, parts, self.rules, false, &mut leaves)
                     {
-                        if self.rules == Rules::V03 {
+                        if self.rules.supports_v3() {
                             r.issue(
                                 "UNKNOWN",
                                 "UNSUPPORTED_IMPORT",
@@ -266,6 +275,9 @@ impl Index {
                     }
                 }
                 Item::Fn(body) => {
+                    if self.mixed.is_some() && !crate::inventory::enumerable(&body) {
+                        block(r, "INCOMPLETE_INVENTORY");
+                    }
                     let key = format!("{module}::{}", body.sig.ident);
                     if let Some(action) = entry {
                         if !contract.as_ref().is_some_and(|q| !q.pending.is_empty()) {

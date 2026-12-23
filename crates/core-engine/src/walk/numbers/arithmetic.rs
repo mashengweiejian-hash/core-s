@@ -1,7 +1,7 @@
 use super::*;
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Mode {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::walk) enum Mode {
     Plain,
     Checked,
     Saturating,
@@ -114,7 +114,7 @@ impl Machine<'_> {
         if a.exact() && matches!(op, BinOp::Add(_)) {
             return self.shift(&b, a.low, bounds, Mode::Plain, at);
         }
-        if self.program.rules == Rules::V03
+        if self.program.rules.supports_v3()
             && a.symbolic()
             && b.symbolic()
             && matches!(op, BinOp::Add(_) | BinOp::Sub(_))
@@ -223,7 +223,7 @@ impl Machine<'_> {
         if !sub && n.exact() {
             return self.shift(&b, n.low, bounds, mode, at);
         }
-        if self.program.rules == Rules::V03 {
+        if self.program.rules.supports_v3() {
             return self.dynamic(&n, &b, sub, mode, at);
         }
         if mode == Mode::Checked {

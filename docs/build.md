@@ -1,10 +1,10 @@
 # 从干净源码验收
 
-支持 macOS arm64、Linux x86_64 GNU 和 Windows x86_64 MSVC。使用近期稳定版 Rust、rustfmt、Clippy、链接器和 Python 3.10 或以上。源码应保留 LF 换行。文件锁与 TCP 回环测试需要临时目录写权限及本机回环权限。下列示例使用 Unix shell，Windows 可直接使用 CI 对应的 Python 命令和原生 MSVC 工具链。
+支持 macOS arm64、Linux x86_64 GNU 和 Windows x86_64 MSVC。使用近期稳定版 Rust、rustfmt、Clippy、链接器和 Python 3.12 或以上（完整验收需要 tarfile 数据过滤）。源码应保留 LF 换行。文件锁与 TCP 回环测试需要临时目录写权限及本机回环权限。下列示例使用 Unix shell，Windows 可直接使用 CI 对应的 Python 命令和原生 MSVC 工具链。
 
 ## 获取依赖
 
-仓库只分发源码和锁文件。工具工作区与四个示例分别锁定依赖。以下命令在仓库根的同一 shell 中运行。已准备好缓存时可跳过联网获取步骤。
+GitHub Releases 分发源码与三端预编译包，参见[安装指南](protocol.md)。工具工作区与五个示例分别锁定依赖。以下命令在仓库根的同一 shell 中运行。已准备好缓存时可跳过联网获取步骤。
 
 ```sh
 set -eu
@@ -39,6 +39,7 @@ for name in starter queue-demo file-link credit; do
   )
   python3 -B scripts/e2e.py "$name"
   python3 -B scripts/e2e.py "$name" --rules v0.2
+  python3 -B scripts/e2e.py "$name" --rules v0.3
 done
 python3 -B scripts/ci.py history  # Unix only
 python3 -B scripts/package_check.py
@@ -51,6 +52,6 @@ python3 -B scripts/package_check.py
 
 ## 升级和回退
 
-在业务工程中同时更新 CLI 和 `core-contracts`，核实 `cargo tree --locked` 选中的 `core-spec`。重新生成并审查锁文件，先做一次 `cargo core check --cold --json`，再执行常规检查、重放和全量行为验证。旧编号只在绑定相容时重用。回退时恢复原工具、SDK、源码与锁文件，重新认证。默认规则为 `v0.3`。`--rules v0.1` 和 `--rules v0.2` 只选择检查规则，无法回退 SDK 或工具版本。
+在业务工程中同时更新 CLI 和 `core-contracts`，核实 `cargo tree --locked` 选中的 `core-spec`。重新生成并审查锁文件，先做一次 `cargo core check --cold --json`，再执行常规检查、重放和全量行为验证。旧编号只在绑定相容时重用。回退时恢复原工具、SDK、源码与锁文件，重新认证。默认规则为 `v0.4`。`--rules v0.1`、`--rules v0.2` 和 `--rules v0.3` 只选择检查规则，无法回退 SDK 或工具版本。
 
 五个包保留 `publish = false`，本地开发使用 Cargo 的[路径和版本双重声明](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#multiple-locations)。实际公开前应核对包名归属、许可主体、平台结果与仓库链接。若 Cargo 版本或清单变更导致规范化打包摘要改变，应复核差异并更新[受信配对](../crates/cargo-core/src/trust.rs)，再次跑全套测试。不要从待检工程自动学习新的信任值。

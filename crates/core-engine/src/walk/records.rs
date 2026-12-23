@@ -41,7 +41,7 @@ impl Machine<'_> {
         let Type::Path(t) = ty else {
             return unknown(ty.span(), "RECORD_TYPE");
         };
-        if self.program.rules == Rules::V03 {
+        if self.program.rules.supports_v3() {
             if let Some(ty) = t.path.get_ident().map(ToString::to_string) {
                 if let Some(n) = Num::named(&ty, key) {
                     let mut record = Record(BTreeMap::new(), key.to_owned());
@@ -99,7 +99,7 @@ impl Machine<'_> {
         }
     }
     pub(super) fn borrow_mut(&self, expr: &Expr) -> Run {
-        if self.program.rules == Rules::V03 {
+        if self.program.rules.supports_v3() {
             if let Some((root, path)) = self.location_of(expr) {
                 return Ok(Val::Record(Place { root, path }));
             }
@@ -178,7 +178,7 @@ impl Machine<'_> {
         let next = match value {
             Val::Int(n) if width != "bool" => {
                 let typed = n.typed(width);
-                if self.program.rules == Rules::V03 {
+                if self.program.rules.supports_v3() {
                     let key = join(&self.s.records[id].1, &name);
                     let fresh = self.s.domain.fresh(&key);
                     Val::Int(self.version(typed, &fresh, at)?)

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "core-contracts"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core-spec",
  "syn",
@@ -12,7 +12,7 @@ dependencies = [
 
 [[package]]
 name = "core-spec"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -21,7 +21,7 @@ dependencies = [
 
 [[package]]
 name = "meter"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "core-contracts",
 ]

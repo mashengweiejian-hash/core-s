@@ -1,6 +1,6 @@
 # Core S
 
-[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.3.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.3.0)
+[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.4.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.4.0)
 
 Core S 帮助 Rust 开发者和 AI 编程助手找出漏还的资源、隐藏分配和可能触发 panic 的路径。它在受限 Rust 子集上检查契约，并把业务违规缩减成可重放的短序列。通过 `cargo core` 使用，业务工程仍可独立运行 `cargo test`。
 
@@ -25,12 +25,17 @@ return Err(1);
 
 ## 3 分钟上手
 
-准备 Git、带 Cargo 的近期稳定版 Rust、本机链接器和 Python 3.10+。Python 用于演示与 Agent 脚本。下面从源码安装，五个内部包均未发布到 crates.io。首次编译耗时取决于网络和机器。
+运行检查需要稳定版 Rust、Cargo 和原生链接器，示例使用 Python 3.11+。**Linux x86_64 GNU、Windows x86_64 MSVC 和 Apple Silicon macOS** 均可安装预编译 CLI。进入标签检出目录后，已安装 cargo-binstall 的用户只需执行最后一行。
 
 ```sh
-git clone --branch v0.3.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.4.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
-cargo install --locked --path crates/cargo-core
+cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
+```
+
+请使用仓库清单选择 GitHub 附件。手动校验请看[安装与摘要指南](docs/protocol.md)。源码安装可在仓库根目录执行 `cargo install --locked --path crates/cargo-core`。安装后运行演示。
+
+```sh
 cargo core --version
 cargo fetch --locked --manifest-path examples/file-link/Cargo.toml
 python3 -B scripts/e2e.py file-link
@@ -56,7 +61,7 @@ cargo core verify meter::spend --seed 7 --json
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.3.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.4.0" }
 ```
 
 ```rust
@@ -89,8 +94,9 @@ pub fn next(n: u32) -> Result<u32, u8> {
 | [queue-demo](examples/queue-demo) | 8 | 领取、归还、取消、超时与版本冲突 |
 | [file-link](examples/file-link) | 6 | 文件锁、回环连接与多出口归还 |
 | [credit](examples/credit) | 8 | 预留、提交、撤销、失败回滚 |
+| [invoice-import](examples/invoice-import) | 3 个独立认证 + 1 个条件根 | 同包 serde、账本与外部费率 |
 
-受检根合计 23 个。文件和网络 I/O、外围 CLI、参考模型及未标注函数不自动获得入口认证。
+原四个示例仍按 23 个受检根计数。混合工程独立统计。 文件和网络 I/O、外围 CLI、参考模型及未标注函数不自动获得入口认证。
 
 | 实验 | 本轮观察 | 解读限制 |
 |---|---|---|
@@ -99,9 +105,13 @@ pub fn next(n: u32) -> Result<u32, u8> {
 
 详见[实验口径和预注册结论](docs/evidence.md)。数字来自研发阶段的冻结工具，发行源码的兼容性另行测试。
 
-## 如何选择检查模式
+## 0.4.0 新能力
 
-默认规则为 **`v0.3`**。可用 `--rules v0.1` 或 `--rules v0.2` 复现旧判定。检查、查询、验证和重放应使用同一规则版本。JSON 协议仍默认使用 `core.agent.v1`。
+Core S 0.4.0 支持在混合依赖的 Rust 包里检查契约。状态机可以和 DTO、序列化代码共存。[invoice-import](examples/invoice-import) 的四个入口中，三个独立通过静态检查。`pricing::quote` 依赖显式审批的 `trusted_boundary`，仍为 **CONDITIONAL**，严格退出码为 2。构建许可不会为外部调用背书。
+
+- 默认规则切换至 `v0.4`，可用 `--rules v0.1`、`--rules v0.2` 或 `--rules v0.3` 复现旧判定。默认 JSON 视图仍为 `core.agent.v1`。混合工程、逐根证据、轻量验证与软门禁使用 `core.agent.v3`。公开过滤器保留 v1/v2，按次协商 `core.public.v3`。
+- 隔离预演复用已审依赖。`check --stats --preview-stats` 查看耗时，`--preview-cache off` 关闭复用。通过路径不额外构建候选。重复算术事实只在操作数身份不变时共用预算。
+- `verify --mode invariant` 无需镜像参考模型，只核验声明的性质。`l2_bindings` 固定建议所用的适配器，协议错配不会降级。`--advisory` 只调整获批例外的实际检查退出码，不能产生证明。
 
 ```sh
 cargo core check --json --no-suggestions
@@ -110,21 +120,19 @@ cargo core check --json --schema core.agent.v2
 
 日常编辑优先用第一条。第二条显式请求 v2 检查视图，区分资源归还（`insert`）与 `ALLOC`、`PANIC` 直接调用替换（`replace`）。请在工作区清单中[声明用途相同的接口](docs/v0.3/M3.md)。Core S 在临时副本中检查候选，实际修改前仍需复核行为。两条命令均保留原 L1 裁决。
 
-## 平台与发行证据
+## 实测与局限
 
-支持 Linux x86_64 GNU、Apple Silicon macOS 和 Windows x86_64 MSVC 原生环境。Windows 需安装 MSVC 构建工具，无需 WSL 或管理员权限，必要时将 `python3` 换成 `python`。[CI 工作流](.github/workflows/ci.yml) 覆盖四个工程，每套示例规则执行 48,300 次有界尝试。Cargo 和测试适配器会执行项目代码，请在可信工程或独立受限环境中使用。
+[M4 H 批](https://github.com/mashengweiejian-hash/core-s/actions/runs/51308602999) 在发版切换前针对候选 `6bb27ce` 显式使用 v0.4 规则。Linux 与 Windows 来自 GitHub Actions，Apple Silicon macOS 在本机实测。结果仅适用于这些试件，其他工程需独立测量。
 
-[M4 锁后验收](https://github.com/mashengweiejian-hash/core-s/blob/95da66d190ceff19b4d81a43076e5b021f0a027a/docs/v0.3/m4/REPORT.md) 在版本切换前对 `679ddb2` 显式使用 `--rules v0.3`。Linux 与 Windows 使用 GitHub Actions，macOS 使用本机 Apple Silicon。
-
-| 项目 | 观察 |
+| 测量项 | 结果 |
 |---|---|
-| 共享未见集 | **每端 102/102**，含 8 个平台、70 个语义、24 个候选操作现场。三端共用同一批题。 |
-| 语义判定 | 相比 v0.2，70 例中的 `UNKNOWN` 从 66 降到 14，净降 **78.79%**。有 1 例从通过变为未知。 |
-| 业务原函数 | `transfer::has_separator`、`wallet::top_up` 和 `wallet::net` 在副本中仅加注解，原函数体均通过 L1，并以独立参考程序核对行为。 |
-| 历史回归 | 两个 Unix 宿主各 1,473 项 G2 主项零漂移。Windows 执行适用矩阵。 |
-| 成功热检 | 每端两批，耗时中位数增加 **0.8% 至 5.1%**。Linux 与 macOS 对照 v0.2.1。Windows 上 v0.2.1 在 SDK 路径校验处拒绝，故仅与 M1（`362fda9 --rules v0.2`）对照。 |
+| 三端共享 144 题 | 432/432 次执行符合独立预期 |
+| Linux 与 macOS 的四版本对照 | 4,016/4,016 回归无漂移，42/42 版本化重放与拒绝校验通过 |
+| 单、双候选热检 | 同机对照 v0.3.0，耗时中位数降低 64.9%–85.6% |
+| 绑定 L2 的混合工程 | 同一候选开关复用对照，耗时中位数降低 55.4%–86.5% |
+| 三工程 L2 适配器手工维护行数 | 186 降至 81，减少 56.45%。未声明的行为仍需参考模型或独立测试。 |
 
-有两项日常使用限制。隔离重建使单、双资源候选热检中位数约为 **3–7 秒**，高频检查推荐 `--no-suggestions`。安全复用构建产物是下一阶段优先项。同一路径反复执行动态算术可能耗尽 `DYNAMIC_LIMIT`，此时即使运算安全也会返回 `UNKNOWN`。
+**局限。** 首次建池使全冷单候选耗时增加 6.91%–15.33%，在预登记上限内。Mac 早段全冷和保留原生缓存的 PASS 阶段，监测记录有 31/1,252 次采样发现外部编译活动。全部样本保留。当前仅通过 GitHub Releases 分发源码和预编译包，未上架 crates.io。`worker.rs` 内部阶段计时诊断留待 0.4.0 之后处理。
 
 [架构与边界](docs/architecture.md) · [CLI 与协议](docs/protocol.md) · [构建和验收](docs/build.md) · [变更记录](CHANGELOG.md)
 

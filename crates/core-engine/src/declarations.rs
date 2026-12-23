@@ -51,6 +51,26 @@ impl Index {
                 }
                 let path = parts.join("::");
                 if let Ok(id) = self.resolve(module, &t.path) {
+                    if self.mixed.is_some()
+                        && !self.resources.contains_key(&id)
+                        && matches!(
+                            path.trim_start_matches("::"),
+                            "Drop" | "std::ops::Drop" | "core::ops::Drop"
+                        )
+                        && i.items.len() == 1
+                        && i.generics.params.is_empty()
+                    {
+                        if let ImplItem::Fn(m) = &i.items[0] {
+                            if m.sig.ident == "drop"
+                                && m.attrs.is_empty()
+                                && crate::inventory::plain_block(&m.block)
+                            {
+                                self.peripheral.insert(id.clone());
+                                self.peripheral.insert(format!("{id}::<Drop>"));
+                                continue;
+                            }
+                        }
+                    }
                     if self.resources.contains_key(&id) {
                         match path.trim_start_matches("::") {
                             "Copy" | "Clone" | "std::marker::Copy" | "std::clone::Clone"

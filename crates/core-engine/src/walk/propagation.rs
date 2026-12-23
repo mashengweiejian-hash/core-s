@@ -6,7 +6,7 @@ use syn::{FnArg, Pat};
 
 fn error_ty(index: &Index, f: &Function, t: &Type) -> Option<String> {
     let Type::Path(p) = t else { return None };
-    if index.rules == Rules::V03 && plain_sum(index, f, &p.path, "Option").is_some() {
+    if index.rules.supports_v3() && plain_sum(index, f, &p.path, "Option").is_some() {
         return Some("::Option".into());
     }
     let args = plain_sum(index, f, &p.path, "Result")?;
@@ -137,7 +137,7 @@ impl Machine<'_> {
         if dest == "::Option" {
             return Some(Conversion::Identity);
         }
-        let modern = self.program.rules == Rules::V03;
+        let modern = self.program.rules.supports_v3();
         let source = match operand {
             Expr::Path(p) => error_ty(self.program, f, self.parameter(f, p)?),
             Expr::Call(c) => {
