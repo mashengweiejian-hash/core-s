@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -42,6 +43,8 @@ def select(files, packages):
         parts = path.split("/")
         if path.startswith("docs/v0.5/capabilities."):
             jobs.add("contracts")
+        elif path.startswith("scripts/v05/"):
+            jobs.add("pilot")
         elif path.endswith(".md") or path.startswith("docs/"):
             continue
         elif path.startswith(("crates/core-engine/tests/fixtures/", "crates/core-engine/tests/contracts.rs")):
@@ -83,6 +86,7 @@ def check_selection(packages):
     # Fail closed if the expected reverse edges or fixture-only path disappear.
     for changed_path, want, dependents in [
         ("docs/build.md", set(), set()),
+        ("scripts/v05/pkg-config.patch", {"pilot"}, set()),
         ("crates/core-engine/tests/fixtures/panic/dead/input.rs", {"fmt", "contracts"}, set()),
         ("crates/core-engine/src/rules.rs", {"fmt", "rust", "contracts", "rules", "sdk"},
          {"core-engine", "cargo-core"}),
@@ -161,18 +165,30 @@ def run(task):
         return call("cargo", "fmt", "--all", "--check")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         call("cargo", "fetch", "--locked")
-        if task in ("sdk", "rules"):
+        if task in ("sdk", "rules", "pilot"):
             call("cargo", "fetch", "--locked", cwd=ROOT / "examples/starter")
     os.environ["CARGO_NET_OFFLINE"] = "true"
     if task == "contracts":
         return matrix()
     if task == "rust":
         return rust()
-    if task not in ("sdk", "rules"):
+    if task not in ("sdk", "rules", "pilot"):
         raise ValueError(task)
     call("cargo", "build", "--locked", "-p", "cargo-core")
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
+    if task == "pilot":
+        cli = target / "debug" / ("cargo-core.exe" if os.name == "nt" else "cargo-core")
+        args = [sys.executable, "-Bu", "scripts/v05/public.py", "--cli", cli]
+        if os.environ.get("GITHUB_ACTIONS") != "true":
+            return call(*args)
+        # No private sources or external projects. The offline runner verifies
+        # this public archive against a pinned checksum before unpacking.
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / "pkg-config-0.3.34.crate"
+            call("curl", "--fail", "--location", "--silent", "--show-error", "--output",
+                 archive, "https://static.crates.io/crates/pkg-config/pkg-config-0.3.34.crate")
+            return call(*args, "--archive", archive)
     call(sys.executable, "-Bu", f"scripts/check_{task}.py")
 
 
