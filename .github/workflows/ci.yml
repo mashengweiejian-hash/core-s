@@ -1,60 +1,169 @@
-name: Fast contracts
-
+name: Core S v0.5 RC 3 4cc6fde
 on:
   push:
-  pull_request:
-  workflow_dispatch:
+    branches: [dev/v0.5-rc3-4cc6fde]
 
 permissions:
   contents: read
-
 env:
   PYTHONUTF8: '1'
   PYTHONDONTWRITEBYTECODE: '1'
   CARGO_TERM_COLOR: never
+  PRODUCT: 4cc6fde71859bfe06a230f3931ac2abff4f44368
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    outputs:
-      run: ${{ steps.paths.outputs.run }}
-      matrix: ${{ steps.paths.outputs.matrix }}
-      packages: ${{ steps.paths.outputs.packages }}
+  freeze:
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           fetch-depth: 0
+          path: ctl
           persist-credentials: false
-      - name: Check links and select affected crates and consumers
-        id: paths
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 -B scripts/fast_ci.py plan
-
-  fast:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    name: ${{ matrix.task }} / ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    env:
-      PACKAGES: ${{ needs.plan.outputs.packages }}
-      TASK: ${{ matrix.task }}
-      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Run selected fast gate
-        if: runner.os != 'Windows' || matrix.task != 'diff'
+      - name: Check full ancestry and controller-only delta
+        working-directory: ctl
         shell: bash
-        run: '"$PY" -B scripts/fast_ci.py "$TASK"'
-      - name: Run Git comparisons with the native linker in the isolated test account
-        if: runner.os == 'Windows' && matrix.task == 'diff'
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git merge-base --is-ancestor "$PRODUCT" HEAD
+          test "$(git rev-parse "$PRODUCT^{tree}")" = 80e53f32bf5c2124c1db9529a96892f1d4f879ca
+          git diff --name-only --no-renames "$PRODUCT" HEAD > "$RUNNER_TEMP/delta"
+          printf '%s\n' .github/workflows/ci.yml .rc05/{controls.py,identity.json,inputs.json,legacy.py,lock.py,mac.json,plan.json,run.py,v05.json} | diff -u - "$RUNNER_TEMP/delta"
+          git -c core.autocrlf=false worktree add --detach ../product "$PRODUCT"
+          test "$(git -C ../product rev-parse HEAD)" = "$PRODUCT"
+      - name: Prepare stable toolchain and locked dependency cache
+        working-directory: product
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$PY" -Bu scripts/ci.py prepare
+      - name: Build and hash the native CLI without starting any tests
+        working-directory: product
+        shell: bash
+        run: '"$PY" -Bu ../ctl/.rc05/lock.py build ../locked'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: locked-${{ runner.os }}
+          path: locked/
+          if-no-files-found: error
+          retention-days: 7
+
+  merge-lock:
+    needs: freeze
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          path: ctl
+          persist-credentials: false
+      - name: Check full ancestry and controller-only delta
+        working-directory: ctl
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git merge-base --is-ancestor "$PRODUCT" HEAD
+          test "$(git rev-parse "$PRODUCT^{tree}")" = 80e53f32bf5c2124c1db9529a96892f1d4f879ca
+          git diff --name-only --no-renames "$PRODUCT" HEAD > "$RUNNER_TEMP/delta"
+          printf '%s\n' .github/workflows/ci.yml .rc05/{controls.py,identity.json,inputs.json,legacy.py,lock.py,mac.json,plan.json,run.py,v05.json} | diff -u - "$RUNNER_TEMP/delta"
+          git -c core.autocrlf=false worktree add --detach ../product "$PRODUCT"
+          test "$(git -C ../product rev-parse HEAD)" = "$PRODUCT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: locked-*
+          path: inbox/
+      - name: Verify both artifacts and bind the local ARM64 receipt
+        run: python3 -B ctl/.rc05/lock.py combine inbox sealed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: triple-lock
+          path: sealed/
+          if-no-files-found: error
+
+  acceptance:
+    needs: merge-lock
+    name: ${{ matrix.os }} / ${{ matrix.lane }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - {"os":"ubuntu-latest","lane":"core"}
+          - {"os":"ubuntu-latest","lane":"pilot"}
+          - {"os":"ubuntu-latest","lane":"protocol"}
+          - {"os":"ubuntu-latest","lane":"package"}
+          - {"os":"ubuntu-latest","lane":"examples"}
+          - {"os":"ubuntu-latest","lane":"prior"}
+          - {"os":"ubuntu-latest","lane":"previous"}
+          - {"os":"windows-latest","lane":"core"}
+          - {"os":"windows-latest","lane":"pilot"}
+          - {"os":"windows-latest","lane":"protocol"}
+          - {"os":"windows-latest","lane":"package"}
+          - {"os":"windows-latest","lane":"examples"}
+          - {"os":"windows-latest","lane":"prior"}
+          - {"os":"windows-latest","lane":"previous"}
+          - {"os":"ubuntu-latest","lane":"g2-v0.1"}
+          - {"os":"ubuntu-latest","lane":"g2-v0.2"}
+          - {"os":"ubuntu-latest","lane":"g2-v0.3"}
+          - {"os":"ubuntu-latest","lane":"g2-v0.4"}
+          - {"os":"ubuntu-latest","lane":"g2-v0.5"}
+    runs-on: ${{ matrix.os }}
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+      LANE: ${{ matrix.lane }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          path: ctl
+          persist-credentials: false
+      - name: Check full ancestry and controller-only delta
+        working-directory: ctl
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git merge-base --is-ancestor "$PRODUCT" HEAD
+          test "$(git rev-parse "$PRODUCT^{tree}")" = 80e53f32bf5c2124c1db9529a96892f1d4f879ca
+          git diff --name-only --no-renames "$PRODUCT" HEAD > "$RUNNER_TEMP/delta"
+          printf '%s\n' .github/workflows/ci.yml .rc05/{controls.py,identity.json,inputs.json,legacy.py,lock.py,mac.json,plan.json,run.py,v05.json} | diff -u - "$RUNNER_TEMP/delta"
+          git -c core.autocrlf=false worktree add --detach ../product "$PRODUCT"
+          test "$(git -C ../product rev-parse HEAD)" = "$PRODUCT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: locked-${{ runner.os }}
+          path: locked/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: triple-lock
+          path: sealed/
+      - name: Prepare stable toolchain and locked dependency cache
+        working-directory: product
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$PY" -Bu scripts/ci.py prepare
+      - name: Check Linux receipts
+        if: runner.os == 'Linux'
+        working-directory: product
+        shell: bash
+        run: '"$PY" -Bu ../ctl/.rc05/run.py "$LANE" ../sealed/seal.json ../locked/cargo-core "$RUNNER_TEMP/w" ../proof'
+      - name: Native Windows checks with the x64 linker
+        if: runner.os == 'Windows'
+        working-directory: product
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -65,4 +174,12 @@ jobs:
           $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
           $env:PATH = "$bin;" + $env:PATH
           if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
-          & python -Bu scripts/fast_ci.py diff
+          & python -Bu ../ctl/.rc05/run.py $env:LANE ../sealed/seal.json ../locked/cargo-core.exe "$env:RUNNER_TEMP/w" ../proof
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: receipt-${{ runner.os }}-${{ matrix.lane }}
+          path: proof/
+          if-no-files-found: warn
+          retention-days: 14
