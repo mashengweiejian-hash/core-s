@@ -1,5 +1,45 @@
 # Changelog · 变更记录
 
+## 0.5.0
+
+### English
+
+A passing check only covers the contract that is still there. **`cargo core diff --base main`** compares committed revisions and identifies lost guarantees, weaker evidence and removed adapter bindings. In the [public demo](https://github.com/mashengweiejian-hash/core-s/blob/v0.5.0/docs/v0.5/diff.md), an edit drops `no_alloc`. Both checks still pass. The diff exits 1 and shows the affected callers.
+
+```text
+meter::write_page → meter::write_page  [verified → verified]
+  regressions  NO_ALLOC_REMOVED
+  base  meter::save → meter::store → meter::write_page
+  head  meter::save → meter::store → meter::write_page
+```
+
+Use `--json` for local processing and `--pr` for a filtered local summary. Neither posts a comment. L2 availability and bindings are compared with `executed=false`. Run `verify` to test behavior.
+
+- **Onboarding.** `cargo core doctor` reads project metadata. `cargo core init` previews the SDK patch. After review, `--apply` updates the manifest idempotently. You choose which code to annotate.
+- **Reproduction.** With locked dependencies cached, `cargo test --locked -p core-engine --test contracts` reproduces [72/72 expected results](https://github.com/mashengweiejian-hash/core-s/blob/v0.5.0/docs/v0.5/capabilities.md) across two rulesets. Expected violations and unknowns count as correct results.
+- **Real libraries.** On the fixed set of 13 previously unknown roots, eight gained independent proofs and one exposed an integer overflow risk. Four `pkg-config` roots remain unknown. This **69.23%** net resolution rate concerns three projects with unchanged function bodies. Reviewed file attributes and host `#![no_std]` libraries are supported within the subset. A reachable `panic!("...")` can violate `no_panic`. Empty `vec![]` and scalar `vec![x; 0]` need no allocation, but `vec![Box::new(x); 0]` still evaluates its element.
+- **Compatibility.** Default rules move to `v0.5`. Earlier rules from `v0.1` to `v0.4` remain selectable. [RC evidence](https://github.com/mashengweiejian-hash/core-s/blob/v0.5.0/docs/v0.5/RC.md) combines Linux and Windows CI with a separate Apple Silicon run on the same candidate.
+
+### 简体中文
+
+AI 编辑删掉 `no_alloc` 后，新旧两版的 `check` 都可能通过。**`cargo core diff --base main`** 会报告 `NO_ALLOC_REMOVED`，沿上方调用链列出受影响的上游，并以 1 退出。默认比较已提交的 `main` 与 `HEAD`，不含工作区修改。`--json` 仅供本地，`--pr` 生成脱敏摘要，不自动发帖。L2 只比声明与绑定，`executed=false`，行为需要另跑 `verify`。
+
+- **低摩擦接入。** `cargo core doctor` 只读体检，`cargo core init` 默认预览。审阅后加 `--apply` 幂等更新清单，源码注解由开发者决定。
+- **公开复现。** 依赖已缓存时，一条 `cargo test --locked -p core-engine --test contracts` 离线复核双规则矩阵，72/72 符合预期，含应拒绝与应未知的样本。
+- **真实项目。** 三个工程原函数体不变。固定的 13 个未知入口中，8 个独立证明，1 个检出整数溢出风险，4 个 `pkg-config` 入口仍未知。净解决率 **69.23%** 仅适用于这批入口。新增受审文件属性、宿主 `#![no_std]` 子集及带消息 `panic!` 诊断。空向量与标量零次重复无需分配，`vec![Box::new(x); 0]` 仍会求值。
+- **签收与兼容。** 同一候选的 Linux、Windows 云端记录与独立 Apple Silicon 批次联合签收。默认规则切到 `v0.5`，保留 `--rules v0.1` 至 `v0.4`。
+
+### Install · 安装
+
+From the trusted `v0.5.0` checkout with cargo-binstall installed, select the native binary for Linux x86_64 GNU, Windows x86_64 MSVC or Apple Silicon macOS.
+
+```sh
+cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
+cargo core --version
+```
+
+[Installation and checksum verification · 安装与校验](https://github.com/mashengweiejian-hash/core-s/blob/v0.5.0/docs/protocol.md). Distribution is via GitHub Releases. 本次通过 GitHub Releases 分发，五包均未上传 crates.io。
+
 ## 0.4.0
 
 ### English

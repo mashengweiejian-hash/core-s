@@ -66,3 +66,55 @@ jobs:
           $env:PATH = "$bin;" + $env:PATH
           if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
           & python -Bu scripts/fast_ci.py diff
+
+  release-bundle:
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: Core S v')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Prepare locked dependencies
+        run: "$PY -B scripts/ci.py prepare"
+      - name: Build the native CLI from the pushed commit
+        run: "$PY -B scripts/ci.py install"
+      - name: Check version and the packaged SDK consumer
+        run: |
+          set -euo pipefail
+          cargo core --version
+          "$PY" -B scripts/package_check.py
+      - name: Exercise invoice-import and verify both native installers
+        if: runner.os != 'Windows'
+        run: "$PY -Bu scripts/release.py"
+      - name: Bind the native x64 linker before entering the private test account
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC installation missing' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          $env:PATH = "$bin;" + $env:PATH
+          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
+          & python -Bu scripts/release.py
+      - name: Preserve verified host bundle for release review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cargo-core-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/native-release/bundle
+            ${{ runner.temp }}/native-release/receipt.json

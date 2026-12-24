@@ -13,7 +13,7 @@ cargo test --locked -p core-engine --test contracts
 - [唯一清单](../crates/core-engine/tests/fixtures/manifest.json)记录单元、依赖、宏、特性、规则与案例 ID。每个 ID 对应一份 `input.rs` 和一份独立审阅的 `expected.json`。先确定预期，再测试。每条规则核对根、状态、退出码、诊断总数、码、原因及有序路径前缀。测试还在临时副本检验重复 ID、漏预期和错诊断必失败。
 - [Rust 测试入口](../crates/core-engine/tests/contracts.rs)将实际结果写到 `target/capabilities/`。对照 [Markdown](v0.5/capabilities.md) 与 [JSON](v0.5/capabilities.json)。每版 18 例中各有 6 个 PASS、REJECT、UNKNOWN。两版共 36 项判定，不把子集外当成功证明。矩阵只覆盖引擎 L1，单独的宽整数单测每规则枚举 786,432 组输入，不计入案例数。
 - 新增案例先登记 ID、源码、期望和依据，再审阅实际矩阵并同步到 `docs/v0.5/`。不要从输出改写预期。专项 CI 两次生成逐字节比对，再对照随库矩阵。未来语义改变时应保留旧规则预期。
-- 默认仍为 `v0.4`。开发规则 `--rules v0.5` 暂时沿用其判定，但隔离快照、证明、审批和反例。只验证某条规则的开发入口不代表已完成历史回归。
+- 默认规则为 `v0.5`。不同版本隔离快照、证明、审批和反例。只验证某条规则的开发入口不代表已完成历史回归。
 
 ## 快速 CI 与发行验收分离
 
@@ -71,6 +71,6 @@ python3 -B scripts/package_check.py
 
 ## 升级和回退
 
-在业务工程中同时更新 CLI 和 `core-contracts`，核实 `cargo tree --locked` 选中的 `core-spec`。重新生成并审查锁文件，先做一次 `cargo core check --cold --json`，再执行常规检查、重放和全量行为验证。旧编号只在绑定相容时重用。回退时恢复原工具、SDK、源码与锁文件，重新认证。默认规则为 `v0.4`。`--rules v0.1`、`--rules v0.2` 和 `--rules v0.3` 只选择检查规则，无法回退 SDK 或工具版本。
+在业务工程中同时更新 CLI 和 `core-contracts`，核实 `cargo tree --locked` 选中的 `core-spec`。重新生成并审查锁文件，先做一次 `cargo core check --cold --json`，再执行常规检查、重放和全量行为验证。旧编号只在绑定相容时重用。回退时恢复原工具、SDK、源码与锁文件，重新认证。默认规则为 `v0.5`。`--rules v0.1`、`--rules v0.2`、`--rules v0.3` 和 `--rules v0.4` 只选择检查规则，无法回退 SDK 或工具版本。
 
 五个包保留 `publish = false`，本地开发使用 Cargo 的[路径和版本双重声明](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#multiple-locations)。实际公开前应核对包名归属、许可主体、平台结果与仓库链接。若 Cargo 版本或清单变更导致规范化打包摘要改变，应复核差异并更新[受信配对](../crates/cargo-core/src/trust.rs)，再次跑全套测试。不要从待检工程自动学习新的信任值。

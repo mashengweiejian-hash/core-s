@@ -36,7 +36,7 @@ def check(parent):
         views[rules] = view["snapshot"]
     require(views["v0.4"] != views["v0.5"], "v3 cross-rule collision")
     default = t.core("check")
-    require(default["schema"] == "core.agent.v1" and default["snapshot"] == snapshots["v0.4"],
+    require(default["schema"] == "core.agent.v1" and default["snapshot"] == snapshots["v0.5"],
             "default rule or JSON schema drift")
     fast = t.core("check", "--no-suggestions")
     extended = t.core("check", "--schema", "core.agent.v2", "--no-suggestions")

@@ -1,7 +1,7 @@
 [package]
 name = "invoice-import"
 edition = "2021"
-version = "0.4.0"
+version = "0.5.0"
 license = "MIT OR Apache-2.0"
 publish = false
 
@@ -9,7 +9,7 @@ publish = false
 external-hot = []
 
 [dependencies]
-core-contracts = { path = "../../crates/core-contracts", version = "=0.4.0" }
+core-contracts = { path = "../../crates/core-contracts", version = "=0.5.0" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.154"
 rates = { path = "../../scripts/v04/mixed/provider", package = "exchange-quote", version = "=1.0.0" }

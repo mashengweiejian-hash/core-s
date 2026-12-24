@@ -1,6 +1,6 @@
 # Reviewing contract changes
 
-Run from a library workspace in a Git checkout with its lockfile and local dependencies committed. Use the development CLI on PATH. The head defaults to HEAD. Staged, unstaged and untracked edits do not participate.
+Run from a library workspace in a Git checkout with its lockfile and local dependencies committed. Use Core S 0.5.0 on PATH. The default rules are `v0.5`. The head defaults to HEAD. Staged, unstaged and untracked edits do not participate.
 
 ```sh
 cargo core diff --base main --rules v0.5

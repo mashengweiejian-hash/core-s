@@ -83,7 +83,7 @@ def main(temp):
             "meter::store": ["meter::store", S], "meter::save": ["meter::save", "meter::store", S]}
     print("verified -> verified, NO_ALLOC_REMOVED, meter::save -> meter::store ->", S, flush=True)
     if "--demo" in sys.argv:
-        print(invoke(["diff", "--base", before, "--rules", "v0.5"], 1).decode())
+        print(invoke(["diff", "--base", before], 1).decode())
         return
 
     def views():

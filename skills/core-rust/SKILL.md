@@ -1,11 +1,11 @@
 ---
 name: core-rust
-description: 在接入 cargo-core v0.4 的 Rust 工作区检查 no_alloc、no_panic 和资源履约，查询调用影响，复核 MUST_EXIT、ALLOC 和 PANIC，缩减或重放 core_verify 行为反例。适用于维护受检函数与跨 crate 合约。
+description: 在接入 cargo-core v0.5 的 Rust 工作区检查 no_alloc、no_panic 和资源履约，查询调用影响，复核 MUST_EXIT、ALLOC 和 PANIC，缩减或重放 core_verify 行为反例。适用于维护受检函数与跨 crate 合约。
 ---
 
 # Core S · Rust contract checks
 
-Use the default `v0.4` rules with `core.agent.v1` for routine checks. For a trusted local fast check run `cargo core check --json --no-suggestions`. Request `--schema core.agent.v2` only on a v0.3 or v0.4 check to review declared replacements. Keep raw diagnostics private. Use the public broker for isolated agents and verify the chosen edit with L1, replay and L2.
+Use the default `v0.5` rules with `core.agent.v1` for routine checks. For a trusted local fast check run `cargo core check --json --no-suggestions`. Request `--schema core.agent.v2` only on a v0.3, v0.4 or v0.5 check to review declared replacements. Keep raw diagnostics private. Use the public broker for isolated agents and verify the chosen edit with L1, replay and L2.
 
 旧项目可在受信 CLI 显式使用 `--rules v0.1` 或 `--rules v0.2`，不得跨规则复用证据。受限脚本不转发任意 CLI 参数。
 
@@ -58,7 +58,7 @@ CORE_AGENT_SCHEMA=core.agent.v2 python3 -I "$broker" check
 
 ## v0.4 · Mixed workspaces and public evidence · 混合工程
 
-The CLI defaults to v0.4. Legacy public v1 and v2 brokers explicitly use
+The CLI defaults to v0.5. The v3 public broker pins v0.4. Legacy public v1 and v2 brokers explicitly use
 v0.3 rules. Keep snapshots and counterexamples within their original
 rule and protocol selection. Use `check --stats --preview-stats` locally to
 inspect reuse or `check --preview-cache off` to compare fresh builds.
@@ -95,7 +95,7 @@ python3 scripts/agent.py verify invoice_import::ledger::debit --seed 7
 
 ### Preview evidence / 候选预演证据
 
-In v0.4 with `core.agent.v3`, each verified preview identifies the mode used
+In v0.4 and v0.5 with `core.agent.v3`, each verified preview identifies the mode used
 for the **diagnostic root**. The maintainer can pin the Cargo test target and
 adapter tree per entry in the workspace manifest. Never author or change an
 approval to make a suggestion pass. For example, use the following layout
@@ -141,6 +141,12 @@ locally before considering any edit.
 也仅覆盖实际测试域。没有绑定时预演只走参考协议，错配、撤销和失败均不得自动
 改用另一种协议。公开视图仅在独立授权匹配时展示 `domain` 和 `hit_clauses`。
 
-## Reviewing revisions with the v0.5 development CLI
+## Onboarding · 接入
+
+Use `cargo core doctor --json` for read-only discovery and `cargo core init --json` to review the proposed manifest change. Use a trusted CLI and SDK, follow the [onboarding guide](../../docs/v0.5/onboarding.md), and get approval before `--apply`. Add selected contracts separately. Keep both reports local. A suggested root has no proof.
+
+先体检再预览。申请写入前核对 SDK 与清单补丁，严禁自动批准边界。审阅已提交的改动用 `cargo core diff --base main`，对外仅用经授权的 `--pr` 摘要。L2 绑定对比的 `executed=false` 表示未执行业务验证。
+
+## Reviewing revisions with the v0.5 CLI
 
 For a local review run `cargo core diff --base main --rules v0.5`. Only committed files are compared. Never post raw JSON. For the filtered broker, select `CORE_AGENT_SCHEMA=core.diff.v1`, use an operator-owned v3 `CORE_PUBLIC_POLICY` outside the repository and run `agent.py diff --base main --head HEAD --rules v0.5`. The head pair is optional. A regression (1) may coexist with incomplete evidence. Stop on incomparable inputs (2) or tool errors (3). A clean comparison (0) gives no L2 pass. Use the [review guide](../../docs/v0.5/diff.md) for examples.

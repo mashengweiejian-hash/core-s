@@ -1,8 +1,8 @@
 # First host-library check
 
-These development commands require `--rules v0.5`. They use `core.agent.v3` and
+These commands use the default `v0.5` rules. They use `core.agent.v3` and
 accept an explicit `--schema core.agent.v3`. Use `--json` for a local report.
-The default rule for existing commands remains v0.4.
+Earlier rule sets reject these commands.
 
 Run the CLI from a trusted toolchain. For an unreviewed checkout, invoke the
 installed `cargo-core` binary directly with `--manifest-path` from a trusted

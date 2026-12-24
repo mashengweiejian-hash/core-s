@@ -1,14 +1,14 @@
 [package]
 name = "core-verify"
 edition = "2021"
-version = "0.4.0"
+version = "0.5.0"
 license = "MIT OR Apache-2.0"
 description = "Bounded verification, counterexample reduction and replay"
 repository = "https://github.com/mashengweiejian-hash/core-s"
 publish = false
 
 [dependencies]
-core-spec = { path = "../core-spec", version = "=0.4.0" }
+core-spec = { path = "../core-spec", version = "=0.5.0" }
 serde_json.workspace = true
 serde = { version = "1", features = ["derive"] }
 sha2 = "=0.10.9"

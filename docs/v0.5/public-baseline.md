@@ -13,7 +13,7 @@ The selected API is every top-level public free function in the library, includi
 
 ## Offline replay
 
-Use Python 3.12+, Git, Rust and a local cargo-core executable. To reproduce the release measurement use the [v0.4.0 binary](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.4.0). The fast CI job builds the branch CLI and explicitly selects v0.4 with core.agent.v3.
+Use Python 3.12+, Git, Rust and a local cargo-core executable. Use the CLI and SDK from the same checkout. The current patch pins SDK 0.5.0. To reproduce the original SDK 0.4.0 inputs use the [baseline checkout](https://github.com/mashengweiejian-hash/core-s/tree/052858f) with its matching binary. The fast CI job builds the branch CLI and explicitly selects v0.4 with core.agent.v3.
 
 With the four registry packages from examples/starter/Cargo.lock already cached and the pinned upstream archive available locally, run from the repository root.
 
@@ -49,7 +49,7 @@ Each variant starts from a fresh copy of the original function in [starter](../.
 
 ## M2.1 · explicit v0.5 comparison
 
-With the development CLI, add `--compare-v05` to the offline command above.
+With the 0.5.0 CLI, add `--compare-v05` to the offline command above.
 For each annotation set the runner first checks the original v0.4 outcome,
 then checks the v0.5 inventory, snapshot separation and per-symbol reasons.
 At the M2.1 checkpoint, the four public entries all reached analysis and returned `UNKNOWN` with
@@ -76,7 +76,7 @@ four unknown roots out of four. The first obstruction is now more precise.
 | `target_supported`, `get_variable` | `UNMODELED_TRAIT_IMPL` |
 
 The runner checks each root alone, all four together and the restored
-configuration. The additional controls use the unchanged stable rules
+configuration. The additional controls use the unchanged v0.4 rules
 as a separate baseline. See the [engine matrix](capabilities.md) for
 source, expected diagnostics and paths.
 

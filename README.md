@@ -1,36 +1,50 @@
 # Core S
 
-**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.4.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.4.0)
+**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.5.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.5.0)
 
-Core S helps Rust developers and AI coding agents find leaked resources, hidden allocations, and paths that can panic. It checks contracts along control-flow paths in a restricted subset of Rust and shrinks behavioral failures into short, replayable sequences. Run it with `cargo core` alongside your existing `cargo test` workflow.
+Core S is a Cargo subcommand for reviewing changes to Rust contracts. It checks annotated roots in a supported subset of Rust and reports where the evidence stops.
 
-From a checkout with the locked dependencies cached, run `cargo test --locked -p core-engine --test contracts` to reproduce the [public L1 matrix](docs/v0.5/capabilities.md) offline. The [inputs and expected diagnostics](crates/core-engine/tests/fixtures/manifest.json) include unsupported cases. This test runs the engine directly, without the CLI or Python.
+## Both checks pass. What disappeared?
 
-## A missed release in 15 seconds
+An AI edit removes `no_alloc` from `write_page` and leaves `no_panic` intact. Both revisions pass `cargo core check --json`. Run `cargo core diff --base main` on the feature branch. The command exits **1** and shows which callers lost the guarantee.
 
-The cancellation branch in [file-link](examples/file-link/transfer/src/lib.rs) returns a connection. The next line makes the log look right even though the caller still holds the file lease.
-
-```rust
-leases::release_link(link, plan);
-leases::record(plan, 2);  // Logs the release without returning the file.
-return Err(1);
+```text
+meter::write_page → meter::write_page  [verified → verified]
+  regressions  NO_ALLOC_REMOVED
+  base  meter::save → meter::store → meter::write_page
+  head  meter::save → meter::store → meter::write_page
 ```
 
-| Action | Observed result | What to do next |
-|---|---|---|
-| `cargo test --workspace` | Passes. The events are still `[1, 2]`. | Check the resource obligation at each exit. |
-| `cargo core check --json` | `MUST_EXIT` suggests `::leases::release_file(file, plan)`. | Check whether that operation records its own event. |
-| Keep the log entry, append the release, and run `verify` | L1 passes. L2 shrinks the failure to one cancellation with events `[1, 2, 2]`. | **Replace** the old log entry with the release. |
-| `cargo core replay <ce_id> --json` | The saved case passes, followed by 340 passing attempts in the full bounded run. | Commit the fix and its regression test. |
+[Reproduce this terminal excerpt](docs/v0.5/diff.md) in a temporary Git repository. The comparison uses committed files only, from the named base to `HEAD` by default. Each revision supplies its own call paths. Use `--json` for local automation or `--pr` for a filtered Markdown summary. No comment is posted. L2 compares declarations and bindings only (`executed=false`). Run `verify` separately.
 
-Core S compiles and statically checks the candidates in `available_operations`. You still need to verify when to call them, in which order, and how they change application state. In [credit](examples/credit/amount/src/lib.rs), a cross-crate allocation on a hot path can likewise trigger `ALLOC` while ordinary tests pass.
+## Start with one library
+
+1. [Install the CLI](#three-minute-quickstart), then run `cargo core doctor` for a read-only inventory. Suggested roots have no proof yet.
+2. Run `cargo core init` to preview the manifest patch. Point `--sdk` at a reviewed `crates/core-contracts` directory if needed. After review, `cargo core init --apply` writes only the manifest. Repeating it yields no change. Add the contract yourself and review the lockfile. [Onboarding guide](docs/v0.5/onboarding.md)
+3. Run `cargo core check --json` for static evidence. Use `--schema core.agent.v3` for a mixed workspace. Only run builds and adapters you trust. Core S provides no OS sandbox.
+
+## Reproduce the evidence
+
+With the locked dependencies cached, run this offline from the checkout.
+
+```sh
+cargo test --locked -p core-engine --test contracts
+```
+
+[36 fixtures](crates/core-engine/tests/fixtures/manifest.json) × two rule sets gave **72/72 expected outcomes** in the [engine matrix](docs/v0.5/capabilities.md), including negative and unsupported examples. The engine test needs no Python or installed CLI.
+
+On three unchanged codebases, **9 of 13** previously unknown roots reached a definitive result (**69.23%**). Eight were independently verified. One exposed a real integer overflow risk. Four [pkg-config](docs/v0.5/public-baseline.md) roots remain `UNKNOWN`. This is the net resolution rate for the fixed sample. It cannot predict coverage in another project.
+
+- The supported subset now includes reviewed file attributes, local aliases, selected string operations and host-target `#![no_std]` consumers. Bare-metal targets remain outside this result.
+- `panic!("...")` is diagnosed on a reachable path. `vec![]` and `vec![x; 0]` for a scalar need no heap allocation. `vec![Box::new(x); 0]` still evaluates the expression and can allocate.
+- The [RC report](docs/v0.5/RC.md) combines the same candidate on Linux and Windows CI with a fresh Apple Silicon run. GitHub Releases distributes the CLI and source. The five packages remain unpublished on crates.io.
 
 ## Three-minute quickstart
 
 Use stable Rust, Cargo and a native linker to check projects. The demos use Python 3.11+. For a prebuilt CLI on **Linux x86_64 GNU**, **Windows x86_64 MSVC** or **Apple Silicon macOS**, enter the tagged checkout and run the last command with cargo-binstall installed.
 
 ```sh
-git clone --branch v0.4.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.5.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
 ```
@@ -43,7 +57,7 @@ cargo fetch --locked --manifest-path examples/file-link/Cargo.toml
 python3 -B scripts/e2e.py file-link
 ```
 
-The last command injects the defects above, fixes them, and replays the counterexample in a temporary copy. It uses temporary files, file locks, and TCP loopback. Your checkout stays unchanged. For a smaller example that needs no loopback socket, run these commands from the repository root.
+The last command injects the file-link defects described below, fixes them, and replays the counterexample in a temporary copy. It uses temporary files, file locks, and TCP loopback. Your checkout stays unchanged. For a smaller example that needs no loopback socket, run these commands from the repository root.
 
 ```sh
 cd examples/starter
@@ -63,7 +77,7 @@ Start with a small Cargo workspace containing the library you want to check. Wit
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.4.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.5.0" }
 ```
 
 ```rust
@@ -88,6 +102,25 @@ Copy the entire [skills/core-rust](skills/core-rust/SKILL.md) directory into you
 
 Try asking your agent to “check resource obligations, inspect affected callers, replace obsolete operations, replay the failing case, and run the regression suite.” For restricted access, have a trusted process run the [public-view script](skills/core-rust/scripts/agent.py) with an explicit list of visible symbols and arguments. Review the [trust boundaries](docs/architecture.md) first. The repository needs no model credentials.
 
+## A missed release in 15 seconds
+
+The cancellation branch in [file-link](examples/file-link/transfer/src/lib.rs) returns a connection. The next line makes the log look right even though the caller still holds the file lease.
+
+```rust
+leases::release_link(link, plan);
+leases::record(plan, 2);  // Logs the release without returning the file.
+return Err(1);
+```
+
+| Action | Observed result | What to do next |
+|---|---|---|
+| `cargo test --workspace` | Passes. The events are still `[1, 2]`. | Check the resource obligation at each exit. |
+| `cargo core check --json` | `MUST_EXIT` suggests `::leases::release_file(file, plan)`. | Check whether that operation records its own event. |
+| Keep the log entry, append the release, and run `verify` | L1 passes. L2 shrinks the failure to one cancellation with events `[1, 2, 2]`. | **Replace** the old log entry with the release. |
+| `cargo core replay <ce_id> --json` | The saved case passes, followed by 340 passing attempts in the full bounded run. | Commit the fix and its regression test. |
+
+Core S compiles and statically checks the candidates in `available_operations`. You still need to verify when to call them, in which order, and how they change application state. In [credit](examples/credit/amount/src/lib.rs), a cross-crate allocation on a hot path can likewise trigger `ALLOC` while ordinary tests pass.
+
 ## Examples and evidence
 
 | Example | Checked roots | Focus |
@@ -107,34 +140,9 @@ The four original examples retain their 23 checked roots. The mixed example is c
 
 See the [study design and preregistered decisions](docs/evidence.md). These observations come from frozen research builds. Release compatibility is tested separately.
 
-## What changed in 0.4.0
+## Compatibility
 
-Core S 0.4.0 brings path-sensitive Rust contracts into mixed-dependency crates. Keep the DTOs and serialization in the same package as your checked state machine. In [invoice-import](examples/invoice-import), three roots are independently verified. The fourth, `pricing::quote`, depends on an explicitly approved `trusted_boundary` and stays **CONDITIONAL** (strict exit 2). A build approval alone never proves a call safe.
-
-- The CLI now defaults to `v0.4` rules. Pin `--rules v0.1`, `--rules v0.2` or `--rules v0.3` for older decisions. The default JSON view stays `core.agent.v1`. Opt into `core.agent.v3` for mixed workspaces, per-root evidence, invariant verification and advisory checks. The broker retains public v1/v2 and negotiates `core.public.v3` per request.
-- Reuse reviewed dependencies in isolated previews. Use `check --stats --preview-stats` for measurements or `--preview-cache off` for a cold preview. Passing paths do no extra candidate builds. Repeated arithmetic facts share a budget slot only while operand identities remain valid.
-- `verify --mode invariant` tests declared properties without a mirror model. `l2_bindings` pins the adapter for suggestions. No fallback occurs after a protocol mismatch. `--advisory` changes the effective check exit only for explicitly approved exceptions. It cannot create a proof.
-
-```sh
-cargo core check --json --no-suggestions
-cargo core check --json --schema core.agent.v2
-```
-
-Use the first command for fast feedback while editing. The second requests the optional v2 check view. It distinguishes resource cleanup (`insert`) from direct call replacements (`replace`) for `ALLOC` and `PANIC`. Declare [which calls serve the same purpose](docs/v0.3/M3.md) in the workspace manifest. Core S checks candidates in a temporary copy. Review their behavior before editing. Neither command changes the L1 verdict.
-
-## Results and limits
-
-[M4 batch H](https://github.com/mashengweiejian-hash/core-s/actions/runs/51308602999) tested candidate `6bb27ce` with explicit v0.4 rules before the release switch. Linux and Windows used GitHub Actions. Apple Silicon macOS ran locally. These are fixture results, not a performance guarantee for other projects.
-
-| Measurement | Result |
-|---|---|
-| 144 shared cases on three hosts | 432/432 matched the independent expectations |
-| Four rule sets on Linux and macOS | 4,016/4,016 regression checks and 42/42 versioned replay and rejection checks |
-| Warm previews, one or two candidates | Median time fell 64.9%–85.6% versus v0.3.0 on the same host |
-| Mixed workspace with L2 | Median time fell 55.4%–86.5% with reuse enabled versus disabled on the same candidate |
-| Hand-maintained L2 adapter lines, three examples | 186 to 81, down 56.45%. Undeclared behavior still requires a reference model or separate tests. |
-
-**Limits.** Fully cold single-candidate runs cost 6.91%–15.33% more while populating the pool, within the registered limit. The Mac monitor saw external compilation in 31/1,252 samples during the early cold and native-cache PASS phases. All samples were retained. Only GitHub Releases distributes source and prebuilt archives. No crates.io publication is included. Internal phase timing in `worker.rs` is deferred beyond 0.4.0.
+Rules default to `v0.5`. Pin `--rules v0.1`, `v0.2`, `v0.3` or `v0.4` when comparing earlier decisions. Recheck after a rule change. The five existing commands keep their default `core.agent.v1` JSON. See the [protocol](docs/protocol.md) for filtered views, `trusted_boundary`, invariant adapters, preview reuse and advisory checks.
 
 [Architecture and boundaries](docs/architecture.md) · [CLI and protocol](docs/protocol.md) · [Build and test](docs/build.md) · [Changelog](CHANGELOG.md) · *Detailed guides are in Chinese.*
 

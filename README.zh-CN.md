@@ -1,36 +1,50 @@
 # Core S
 
-[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.4.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.4.0)
+[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.5.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.5.0)
 
-Core S 帮助 Rust 开发者和 AI 编程助手找出漏还的资源、隐藏分配和可能触发 panic 的路径。它在受限 Rust 子集上检查契约，并把业务违规缩减成可重放的短序列。通过 `cargo core` 使用，业务工程仍可独立运行 `cargo test`。
+Core S 是用于审查 Rust 契约变化的 Cargo 子命令。它沿控制流检查已标注入口，在超出支持范围时明确指出证据缺口。
 
-缓存好锁定依赖后，在仓库根目录运行 `cargo test --locked -p core-engine --test contracts` 即可离线复现[公开 L1 矩阵](docs/v0.5/capabilities.md)。[案例清单](crates/core-engine/tests/fixtures/manifest.json)包含子集外写法。测试直接调用引擎，无需安装 CLI 或 Python。
+## 两次检查都通过，哪条保证消失了？
 
-## 15 秒看懂一次漏还
+AI 修改了 `write_page`，删掉 `no_alloc`，留下 `no_panic`。新旧两个修订执行 `cargo core check --json` 都能通过。在功能分支运行 `cargo core diff --base main`，退出码为 **1**，并列出受影响的调用链。
 
-在 [file-link](examples/file-link/transfer/src/lib.rs) 的取消分支里，连接已归还。下面这行让日志看起来正确，文件租约却还在手里。
-
-```rust
-leases::release_link(link, plan);
-leases::record(plan, 2);  // 只记录了归还事件
-return Err(1);
+```text
+meter::write_page → meter::write_page  [verified → verified]
+  regressions  NO_ALLOC_REMOVED
+  base  meter::save → meter::store → meter::write_page
+  head  meter::save → meter::store → meter::write_page
 ```
 
-| 操作 | 实测反馈 | 下一步 |
-|---|---|---|
-| `cargo test --workspace` | 通过，事件仍是 `[1, 2]` | 检查每个出口的资源义务 |
-| `cargo core check --json` | `MUST_EXIT`，候选为 `::leases::release_file(file, plan)` | 核对该接口会不会自行记录事件 |
-| 保留旧记录并追加归还，再运行 `verify` | L1 通过，L2 缩减到一次取消。实际事件 `[1, 2, 2]` | 用归还调用**替换**旧记录 |
-| `cargo core replay <ce_id> --json` | 原反例通过，完整回归 340 次有界尝试通过 | 提交修复与回归测试 |
+可在临时 Git 仓库[复现这段终端输出](docs/v0.5/diff.md)。默认比较指定基线与 `HEAD` 的已提交内容，每条调用路径都来自同一个修订。`--json` 供本地自动化使用，`--pr` 生成脱敏 Markdown 摘要，不会自动发评论。L2 只比较声明与绑定（`executed=false`），验证行为请另跑 `verify`。
 
-`available_operations` 给出经编译和静态检查的候选。调用时机、顺序及对业务状态的影响仍需验证。另一个例子是 [credit](examples/credit/amount/src/lib.rs) 跨 crate 的热路径分配，普通测试通过时仍可触发 `ALLOC`。
+## 从一个库开始
+
+1. [安装 CLI](#3-分钟上手)，运行 `cargo core doctor` 只读盘点。候选入口尚未获得证明。
+2. 用 `cargo core init` 预览清单补丁。必要时用 `--sdk` 指向已审阅的 `crates/core-contracts`。确认后执行 `cargo core init --apply`，仅写入清单，重复执行无差异。自行添加契约并检查锁文件。详见[接入指南](docs/v0.5/onboarding.md)。
+3. 运行 `cargo core check --json` 取得静态证据。混合工程加 `--schema core.agent.v3`。仅运行可信构建与适配器，工具不提供操作系统沙箱。
+
+## 公开复现
+
+缓存好锁定依赖后，在仓库根目录离线运行一条命令。
+
+```sh
+cargo test --locked -p core-engine --test contracts
+```
+
+[36 个案例](crates/core-engine/tests/fixtures/manifest.json)分别使用两版规则，[引擎能力矩阵](docs/v0.5/capabilities.md) **72/72 符合预期**，包括违规与子集外案例。无需安装 CLI 或 Python。
+
+三个项目保留原函数体，原先未知的 13 个入口中，**9 个获得明确结论，净解决率 69.23%**。其中 8 个独立证明通过，1 个检出真实整数溢出风险。[pkg-config](docs/v0.5/public-baseline.md) 仍有 4 个 `UNKNOWN`。这个比例只描述固定样本，不能据此预测其他项目的覆盖率。
+
+- 支持受审文件级属性、局部类型别名、部分字符串操作，以及宿主目标下的 `#![no_std]` 消费端。未覆盖裸机跨目标认证。
+- 可达的 `panic!("...")` 会触发诊断。空 `vec![]` 与标量 `vec![x; 0]` 无需堆分配。`vec![Box::new(x); 0]` 仍要对元素表达式求值，可能分配。
+- [RC 联合报告](docs/v0.5/RC.md)汇总同提交 Linux 与 Windows CI 和本机 Apple Silicon 独立复验。源码和 CLI 由 GitHub Releases 分发，五包暂未上架 crates.io。
 
 ## 3 分钟上手
 
 运行检查需要稳定版 Rust、Cargo 和原生链接器，示例使用 Python 3.11+。**Linux x86_64 GNU、Windows x86_64 MSVC 和 Apple Silicon macOS** 均可安装预编译 CLI。进入标签检出目录后，已安装 cargo-binstall 的用户只需执行最后一行。
 
 ```sh
-git clone --branch v0.4.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.5.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
 ```
@@ -63,7 +77,7 @@ cargo core verify meter::spend --seed 7 --json
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.4.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.5.0" }
 ```
 
 ```rust
@@ -88,6 +102,25 @@ pub fn next(n: u32) -> Result<u32, u8> {
 
 可以直接要求助手“检查资源义务，确认影响面，优先替换过期操作，重放并回归”。隔离场景请由受信进程执行[公开视图脚本](skills/core-rust/scripts/agent.py)，单独批准可见符号和实参，见[安全边界](docs/architecture.md)。仓库不需要模型凭据。
 
+## 15 秒看懂一次漏还
+
+在 [file-link](examples/file-link/transfer/src/lib.rs) 的取消分支里，连接已归还。下面这行让日志看起来正确，文件租约却还在手里。
+
+```rust
+leases::release_link(link, plan);
+leases::record(plan, 2);  // 只记录了归还事件
+return Err(1);
+```
+
+| 操作 | 实测反馈 | 下一步 |
+|---|---|---|
+| `cargo test --workspace` | 通过，事件仍是 `[1, 2]` | 检查每个出口的资源义务 |
+| `cargo core check --json` | `MUST_EXIT`，候选为 `::leases::release_file(file, plan)` | 核对该接口会不会自行记录事件 |
+| 保留旧记录并追加归还，再运行 `verify` | L1 通过，L2 缩减到一次取消。实际事件 `[1, 2, 2]` | 用归还调用**替换**旧记录 |
+| `cargo core replay <ce_id> --json` | 原反例通过，完整回归 340 次有界尝试通过 | 提交修复与回归测试 |
+
+`available_operations` 给出经编译和静态检查的候选。调用时机、顺序及对业务状态的影响仍需验证。另一个例子是 [credit](examples/credit/amount/src/lib.rs) 跨 crate 的热路径分配，普通测试通过时仍可触发 `ALLOC`。
+
 ## 示例与证据
 
 | 示例 | 受检根 | 重点 |
@@ -107,34 +140,9 @@ pub fn next(n: u32) -> Result<u32, u8> {
 
 详见[实验口径和预注册结论](docs/evidence.md)。数字来自研发阶段的冻结工具，发行源码的兼容性另行测试。
 
-## 0.4.0 新能力
+## 兼容性
 
-Core S 0.4.0 支持在混合依赖的 Rust 包里检查契约。状态机可以和 DTO、序列化代码共存。[invoice-import](examples/invoice-import) 的四个入口中，三个独立通过静态检查。`pricing::quote` 依赖显式审批的 `trusted_boundary`，仍为 **CONDITIONAL**，严格退出码为 2。构建许可不会为外部调用背书。
-
-- 默认规则切换至 `v0.4`，可用 `--rules v0.1`、`--rules v0.2` 或 `--rules v0.3` 复现旧判定。默认 JSON 视图仍为 `core.agent.v1`。混合工程、逐根证据、轻量验证与软门禁使用 `core.agent.v3`。公开过滤器保留 v1/v2，按次协商 `core.public.v3`。
-- 隔离预演复用已审依赖。`check --stats --preview-stats` 查看耗时，`--preview-cache off` 关闭复用。通过路径不额外构建候选。重复算术事实只在操作数身份不变时共用预算。
-- `verify --mode invariant` 无需镜像参考模型，只核验声明的性质。`l2_bindings` 固定建议所用的适配器，协议错配不会降级。`--advisory` 只调整获批例外的实际检查退出码，不能产生证明。
-
-```sh
-cargo core check --json --no-suggestions
-cargo core check --json --schema core.agent.v2
-```
-
-日常编辑优先用第一条。第二条显式请求 v2 检查视图，区分资源归还（`insert`）与 `ALLOC`、`PANIC` 直接调用替换（`replace`）。请在工作区清单中[声明用途相同的接口](docs/v0.3/M3.md)。Core S 在临时副本中检查候选，实际修改前仍需复核行为。两条命令均保留原 L1 裁决。
-
-## 实测与局限
-
-[M4 H 批](https://github.com/mashengweiejian-hash/core-s/actions/runs/51308602999) 在发版切换前针对候选 `6bb27ce` 显式使用 v0.4 规则。Linux 与 Windows 来自 GitHub Actions，Apple Silicon macOS 在本机实测。结果仅适用于这些试件，其他工程需独立测量。
-
-| 测量项 | 结果 |
-|---|---|
-| 三端共享 144 题 | 432/432 次执行符合独立预期 |
-| Linux 与 macOS 的四版本对照 | 4,016/4,016 回归无漂移，42/42 版本化重放与拒绝校验通过 |
-| 单、双候选热检 | 同机对照 v0.3.0，耗时中位数降低 64.9%–85.6% |
-| 绑定 L2 的混合工程 | 同一候选开关复用对照，耗时中位数降低 55.4%–86.5% |
-| 三工程 L2 适配器手工维护行数 | 186 降至 81，减少 56.45%。未声明的行为仍需参考模型或独立测试。 |
-
-**局限。** 首次建池使全冷单候选耗时增加 6.91%–15.33%，在预登记上限内。Mac 早段全冷和保留原生缓存的 PASS 阶段，监测记录有 31/1,252 次采样发现外部编译活动。全部样本保留。当前仅通过 GitHub Releases 分发源码和预编译包，未上架 crates.io。`worker.rs` 内部阶段计时诊断留待 0.4.0 之后处理。
+默认规则为 `v0.5`。回看旧判定可用 `--rules` 指定 `v0.1`、`v0.2`、`v0.3` 或 `v0.4`，切换规则后重新检查。原五命令的默认 JSON 保持 `core.agent.v1`。公开过滤、`trusted_boundary`、轻量适配器、预演复用与软门禁详见[协议](docs/protocol.md)。
 
 [架构与边界](docs/architecture.md) · [CLI 与协议](docs/protocol.md) · [构建和验收](docs/build.md) · [变更记录](CHANGELOG.md)
 

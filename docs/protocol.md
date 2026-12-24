@@ -1,48 +1,56 @@
 # Contracts and CLI protocol · 契约、命令和反例协议
 
-## Core S 0.4.0
+## Core S 0.5.0
 
 ### Install a prebuilt CLI · 安装预编译工具
 
-Choose one [release asset](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.4.0) and `SHA256SUMS`. Get the manifest digest through a trusted channel. Checksums detect substitutions only when the digest is trusted. The archives contain a CLI, licenses, notices and `BUILD.json`. Use the SDK from the same source tag. Cargo and a native Rust toolchain are still required for analyzing projects.
+Choose one [release asset](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.5.0) and `SHA256SUMS`. Get the manifest digest through a trusted channel. Checksums detect substitutions only when the digest is trusted. The archives contain a CLI, licenses, notices and `BUILD.json`. Use the SDK from the same source tag. Cargo and a native Rust toolchain are still required for analyzing projects.
 
 | Host | Archive |
 |---|---|
-| Linux x86_64 GNU | `cargo-core-v0.4.0-x86_64-unknown-linux-gnu.tar.gz` |
-| Windows x86_64 MSVC | `cargo-core-v0.4.0-x86_64-pc-windows-msvc.zip` |
-| Apple Silicon macOS | `cargo-core-v0.4.0-aarch64-apple-darwin.tar.gz` |
+| Linux x86_64 GNU | `cargo-core-v0.5.0-x86_64-unknown-linux-gnu.tar.gz` |
+| Windows x86_64 MSVC | `cargo-core-v0.5.0-x86_64-pc-windows-msvc.zip` |
+| Apple Silicon macOS | `cargo-core-v0.5.0-aarch64-apple-darwin.tar.gz` |
 
-For a one-command install, run the following from a trusted v0.4.0 checkout with cargo-binstall. The manifest supplies the asset URL. No crates.io package or source fallback is required.
+For a one-command install, run the following from a trusted v0.5.0 checkout with cargo-binstall. The manifest supplies the asset URL. No crates.io package or source fallback is required.
 
 ```sh
 cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
 ```
 
-也可把当前平台的归档与 `SHA256SUMS` 放进 `downloads`，从已核验的 v0.4.0 源码根目录运行以下命令。先把可信的清单摘要放入环境变量 `CORE_SUMS_SHA256`。安装目标为用户自有的独立目录，父目录必须存在。Windows 用 Python 3.11+，将下列命令中的解释器、变量和目标替换为第二段 PowerShell 写法。安装器不修改全局配置。
+也可把当前平台的归档与 `SHA256SUMS` 放进 `downloads`，从已核验的 v0.5.0 源码根目录运行以下命令。先把可信的清单摘要放入环境变量 `CORE_SUMS_SHA256`。安装目标为用户自有的独立目录，父目录必须存在。Windows 用 Python 3.11+，将下列命令中的解释器、变量和目标替换为第二段 PowerShell 写法。安装器不修改全局配置。
 
 ```sh
-python3 -I scripts/v04/m3/install.py install --version 0.4.0 --from-dir downloads --manifest-sha256 "$CORE_SUMS_SHA256" --dest "$HOME/core-s-bin"
+python3 -I scripts/v04/m3/install.py install --version 0.5.0 --from-dir downloads --manifest-sha256 "$CORE_SUMS_SHA256" --dest "$HOME/core-s-bin"
 export PATH="$HOME/core-s-bin:$PATH"
 cargo core --version
 ```
 
 ```powershell
-python -I scripts/v04/m3/install.py install --version 0.4.0 --from-dir downloads --manifest-sha256 $env:CORE_SUMS_SHA256 --dest "$HOME/core-s-bin"
+python -I scripts/v04/m3/install.py install --version 0.5.0 --from-dir downloads --manifest-sha256 $env:CORE_SUMS_SHA256 --dest "$HOME/core-s-bin"
 $env:Path = "$HOME/core-s-bin;" + $env:Path
 cargo core --version
 ```
 
 For the Python installer, use `--upgrade` only on its own intact installation. To uninstall, use `uninstall --dest` with the same absolute destination. The combined manifest lists three archives, the source archive and three executable digests under target-specific logical paths. The installer reads only the current host's archive.
 
+### Reviewing a library · 首次接入与修订比较
+
+With the default `v0.5` rules, [doctor and init](v0.5/onboarding.md) use `core.agent.v3` for JSON. Neither command runs project code. `init` requires `--apply` to change a manifest. `--sdk` selects a reviewed contract directory.
+
+[`cargo core diff --base main`](v0.5/diff.md) compares committed revisions, defaulting to `--head HEAD`. `--json` returns local `core.diff.v1` data, including private paths. `--pr` renders a local filtered summary. Without an approved policy only a minimal verdict is available. The broker requires an explicit `--rules v0.5`. L2 reports bindings and coverage declarations with `executed=false`. Exit priority is 3 (fault), 1 (confirmed loss), 2 (incomplete), 0 (complete with no regression).
+
+`doctor` 与 `init` 可输出 v3 清单。候选入口没有证明效力，`--apply` 仅写清单。`diff` 不含未提交修改，两侧调用路径各自独立。禁止转发原始 JSON，`--pr` 只在本地生成摘要。行为需另行验证。
+
 ### Rules and evidence · 规则与证据
 
-Default rules are `v0.4`. Pin `--rules v0.1`, `--rules v0.2` or `--rules v0.3` for compatibility. Use the same rules across all commands. After switching, fetch a new snapshot. Older counterexamples remain bound to their original rules and adapter identity.
+Default rules are `v0.5`. Pin `--rules v0.1`, `--rules v0.2`, `--rules v0.3` or `--rules v0.4` for compatibility. Use the same rules across all commands. After switching, fetch a new snapshot. Older counterexamples remain bound to their original rules and adapter identity.
 
 | View | Use |
 |---|---|
 | `core.agent.v1` | Default local JSON. Omit the schema flag. |
-| `core.agent.v2` | Explicit `check` with v0.3 or v0.4 rules. Includes candidate operation details. |
-| `core.agent.v3` | All five commands with v0.4. Required for mixed workspaces, explicit boundaries, invariant mode and advisory checks. |
+| `core.agent.v2` | Explicit `check` with v0.3, v0.4 or v0.5 rules. Includes candidate operation details. |
+| `core.agent.v3` | All five original commands with v0.4 or v0.5. Required for mixed workspaces, explicit boundaries, invariant mode and advisory checks. |
 
 Use the [public broker](../skills/core-rust/SKILL.md) for isolated agents. It pins v0.3 for legacy `core.public.v1/v2` requests and negotiates `core.public.v3` with v0.4 on each call. Raw local JSON may include private paths. A successful lookup does not certify a symbol.
 
@@ -58,7 +66,7 @@ cargo core check --schema core.agent.v3 --json --advisory
 - `verify` defaults to protocol 1 with a reference model. Select `verify <symbol> --schema core.agent.v3 --mode invariant --seed 7 --json` only with a matching protocol 2 adapter. It checks declared properties and reports `reference_checked=false`. A passing replay must exercise the original failing clause at the target step. Lost coverage returns `NO_REPLAY_COVERAGE`. A malformed frame, stray output or duplicate JSON key cannot certify a run.
 - Use [l2_bindings](../skills/core-rust/SKILL.md) to bind the mode, protocol, entry, clauses and test digest for previews. There is no silent fallback from a reference failure to invariant mode. `BOUNDED_PASS` is limited to the observed domain. Conditional roots cannot enter L2.
 
-默认规则为 `v0.4`，默认输出保持 `core.agent.v1`。混合依赖工程每次请求都应指定 `--schema core.agent.v3`。先看整个工作区的状态，再核对目标根的 `evidence`、`boundaries` 和本次快照。外部信任、独立证明与未标注跳过分开计数。软门禁只改变获批例外的实际退出码，不能把条件证据转为证明。轻量模式只覆盖已声明的不变量，重放时必须命中原失败步骤的原条款。
+默认规则为 `v0.5`，默认输出保持 `core.agent.v1`。混合依赖工程每次请求都应指定 `--schema core.agent.v3`。先看整个工作区的状态，再核对目标根的 `evidence`、`boundaries` 和本次快照。外部信任、独立证明与未标注跳过分开计数。软门禁只改变获批例外的实际退出码，不能把条件证据转为证明。轻量模式只覆盖已声明的不变量，重放时必须命中原失败步骤的原条款。
 
 ## 最小接入
 
@@ -98,7 +106,7 @@ cargo core impact meter::spend --snapshot "$snapshot" --json
 cargo core verify meter::spend --seed 7 --snapshot "$snapshot" --json
 ```
 
-- `check` 合并编译器与静态诊断。`--stats` 返回缓存信息，v0.4 可追加 `--preview-stats` 查看预演细项。`--cold` 在不使用持久检查缓存的情况下复检。规则选择和协议版本彼此独立。
+- `check` 合并编译器与静态诊断。`--stats` 返回缓存信息，v0.4 与 v0.5 可追加 `--preview-stats` 查看预演细项。`--cold` 在不使用持久检查缓存的情况下复检。规则选择和协议版本彼此独立。
 - `query` 查签名与证据，`impact` 查调用关系和变更影响。优先用完整符号。若收到 `STALE`，先重新检查并获取新快照。未认证的外围符号不能用来证明路径安全。
 - `verify` 先执行 L1。若目标根未独立通过静态检查则 `l2.status = NOT_RUN`。找到反例后记录 `l2.ce_id`，用 `cargo core replay "$ce_id" --json` 复现。修改源码后重新检查并使用原编号重放，最后再跑原种子。不要复用修改之前的 `--snapshot`。
 - `replay` 检查保存的那一条序列。`reproduced` 表示相同失败根，`different_failure` 表示另一失败。符号、输入域或验证绑定变化可能导致旧编号不可用。
@@ -117,7 +125,7 @@ cargo core check --json --no-suggestions
 cargo core check --json --schema core.agent.v2
 ```
 
-以上两个开关仅限 v0.3 或 v0.4 的 `check`，可以组合。前者跳过预演，后者请求扩展字段。`core.agent.v2` 中 `kind=insert` 表示 `MUST_EXIT` 归还操作，`kind=replace` 仅针对可定位直接调用上的 `ALLOC` 或 `PANIC`。在工作区根清单中声明经项目确认用途一致的替代关系，例如将普通递增切换成可通过 `?` 传播错误的受检递增。
+以上两个开关仅限 v0.3、v0.4 或 v0.5 的 `check`，可以组合。前者跳过预演，后者请求扩展字段。`core.agent.v2` 中 `kind=insert` 表示 `MUST_EXIT` 归还操作，`kind=replace` 仅针对可定位直接调用上的 `ALLOC` 或 `PANIC`。在工作区根清单中声明经项目确认用途一致的替代关系，例如将普通递增切换成可通过 `?` 传播错误的受检递增。
 
 ```toml
 [[workspace.metadata.core.replacements]]

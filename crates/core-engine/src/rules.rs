@@ -4,8 +4,8 @@ pub enum Rules {
     V01,
     V02,
     V03,
-    #[default]
     V04,
+    #[default]
     V05,
 }
 
@@ -48,7 +48,7 @@ mod tests {
     use super::Rules;
     #[test]
     fn stable_default_and_explicit_versions() {
-        assert_eq!(Rules::default(), Rules::V04);
+        assert_eq!(Rules::default(), Rules::V05);
         for version in [Rules::V01, Rules::V02, Rules::V03, Rules::V04, Rules::V05] {
             assert_eq!(Rules::parse(version.name()), Some(version));
         }

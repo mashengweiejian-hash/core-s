@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "core-contracts"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "core-spec",
  "syn 2.0.104",
@@ -12,7 +12,7 @@ dependencies = [
 
 [[package]]
 name = "core-spec"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -25,7 +25,7 @@ version = "1.0.0"
 
 [[package]]
 name = "invoice-import"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "core-contracts",
  "exchange-quote",

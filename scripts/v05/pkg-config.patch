@@ -3,12 +3,12 @@
 @@ -40,0 +41,3 @@
 +
 +[dependencies]
-+core-contracts = { version = "=0.4.0", path = "../crates/core-contracts" }
++core-contracts = { version = "=0.5.0", path = "../crates/core-contracts" }
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -5,0 +6,17 @@
 +name = "core-contracts"
-+version = "0.4.0"
++version = "0.5.0"
 +dependencies = [
 + "core-spec",
 + "syn",
@@ -16,7 +16,7 @@
 +
 +[[package]]
 +name = "core-spec"
-+version = "0.4.0"
++version = "0.5.0"
 +dependencies = [
 + "proc-macro2",
 + "quote",

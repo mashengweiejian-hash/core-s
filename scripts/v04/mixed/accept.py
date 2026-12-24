@@ -206,6 +206,13 @@ def mutations(x,d,grants):
 if __name__=='__main__':
     from variants import variants
     from ffi import ffi
+    if sys.argv[3:] == ["--current"]:
+        # Separate process. Bind the approval digest and the CLI to the same rule set.
+        FLAGS[1] = "v0.5"
+        lab = Lab(Path(sys.argv[1]), Path(sys.argv[2]))
+        main_flow(lab)
+        lab.record("complete", cli=sha(lab.cli.read_bytes()), rules=FLAGS[1])
+        sys.exit(0)
     lab=Lab(Path(sys.argv[1]),Path(sys.argv[2]))
     baseline,approvals=main_flow(lab)
     mutations(lab,baseline,approvals)

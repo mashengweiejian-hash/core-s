@@ -71,8 +71,6 @@ impl Repo {
             .cli()
             .args([
                 cmd,
-                "--rules",
-                "v0.5",
                 "--json",
                 "--sdk",
                 self.1.join("core-contracts").to_str().unwrap(),
@@ -280,7 +278,7 @@ fn version_and_command_scoping() {
     let r = repo();
     let before = snap(&r.0);
     for args in [
-        &["init", "--apply"][..],
+        &["init", "--apply", "--rules", "v0.4"][..],
         &["doctor", "--rules", "v0.4", "--schema", "core.agent.v3"],
         &[
             "init",

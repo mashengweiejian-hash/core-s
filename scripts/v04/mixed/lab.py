@@ -159,7 +159,7 @@ class Lab:
         dep=next(p for p in m['packages'] if p['name']=='exchange-quote')
         features=next(n['features'] for n in m['resolve']['nodes'] if n['id']==dep['id'])
         actual=[m['workspace_members'][0],dep['id'],dep['version'],tree(self.provider),features]
-        config=dict(package=None,target=None,features=[],profile='dev',rules='v0.4',schema='core.agent.v3')
+        config=dict(package=None,target=None,features=[],profile='dev',rules=FLAGS[1],schema='core.agent.v3')
         return {row['id']:dict(digest=sha(encode([row,actual,config])),roots=row['roots'],expires=row['expires'])
                 for row in m['metadata']['core']['trusted_boundary']}
 

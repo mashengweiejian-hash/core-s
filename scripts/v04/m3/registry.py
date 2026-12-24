@@ -59,7 +59,7 @@ def run(work):
         manifest.write_bytes((ROOT/'crates'/name/'Cargo.toml').read_bytes())
         try:
             call('cargo','package','--offline','--no-verify',*flags)
-            stem=f'{name}-0.4.0'
+            stem=f'{name}-0.5.0'
             with tarfile.open(repo/'target/package'/(stem+'.crate')) as tar:
                 original=tar.extractfile(stem+'/Cargo.toml').read()
             assert hashlib.sha256(original).hexdigest()==approved[name],name
@@ -74,7 +74,7 @@ def run(work):
         files=call('cargo','package','--list','--offline',*flags).stdout.decode().splitlines()
         assert {'Cargo.toml','Cargo.lock','LICENSE-MIT','LICENSE-APACHE'}<=set(files)
         call('cargo','package','--offline',*flags)
-        arc=repo/'target/package'/f'{name}-0.4.0.crate'
+        arc=repo/'target/package'/f'{name}-0.5.0.crate'
         dry=call('cargo','publish','--registry','rehearsal','--dry-run',*flags,local=True)
         assert b'aborting upload due to dry run' in dry.stderr
         supply(arc,src)
@@ -82,11 +82,11 @@ def run(work):
         m=tomllib.loads((folder/'Cargo.toml').read_text())
         if name in sdk: assert m==sdk[name], name
         package=m['package']
-        assert package['version']=='0.4.0' and package['name']==name and package['license']=='MIT OR Apache-2.0'
+        assert package['version']=='0.5.0' and package['name']==name and package['license']=='MIT OR Apache-2.0'
         assert package['repository']=='https://github.com/mashengweiejian-hash/core-s' and package['description']
         for k,v in m['dependencies'].items():
             assert v['version'] and 'path' not in v
-            if k in ORDER: assert k in data and v['version']=='=0.4.0'
+            if k in ORDER: assert k in data and v['version']=='=0.5.0'
         call('cargo','check','--frozen',cwd=folder)
         data[name]=dict(files=files,registry='local-file',dry_run=True,reviewed=approved.get(name),manifest=sha(folder/'Cargo.toml'),archive=sha(arc),dependencies=m['dependencies'],
                         lock=sha(folder/'Cargo.lock'),license=package['license'],local='READY',ownership='NOT_CHECKED',
@@ -94,12 +94,12 @@ def run(work):
     consumer=work/'consumer'
     (consumer/'src').mkdir(parents=True)
     lines=['[package]','name="local-consumer"','version="0.0.0"','edition="2021"','[dependencies]']
-    (consumer/'Cargo.toml').write_text('\n'.join(lines+[f'{n}="=0.4.0"' for n in ORDER if n!='cargo-core']))
+    (consumer/'Cargo.toml').write_text('\n'.join(lines+[f'{n}="=0.5.0"' for n in ORDER if n!='cargo-core']))
     (consumer/'src/lib.rs').write_text('#[core_contracts::contract(no_alloc)] pub fn identity(a:u32)->u32{a}')
     call('cargo','generate-lockfile','--offline',cwd=consumer)
     call('cargo','check','--frozen',cwd=consumer)
     for name in ORDER[:2]:
-        data[name]['source']=sha(src/f'{name}-0.4.0/src/lib.rs')
+        data[name]['source']=sha(src/f'{name}-0.5.0/src/lib.rs')
         assert data[name]['source']==sha(ROOT/'crates'/name/'src/lib.rs')
     assert not (home/'credentials.toml').exists() and sha(repo/'Cargo.lock')==sha(ROOT/'Cargo.lock')
     (reports/'registry.json').write_text(json.dumps(data,indent=2,sort_keys=True))

@@ -126,9 +126,9 @@ def check(parent):
             result = f.result()
             require(result["snapshot"] == snap and result["status"] == "PASS", "concurrent reader")
         snapshots = [pool.submit(t.core, "check", "--rules", v, "--cold")
-                     for v in ("v0.2", "v0.4")]
+                     for v in ("v0.2", "v0.4", "v0.5")]
         ids = {f.result()["snapshot"] for f in snapshots}
-        require(len(ids) == 2 and snap in ids, "cross-snapshot channels")
+        require(len(ids) == 3 and snap in ids, "cross-snapshot channels")
     state, = root.glob("*/state.json")
     if os.name == "nt":
         windows_busy(t, state)

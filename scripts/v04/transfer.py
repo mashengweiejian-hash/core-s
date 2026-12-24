@@ -23,11 +23,11 @@ def crate(base, name, sdk, source):
     (base/'src').mkdir(parents=True)
     (base/'Cargo.toml').write_text(f'''[package]
 name="{name}"
-version="0.4.0"
+version="0.5.0"
 edition="2021"
 [workspace]
 [dependencies]
-core-contracts={{path="{os.path.relpath(sdk,base).replace(os.sep,'/')}/core-contracts",version="=0.4.0"}}
+core-contracts={{path="{os.path.relpath(sdk,base).replace(os.sep,'/')}/core-contracts",version="=0.5.0"}}
 ''')
     (base/'src/lib.rs').write_text(source)
     run(base,os.environ,'generate-lockfile','--offline')

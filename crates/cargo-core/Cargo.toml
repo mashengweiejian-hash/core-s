@@ -1,6 +1,6 @@
 [package]
 name = "cargo-core"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Cargo subcommand for path-sensitive Rust contract checking and replay"
@@ -8,12 +8,12 @@ repository = "https://github.com/mashengweiejian-hash/core-s"
 publish = false
 
 [package.metadata.binstall]
-pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.tar.gz"
+pkg-url = "{ repo }/releases/download/v{ version }/cargo-core-v{ version }-{ target }.tar.gz"
 pkg-fmt = "tgz"
 bin-dir = "{ bin }{ binary-ext }"
 
 [package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
-pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.zip"
+pkg-url = "{ repo }/releases/download/v{ version }/cargo-core-v{ version }-{ target }.zip"
 pkg-fmt = "zip"
 
 [dependencies]

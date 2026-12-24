@@ -93,7 +93,7 @@ def exercise(prefix,env):
     need((prefix/PROGRAM).samefile(shutil.which('cargo-core',path=env['PATH'])))
     # A per-workspace temporary project exercises five actual commands, including
     # verify on a mutation and replay of the saved identifier before/after repair.
-    subprocess.run([sys.executable,'-B',ROOT/'scripts/e2e.py','starter','--rules','v0.4'],
+    subprocess.run([sys.executable,'-B',ROOT/'scripts/e2e.py','starter','--rules','v0.5'],
                    check=True,cwd=ROOT,env=env,stdout=subprocess.DEVNULL,timeout=300)
 
 def mirror(work,client,folder,pin):
