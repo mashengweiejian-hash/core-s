@@ -1,0 +1,28 @@
+{
+  "product": "ef17ab2b4316e11fc4f8c20cd6e716157ea64e7b",
+  "tree": "1a78298aa239a3b8b907cadea11fa05134f02bd6",
+  "baseline": "867d4cb140593c4f7122aabd991883feb4cae2ae",
+  "judge": "95da66d190ceff19b4d81a43076e5b021f0a027a",
+  "release": "b6955e5ec9ca940d7c6657ba9a2db6cfcfaee6e7",
+  "public_sha": "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548",
+  "system": {
+    "darwin": "aarch64-apple-darwin",
+    "linux": "x86_64-unknown-linux-gnu",
+    "win32": "x86_64-pc-windows-msvc"
+  },
+  "versions": {
+    "v0.1": 448,
+    "v0.2": 520,
+    "v0.3": 520,
+    "v0.4": 520
+  },
+  "replay": 21,
+  "explicit": "v0.5 separate 520. v0.4 oracle plus three rule-keyed identity derivations (seven placements) and unmodeled macro vec![n][0] now ALLOC / VECTOR_ALLOCATION (INDEX_TYPE may also be recorded). No other differences preapproved.",
+  "criteria": {
+    "core": "fmt, clippy -D warnings, workspace tests including transaction rollback, contracts twice byte-identical to both published matrices, SDK, 40 STALE, host-only transaction scenarios",
+    "behavior": "third-party pkg-config locked archive, two runs; starter 8 controls; timing off vs on; seven diff controls and real history; v1/v2/v3 broker",
+    "release": "five local package archives and version consumer, four demo suites, 161 invoice checks, two offline installation paths, install rejection controls",
+    "legacy": "applicable previous public controls, reference programs, v0.3 and v0.4 public 102, Unix full histories from authenticated input",
+    "stop": "any required failure, no retries, no scoring supplemental data as current results"
+  }
+}
