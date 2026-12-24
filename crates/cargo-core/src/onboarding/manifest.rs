@@ -145,9 +145,7 @@ impl Plan {
             }
             let path = locate(&self.dir.join(p))?;
             if let Some(other) = user_path {
-                if path != locate(&other)? {
-                    return Err(Blocked("SDK_CONFLICT"));
-                }
+                require_same_sdk(&path, &locate(&other)?)?;
             }
             path
         } else if !existing.is_null() {
@@ -179,6 +177,8 @@ impl Plan {
             return Err(Blocked("SDK_VERSION"));
         }
         let rel = relative(&self.dir, &dir)?;
+        // Check the spelling Cargo will receive, including the paired spec crate.
+        require_same_sdk(&dir, &locate(&self.dir.join(&rel))?)?;
         let patch = addition(&self.original, &self.doc, &rel, version)?;
         Ok((version.to_owned(), patch))
     }
@@ -225,11 +225,55 @@ pub(super) fn local_file(dir: &Path, rel: &str) -> Result<PathBuf> {
     Ok(f)
 }
 
+// On macOS a mounted data volume can have two canonical spellings.
+// Compare directory objects, never normalized strings or volume labels.
+#[cfg(unix)]
+fn directory_id(path: &Path) -> Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = fs::symlink_metadata(path).map_err(|_| Blocked("SDK_PATH"))?;
+    if !meta.is_dir() {
+        return Err(Blocked("SDK_PATH"));
+    }
+    Ok((meta.dev(), meta.ino()))
+}
+
+// Both inputs already use canonical paths. Keep the existing exact Windows
+// prefix and reparse-point restrictions (including rejection across drives).
+#[cfg(not(unix))]
+fn directory_id(path: &Path) -> Result<&Path> {
+    if !path.is_absolute() {
+        return Err(Blocked("SDK_PATH"));
+    }
+    Ok(path)
+}
+
+fn require_same_sdk(requested: &Path, resolved: &Path) -> Result<()> {
+    if directory_id(requested)? != directory_id(resolved)? {
+        return Err(Blocked("SDK_CONFLICT"));
+    }
+    if requested != resolved {
+        let left = requested.with_file_name("core-spec");
+        let right = resolved.with_file_name("core-spec");
+        if directory_id(&left)? != directory_id(&right)? {
+            return Err(Blocked("SDK_CONFLICT"));
+        }
+    }
+    if crate::trust::source_sdk(requested)? != crate::trust::source_sdk(resolved)? {
+        return Err(Blocked("SDK_CONFLICT"));
+    }
+    Ok(())
+}
+
 fn relative(from: &Path, to: &Path) -> Result<String> {
-    for ancestor in from.ancestors() {
-        if let Ok(tail) = to.strip_prefix(ancestor) {
+    let mut parents = BTreeMap::new();
+    for ancestor in to.ancestors().filter(|p| p.is_absolute()) {
+        parents.entry(directory_id(ancestor)?).or_insert(ancestor);
+    }
+    for (up, ancestor) in from.ancestors().filter(|p| p.is_absolute()).enumerate() {
+        if let Some(common) = parents.get(&directory_id(ancestor)?) {
+            let tail = to.strip_prefix(common).map_err(|_| Blocked("SDK_PATH"))?;
             let mut path = PathBuf::new();
-            for _ in from.strip_prefix(ancestor).unwrap().components() {
+            for _ in 0..up {
                 path.push("..");
             }
             path.push(tail);
@@ -244,7 +288,6 @@ fn relative(from: &Path, to: &Path) -> Result<String> {
             });
         }
     }
-    // Do not put a machine-specific absolute path in a portable manifest.
     Err(Blocked("SDK_DIFFERENT_VOLUME"))
 }
 

@@ -170,6 +170,80 @@ fn exact_addition_idempotent_and_preview_bound() {
 }
 
 #[test]
+fn sibling_kit_is_portable_after_moving_the_entire_tree() {
+    let mut r = repo();
+    let before = snap(&r.1);
+    r.run("doctor", &[], 0);
+    let plan = r.run("init", &[], 0);
+    assert_eq!(before, snap(&r.1));
+    let patch = plan["patch"].as_str().unwrap();
+    assert_eq!(patch.lines().last(), Some(r#"path = "../core-contracts""#));
+    assert_eq!(r.run("init", &["--apply"], 0)["status"], "APPLIED");
+    let manifest = fs::read(r.0.join("Cargo.toml")).unwrap();
+    let dest = r.1.with_file_name(format!(
+        "moved kit {}",
+        r.1.file_name().unwrap().to_str().unwrap()
+    ));
+    fs::rename(&r.1, &dest).unwrap();
+    r.1 = dest;
+    r.0 = r.1.join("consumer");
+    let moved = snap(&r.1);
+    assert_eq!(fs::read(r.0.join("Cargo.toml")).unwrap(), manifest);
+    assert_eq!(r.run("doctor", &[], 0)["sdk"]["configured"], true);
+    assert_eq!(r.run("init", &[], 0)["patch"], "");
+    assert_eq!(r.run("init", &["--apply"], 0)["status"], "UNCHANGED");
+    assert_eq!(moved, snap(&r.1));
+}
+
+#[test]
+fn matching_sdk_contents_in_another_directory_do_not_rebind() {
+    let r = repo();
+    let other = repo();
+    r.run("init", &["--apply"], 0);
+    let before = snap(&r.1);
+    let out = r
+        .cli()
+        .args(["init", "--apply", "--rules", "v0.5", "--json", "--sdk"])
+        .arg(other.1.join("core-contracts"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["sdk"]["error"], "SDK_CONFLICT");
+    assert_eq!(snap(&r.1), before);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn sdk_via_both_macos_directory_spellings_has_one_plan() {
+    let r = repo();
+    // The SDK can be supplied through the caller's temp path or through
+    // the child's cwd. Mounted APFS volumes can preserve both spellings.
+    let before = snap(&r.1);
+    let out = r
+        .cli()
+        .args([
+            "init",
+            "--rules",
+            "v0.5",
+            "--json",
+            "--sdk",
+            "../core-contracts",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let local: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let absolute = r.run("init", &[], 0);
+    assert_eq!(local, absolute);
+    assert_eq!(
+        absolute["patch"].as_str().unwrap().lines().last(),
+        Some(r#"path = "../core-contracts""#)
+    );
+    assert_eq!(before, snap(&r.1));
+}
+
+#[test]
 fn fail_closed_on_conflicts_and_read_only() {
     let r = repo();
     let p = r.0.join("Cargo.toml");
