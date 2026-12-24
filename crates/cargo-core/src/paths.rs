@@ -12,11 +12,15 @@ fn identity(p: &Path) -> Option<(u64, u64)> {
 /// Keep the engine's direct-path check, including for the leaf. Only the two
 /// OS-owned temporary directory prefixes can be translated before this check.
 pub(crate) fn direct(p: &Path) -> bool {
-    if core_engine::source_path(p) {
-        return true;
+    #[cfg(not(target_os = "macos"))]
+    {
+        core_engine::source_path(p)
     }
     #[cfg(target_os = "macos")]
     {
+        if core_engine::source_path(p) {
+            return true;
+        }
         use std::os::unix::fs::MetadataExt;
         for prefix in [Path::new("/var"), Path::new("/tmp")] {
             let Ok(tail) = p.strip_prefix(prefix) else {
@@ -34,23 +38,29 @@ pub(crate) fn direct(p: &Path) -> bool {
                 && core_engine::source_path(&dst)
                 && identity(p).is_some_and(|id| Some(id) == identity(&dst));
         }
+        false
     }
-    false
 }
 
 pub(crate) fn same_dir(a: &Path, b: &Path) -> bool {
-    if a == b {
-        return true;
+    #[cfg(not(target_os = "macos"))]
+    {
+        a == b
     }
     #[cfg(target_os = "macos")]
-    if a.is_absolute()
-        && b.is_absolute()
-        && a.is_dir()
-        && identity(a).is_some_and(|id| Some(id) == identity(b))
     {
-        return direct(a) && direct(b);
+        if a == b {
+            return true;
+        }
+        if a.is_absolute()
+            && b.is_absolute()
+            && a.is_dir()
+            && identity(a).is_some_and(|id| Some(id) == identity(b))
+        {
+            return direct(a) && direct(b);
+        }
+        false
     }
-    false
 }
 
 /// Device/inode alone would also accept another hard link to the source.
@@ -58,22 +68,28 @@ pub(crate) fn source(actual: Option<&str>, expected: &Path) -> bool {
     let Some(actual) = actual.map(Path::new) else {
         return false;
     };
-    if actual == expected {
-        return true;
+    #[cfg(not(target_os = "macos"))]
+    {
+        actual == expected
     }
     #[cfg(target_os = "macos")]
-    if actual.file_name() == expected.file_name()
-        && actual
-            .parent()
-            .zip(expected.parent())
-            .is_some_and(|(a, b)| same_dir(a, b))
-        && actual.is_file()
-        && direct(actual)
-        && direct(expected)
     {
-        return identity(actual).is_some_and(|id| Some(id) == identity(expected));
+        if actual == expected {
+            return true;
+        }
+        if actual.file_name() == expected.file_name()
+            && actual
+                .parent()
+                .zip(expected.parent())
+                .is_some_and(|(a, b)| same_dir(a, b))
+            && actual.is_file()
+            && direct(actual)
+            && direct(expected)
+        {
+            return identity(actual).is_some_and(|id| Some(id) == identity(expected));
+        }
+        false
     }
-    false
 }
 
 /// Only strip a directory prefix, never a lexical '..' or a redirected alias.
@@ -112,20 +128,26 @@ pub(crate) fn anchor(p: &Path, root: &Path) -> std::path::PathBuf {
 /// For exclusions only. A physical match must also block access even if the
 /// supplied path is indirect. Preserve the lexical check for absent targets.
 pub(crate) fn inside(p: &Path, base: &Path) -> bool {
-    if p.starts_with(base) {
-        return true;
+    #[cfg(not(target_os = "macos"))]
+    {
+        p.starts_with(base)
     }
     #[cfg(target_os = "macos")]
-    if p.is_absolute() && base.is_absolute() {
-        use std::os::unix::fs::MetadataExt;
-        if let Ok(b) = base.metadata() {
-            return p.ancestors().any(|a| {
-                a.metadata()
-                    .is_ok_and(|m| m.dev() == b.dev() && m.ino() == b.ino())
-            });
+    {
+        if p.starts_with(base) {
+            return true;
         }
+        if p.is_absolute() && base.is_absolute() {
+            use std::os::unix::fs::MetadataExt;
+            if let Ok(b) = base.metadata() {
+                return p.ancestors().any(|a| {
+                    a.metadata()
+                        .is_ok_and(|m| m.dev() == b.dev() && m.ino() == b.ino())
+                });
+            }
+        }
+        false
     }
-    false
 }
 
 #[cfg(test)]
