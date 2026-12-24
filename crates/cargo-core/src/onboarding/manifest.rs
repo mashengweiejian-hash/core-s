@@ -55,7 +55,13 @@ pub(super) fn path(o: &Options) -> Result<PathBuf> {
             .map_err(|_| Blocked("MANIFEST_PATH"))?
             .join("Cargo.toml")
     } else {
-        cwd.ancestors()
+        if !core_engine::source_path(&cwd) {
+            return Err(Blocked("MANIFEST_PATH"));
+        }
+        // Use the same Windows path form for the manifest and the SDK.
+        cwd.canonicalize()
+            .map_err(|_| Blocked("MANIFEST_PATH"))?
+            .ancestors()
             .map(|p| p.join("Cargo.toml"))
             .find(|p| p.exists())
             .ok_or(Blocked("NO_MANIFEST"))?
@@ -238,7 +244,8 @@ fn relative(from: &Path, to: &Path) -> Result<String> {
             });
         }
     }
-    Err(Blocked("SDK_PATH"))
+    // Do not put a machine-specific absolute path in a portable manifest.
+    Err(Blocked("SDK_DIFFERENT_VOLUME"))
 }
 
 fn addition(old: &str, doc: &Value, path: &str, version: &str) -> Result<String> {
@@ -258,4 +265,21 @@ fn addition(old: &str, doc: &Value, path: &str, version: &str) -> Result<String>
         return Err(Blocked("SDK_CONFLICT"));
     }
     Ok(patch)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    #[test]
+    fn volume_boundary_never_emits_absolute_sdk_paths() {
+        let base = Path::new(r"\\?\C:\project");
+        let sdk = Path::new(r"\\?\D:\sdk\core-contracts");
+        assert!(matches!(
+            relative(base, sdk),
+            Err(Blocked("SDK_DIFFERENT_VOLUME"))
+        ));
+        assert!(
+            matches!(relative(base,Path::new(r"\\?\C:\sdk\core-contracts")),Ok(s) if s=="../sdk/core-contracts")
+        );
+    }
 }

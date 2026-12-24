@@ -335,8 +335,11 @@ fn display(info: &Value) {
         }
     }
     println!("Findings {}", info["blockers"]);
-    if info["sdk"]["error"] == "SDK_NOT_FOUND" {
-        println!("Pass --sdk pointing to the reviewed core-contracts directory next to core-spec.");
+    if matches!(
+        info["sdk"]["error"].as_str(),
+        Some("SDK_NOT_FOUND" | "SDK_DIFFERENT_VOLUME")
+    ) {
+        println!("Pass --sdk pointing to the reviewed core-contracts directory next to core-spec on the project volume.");
     }
     if info["status"] == "APPLIED" {
         println!("Review the contract, then prepare Cargo.lock before strict check.");

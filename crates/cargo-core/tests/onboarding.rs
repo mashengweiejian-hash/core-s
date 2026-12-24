@@ -11,10 +11,10 @@ use std::{
 const PACKAGE:&str="[package]\r\nname='sample'\r\nedition='2021'\r\nversion='1.0.0'\r\n[dependencies]\r\n# preserve this";
 const SOURCE: &str = "pub fn inspect(n: u32) -> u32 { n }";
 static NEXT: AtomicUsize = AtomicUsize::new(0);
-struct Repo(PathBuf);
+struct Repo(PathBuf, PathBuf);
 impl Drop for Repo {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
+        fs::remove_dir_all(&self.1).unwrap();
     }
 }
 fn sdk() -> PathBuf {
@@ -30,11 +30,21 @@ fn repo() -> Repo {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     fs::create_dir(&p).unwrap();
-    let p = p.canonicalize().unwrap();
-    fs::create_dir(p.join("src")).unwrap();
+    // A real local kit: temporary project and reviewed pair are siblings.
+    // The runner's system temp and checkout need not share a volume.
+    let root = p.canonicalize().unwrap();
+    for pkg in ["core-contracts", "core-spec"] {
+        let dir = root.join(pkg);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        for f in ["Cargo.toml", "src/lib.rs"] {
+            fs::copy(sdk().parent().unwrap().join(pkg).join(f), dir.join(f)).unwrap();
+        }
+    }
+    let p = root.join("consumer");
+    fs::create_dir_all(p.join("src")).unwrap();
     fs::write(p.join("Cargo.toml"), PACKAGE).unwrap();
     fs::write(p.join("src/lib.rs"), SOURCE).unwrap();
-    Repo(p)
+    Repo(p, root)
 }
 fn snap(dir: &Path) -> BTreeMap<PathBuf, (SystemTime, Vec<u8>)> {
     let mut out = BTreeMap::new();
@@ -65,7 +75,7 @@ impl Repo {
                 "v0.5",
                 "--json",
                 "--sdk",
-                sdk().to_str().unwrap(),
+                self.1.join("core-contracts").to_str().unwrap(),
             ])
             .args(opts)
             .output()
@@ -128,7 +138,12 @@ fn exact_addition_idempotent_and_preview_bound() {
     let p = r.0.join("Cargo.toml");
     let before = snap(&r.0);
     let first = r.run("init", &[], 0);
+    assert_eq!(first, r.run("init", &["--manifest-path", "Cargo.toml"], 0));
     let token = first["plan_sha256"].as_str().unwrap();
+    assert!(first["patch"]
+        .as_str()
+        .unwrap()
+        .contains("path = \"../core-contracts\""));
     fs::write(&p, format!("{PACKAGE}\r\n# edit")).unwrap();
     let changed = snap(&r.0);
     assert_eq!(

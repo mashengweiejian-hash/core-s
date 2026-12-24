@@ -24,7 +24,9 @@ cargo core check --rules v0.5 --schema core.agent.v3 --json
 - Point `--sdk` at the source directory of `core-contracts` alongside
   `core-spec` if the pair is not installed under `crates/` next to the CLI
   or one of its first few parent directories. The CLI checks both source
-  identities. Source identity alone grants no build approval.
+  identities. Keep this pair on the same volume as the project. Cross-volume
+  paths are rejected to keep absolute paths out of manifests. Source identity
+  alone grants no build approval.
 - Pass `--manifest-path member/Cargo.toml` to select a library. A virtual
   workspace lists explicit members. Globs and inherited or overridden SDK
   dependencies require manual review. No inferred package selection for writes.
