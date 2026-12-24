@@ -1,0 +1,26 @@
+{
+  "darwin": {
+    "expected": {
+      "ce@217": "89ecf80adc74d8d359ad41653241dfacc8f25a1c438fac9930598353c3f6fcbd",
+      "ce@222": "df0091883affd7e81c9072c98ce15d0d31289785871cc34f0a59b1d7f130a37c",
+      "ce@232": "31cb5887ef3ee73a24ca0bb08653b1d8321bdbc040c285003776bc989015a3d2",
+      "pilot/atomic": "80ae45a5da372e6203e10b4635fbc2dbf3624decf50725a88979ca0713b8082a",
+      "pilot/duplicate": "232592ac77861473ec7a8537f7c5af1e04df6e2482fe57d72a8ed208c2664ccf",
+      "pilot/same-seed": "80ae45a5da372e6203e10b4635fbc2dbf3624decf50725a88979ca0713b8082a",
+      "portability/two-causes": "ae2718f2c30b792cfc9bde8f1b455a96b2003230d2f4f4608e5a4e5abed87c48"
+    },
+    "source_digest": "6387fd5211441c999f7d2615b12912d5015ed7fa83dc645d992b1911b8638eeb"
+  },
+  "linux": {
+    "expected": {
+      "ce@217": "89ecf80adc74d8d359ad41653241dfacc8f25a1c438fac9930598353c3f6fcbd",
+      "ce@222": "df0091883affd7e81c9072c98ce15d0d31289785871cc34f0a59b1d7f130a37c",
+      "ce@232": "31cb5887ef3ee73a24ca0bb08653b1d8321bdbc040c285003776bc989015a3d2",
+      "pilot/atomic": "80ae45a5da372e6203e10b4635fbc2dbf3624decf50725a88979ca0713b8082a",
+      "pilot/duplicate": "232592ac77861473ec7a8537f7c5af1e04df6e2482fe57d72a8ed208c2664ccf",
+      "pilot/same-seed": "80ae45a5da372e6203e10b4635fbc2dbf3624decf50725a88979ca0713b8082a",
+      "portability/two-causes": "ae2718f2c30b792cfc9bde8f1b455a96b2003230d2f4f4608e5a4e5abed87c48"
+    },
+    "source_digest": "f9056eb80e1b4d83c12b6d013e9648f89ce15c6a9ef818017445119e0bd6a57d"
+  }
+}
