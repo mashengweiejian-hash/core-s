@@ -24,9 +24,22 @@ impl Machine<'_> {
         Val::Own(id)
     }
     pub(super) fn construct(&mut self, f: &Function, s: &ExprStruct) -> Run {
-        let Ok(ty) = self.program.resolve(&f.module, &s.path) else {
+        let target = if self.program.rules == Rules::V05 && s.path.is_ident("Self") {
+            self.s
+                .stack
+                .last()
+                .and_then(|key| self.program.local.methods.get(key))
+                .cloned()
+                .ok_or("STRUCT_PATH")
+        } else {
+            self.program.resolve(&f.module, &s.path)
+        };
+        let Ok(ty) = target else {
             return unknown(s.span(), "STRUCT_PATH");
         };
+        if self.program.local.plain.contains(&ty) {
+            return self.plain_ctor(f, s, ty);
+        }
         let Some(decl) = self.program.resources.get(&ty) else {
             return unknown(s.span(), "UNMODELED_STRUCT");
         };
@@ -74,6 +87,21 @@ impl Machine<'_> {
         Ok(id)
     }
     pub(super) fn state_value(&mut self, field: &syn::ExprField) -> Run {
+        if let (Expr::Path(p), Member::Named(key)) = (&*field.base, &field.member) {
+            if let Some(i) = p
+                .path
+                .get_ident()
+                .and_then(|id| self.local(&id.to_string()))
+            {
+                if let Val::Plain(_, fields) = &self.s.locals[i].1 {
+                    return fields.get(&key.to_string()).cloned().ok_or(Signal::Stop(
+                        "UNKNOWN",
+                        "FIELD",
+                        field.span(),
+                    ));
+                }
+            }
+        }
         if let Some((id, name)) = self.projection(field) {
             return self.read_leaf(id, &name, field.span());
         }
@@ -100,10 +128,24 @@ impl Machine<'_> {
             }
         }
         let value = self.eval(f, &a.right)?;
+        if self.program.rules == Rules::V05 {
+            if let Expr::Index(i) = a.left.as_ref() {
+                return self.store_byte(f, i, value);
+            }
+        }
         if let Expr::Path(p) = a.left.as_ref() {
             let Some(slot) = p.path.get_ident().and_then(|i| self.local(&i.to_string())) else {
                 return unknown(a.span(), "ASSIGN_PLACE");
             };
+            if matches!(value, Val::Tainted) {
+                // Facts about the old version may still describe independent
+                // copies, but no longer describe this place.
+                if !matches!(self.s.locals[slot].1, Val::Int(_) | Val::Tainted) {
+                    return unknown(a.span(), "ASSIGN_ALIAS");
+                }
+                self.s.locals[slot].1 = Val::Tainted;
+                return Ok(Val::Unit);
+            }
             if let Val::Int(n) = value {
                 return self.write_number(slot, n, a.span());
             }

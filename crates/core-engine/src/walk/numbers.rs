@@ -84,6 +84,9 @@ impl Num {
     pub(super) fn exact(&self) -> bool {
         self.low == self.high
     }
+    pub(super) fn abstract_interval(&self) -> bool {
+        !self.symbolic()
+    }
     fn symbolic(&self) -> bool {
         self.term.is_some() || self.exact()
     }

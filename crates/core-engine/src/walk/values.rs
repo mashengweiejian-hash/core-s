@@ -12,6 +12,7 @@ impl Machine<'_> {
                 let v = &mut self.s.locals[i].1;
                 return match v {
                     Val::Own(_) => Ok(std::mem::replace(v, Val::Moved)),
+                    Val::Tainted => unknown(p.span(), "DEPENDENT_UNKNOWN"),
                     Val::Moved => unknown(p.span(), "MOVED"),
                     _ => Ok(v.clone()),
                 };
@@ -21,6 +22,12 @@ impl Machine<'_> {
             }
         }
         if let Ok(id) = self.program.resolve(&f.module, &p.path) {
+            if self.program.local.plain.contains(&id)
+                && !self.program.enums.contains_key(&id)
+                && !self.program.records.contains_key(&id)
+            {
+                return Ok(Val::Plain(id, BTreeMap::new()));
+            }
             if self.program.rules.supports_v3() {
                 if id == "::Option::None" {
                     return Ok(Val::sum("None", Val::Unit));
@@ -28,6 +35,9 @@ impl Machine<'_> {
                 if let Some((ty, tag)) = self.program.variant(&id) {
                     return Ok(Val::Tag(ty.into(), tag.into()));
                 }
+            }
+            if let Some(s) = self.program.local.texts.get(&id) {
+                return Ok(Val::Text(Some(s.clone())));
             }
             if let Some((ty, k)) = self.program.constants.get(&id) {
                 return Ok(Val::Int(Num::constant(*k).typed(ty)));
@@ -75,8 +85,16 @@ impl Machine<'_> {
         self.tick(e.span())?;
         match e {
             Expr::Path(p) => self.read(f, p),
+            Expr::Repeat(r) if self.program.rules == Rules::V05 => self.byte_repeat(f, r),
+            Expr::Reference(r) if self.program.rules == Rules::V05 && r.mutability.is_none() => {
+                self.borrow_view(f, &r.expr)
+            }
             Expr::Tuple(t) if t.elems.is_empty() => Ok(Val::Unit),
             Expr::Lit(l) => match &l.lit {
+                Lit::Str(s) if self.program.rules == Rules::V05 => Ok(Val::Text(Some(s.value()))),
+                Lit::ByteStr(s) if self.program.rules == Rules::V05 => {
+                    Ok(Val::Bytes(s.value().len()))
+                }
                 Lit::Bool(b) => Ok(Val::Bool(b.value)),
                 Lit::Byte(b) => Ok(Val::Int(Num::constant(b.value() as i128).typed("u8"))),
                 Lit::Int(i) => match i.base10_parse::<i128>() {
@@ -182,8 +200,15 @@ impl Machine<'_> {
             }
             Expr::Binary(b) => self.binary(f, b),
             Expr::Index(i) => {
+                if self.program.rules == Rules::V05 && matches!(&*i.index, Expr::Range(_)) {
+                    return self.subview(f, i);
+                }
                 let seq = self.eval(f, &i.expr)?;
                 let idx = self.eval(f, &i.index)?;
+                if let (Val::Bytes(size), Val::Int(n)) = (&seq, &idx) {
+                    self.index_bound(n, *size, i.span())?;
+                    return unknown(i.span(), "ARRAY_READ_TYPE");
+                }
                 if let (Val::Slice(key, kind), Val::Int(n)) = (seq, idx) {
                     if self.compare(&n, &Num::len(&key), i.span())? == Less {
                         // For a non-singleton index, no other read can be
@@ -201,6 +226,7 @@ impl Machine<'_> {
                 }
             }
             Expr::MethodCall(m) => self.method(f, m, used),
+            Expr::Macro(m) if self.program.rules == Rules::V05 => self.macro_value(f, &m.mac),
             Expr::Macro(m)
                 if (m.mac.path.is_ident("panic") && m.mac.tokens.is_empty())
                     || self.window_panic(&m.mac) =>
@@ -225,6 +251,17 @@ impl Machine<'_> {
             return self.window_eq(key, ty, b);
         }
         let rhs = self.eval(f, &b.right)?;
+        if self.program.rules == Rules::V05 && matches!(b.op, BinOp::Eq(_) | BinOp::Ne(_)) {
+            let equal = match (&a, &rhs) {
+                (Val::Text(Some(x)), Val::Text(Some(y))) => Some(x == y),
+                (Val::Text(_), Val::Text(_)) => Some(self.uncertain("str-eq")?),
+                (Val::Bytes(x), Val::Bytes(y)) => Some(x == y && self.uncertain("slice-eq")?),
+                _ => None,
+            };
+            if let Some(eq) = equal {
+                return Ok(Val::Bool(eq == matches!(b.op, BinOp::Eq(_))));
+            }
+        }
         let ord = match (&a, &rhs) {
             (Val::Bool(l), Val::Bool(r)) => match b.op {
                 BinOp::And(_) | BinOp::Or(_) => return Ok(rhs),
@@ -234,6 +271,14 @@ impl Machine<'_> {
                 _ => l.cmp(r),
             },
             (Val::Int(l), Val::Int(r)) => match b.op {
+                BinOp::Eq(_) | BinOp::Ne(_)
+                    if self.program.rules == Rules::V05
+                        && (l.abstract_interval() || r.abstract_interval()) =>
+                {
+                    // A full-width result (e.g. bitwise OR) has no difference
+                    // coordinate. Explore both outcomes, never invent a witness.
+                    return Ok(Val::Bool(self.uncertain("interval-equality")?));
+                }
                 BinOp::Eq(_)
                 | BinOp::Ne(_)
                 | BinOp::Lt(_)
@@ -261,6 +306,12 @@ impl Machine<'_> {
         let name = m.method.to_string();
         if self.program.rules.supports_v3() {
             match name.as_str() {
+                "any"
+                    if self.program.rules == Rules::V05
+                        && !matches!(&*m.receiver,Expr::MethodCall(w) if w.method=="windows") =>
+                {
+                    return self.text_any(f, m)
+                }
                 "any" => return self.window_any(f, m),
                 "try_fold" => return self.try_fold(f, m),
                 "windows" => {
@@ -271,7 +322,25 @@ impl Machine<'_> {
             }
         }
         let receiver = self.eval(f, &m.receiver)?;
+        if let Val::Plain(id, _) = &receiver {
+            return self.inherent(f, m, format!("{id}::{}", m.method), receiver);
+        }
         let at = m.span();
+        if self.program.rules == Rules::V05 {
+            if matches!(receiver, Val::Int(_))
+                && m.args.is_empty()
+                && matches!(name.as_str(), "reverse_bits" | "swap_bytes")
+            {
+                self.note("UNKNOWN", "UNMODELED_PURE_VALUE", at);
+                return Ok(Val::Tainted);
+            }
+            if let Some(v) = self.buffer_method(f, m, &receiver)? {
+                return Ok(v);
+            }
+            if matches!(receiver, Val::Text(_) | Val::Words(_)) {
+                return self.text_method(f, m, receiver);
+            }
+        }
         if self.program.rules.supports_v2()
             && m.args.len() == 1
             && matches!(

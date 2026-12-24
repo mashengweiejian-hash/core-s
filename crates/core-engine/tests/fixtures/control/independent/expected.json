@@ -1,0 +1,38 @@
+{
+  "id": "control/independent",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNSUPPORTED_EXPRESSION",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ],
+  "v0.5": {
+    "id": "control/independent",
+    "root": "sample::run",
+    "status": "REJECT",
+    "exit": 1,
+    "diagnostics": [
+      {
+        "code": "PANIC",
+        "reason": "EXPLICIT_PANIC",
+        "path_prefix": [
+          "sample::run",
+          "x Equal 3"
+        ]
+      },
+      {
+        "code": "UNKNOWN",
+        "reason": "UNMODELED_PURE_VALUE",
+        "path_prefix": [
+          "sample::run"
+        ]
+      }
+    ]
+  }
+}

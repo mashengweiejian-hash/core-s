@@ -9,6 +9,12 @@ use syn::{
 
 #[derive(Default)]
 pub(super) struct Local {
+    pub plain: BTreeSet<String>,
+    pub methods: BTreeMap<String, String>,
+    pub traits: BTreeMap<String, &'static str>,
+    pub pending: Vec<(String, String, syn::ItemConst)>,
+    pub texts: BTreeMap<String, String>,
+    pub aliases: BTreeMap<String, (String, Type)>,
     pub no_std: BTreeSet<String>,
     pub types: BTreeSet<String>,
     pub skipped: BTreeSet<String>,
@@ -57,7 +63,7 @@ impl Index {
 
     // No blanket impl, primitive receiver, SDK resource or foreign receiver.
     // Drop/Copy checks for resources still belong to validate_declarations.
-    pub(super) fn peripheral_impl(&mut self, module: &str, i: &syn::ItemImpl) -> bool {
+    pub(super) fn peripheral_impl(&mut self, module: &str, file: &str, i: &syn::ItemImpl) -> bool {
         let Type::Path(t) = i.self_ty.as_ref() else {
             return false;
         };
@@ -72,6 +78,31 @@ impl Index {
         if !self.local.types.contains(&id) || self.resources.contains_key(&id) {
             return false;
         }
+        if self.local.plain.contains(&id)
+            && i.trait_.is_none()
+            && i.generics.params.is_empty()
+            && i.generics.where_clause.is_none()
+        {
+            for member in &i.items {
+                if let syn::ImplItem::Fn(m) = member {
+                    let key = format!("{id}::{}", m.sig.ident);
+                    let method = Function {
+                        module: module.into(),
+                        file: file.into(),
+                        contract: None,
+                        body: syn::ItemFn {
+                            attrs: m.attrs.clone(),
+                            vis: m.vis.clone(),
+                            sig: m.sig.clone(),
+                            block: Box::new(m.block.clone()),
+                        },
+                    };
+                    self.local.methods.insert(key.clone(), id.clone());
+                    self.functions.insert(key, method);
+                }
+            }
+            return true;
+        }
         let mut n = self.local.skipped.len();
         for member in &i.items {
             if let syn::ImplItem::Fn(f) = member {
@@ -81,7 +112,14 @@ impl Index {
                 n += 1;
             }
         }
-        self.hide_type(id, "UNMODELED_TYPE_OR_DROP");
+        let reason = self
+            .local
+            .traits
+            .get(&id)
+            .or(self.local.blocked.get(&id))
+            .copied()
+            .unwrap_or("UNMODELED_TYPE_OR_DROP");
+        self.hide_type(id, reason);
         true
     }
     pub(super) fn local_guard(&self, f: &Function) -> Option<&'static str> {
@@ -91,7 +129,15 @@ impl Index {
             why: None,
         };
         v.visit_signature(&f.body.sig);
-        v.visit_block(&f.body.block);
+        v.why
+    }
+    pub(super) fn statement_guard(&self, f: &Function, s: &syn::Stmt) -> Option<&'static str> {
+        let mut v = Uses {
+            index: self,
+            module: &f.module,
+            why: None,
+        };
+        v.visit_stmt(s);
         v.why
     }
 }
@@ -124,6 +170,16 @@ impl Uses<'_> {
     }
 }
 impl<'a> Visit<'a> for Uses<'_> {
+    // Declaration safety was checked at indexing. Check each arm's
+    // opaque bindings only upon entry, without masking its siblings.
+    fn visit_expr_if(&mut self, i: &'a syn::ExprIf) {
+        self.visit_expr(&i.cond);
+        if let Some((_, other)) = &i.else_branch {
+            if !matches!(other.as_ref(), syn::Expr::Block(_)) {
+                self.visit_expr(other);
+            }
+        }
+    }
     fn visit_path(&mut self, path: &'a syn::Path) {
         if self.index.is_core_only(self.module)
             && path.segments.first().is_some_and(|s| {

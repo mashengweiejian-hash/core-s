@@ -1,6 +1,7 @@
 //! A line per sequence. The adapter starts from its initial state on every line.
 use super::*;
 mod frame;
+mod timing;
 pub(super) use frame::decode;
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -9,6 +10,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use timing::{Phase, Timing};
 
 #[cfg(test)]
 mod segmentation;
@@ -30,6 +32,7 @@ fn read_frame(out: &mut BufReader<impl Read>) -> Result<Value> {
 }
 
 pub struct Worker {
+    timing: Timing,
     child: Child,
     tx: Sender<String>,
     rx: Receiver<Result<Value>>,
@@ -44,6 +47,7 @@ impl Worker {
         deadline: Option<Instant>,
         invariant: bool,
     ) -> Result<(Self, Domain)> {
+        let spawn = Instant::now();
         let mut child = Command::new(bin)
             .current_dir(dir)
             .arg(if invariant {
@@ -89,6 +93,7 @@ impl Worker {
         });
         let end = Instant::now() + Duration::from_secs(60);
         let worker = Self {
+            timing: Timing::new(spawn.elapsed()),
             child,
             tx,
             rx,
@@ -96,7 +101,7 @@ impl Worker {
             end: deadline.map_or(end, |d| d.min(end)),
             deadline,
         };
-        let raw = worker.receive()?;
+        let raw = worker.receive(Phase::Handshake)?;
         if raw["protocol"] != (if invariant { 2 } else { 1 })
             || raw.get("invariant").is_some() != invariant
         {
@@ -105,18 +110,39 @@ impl Worker {
         let domain = serde_json::from_value(raw).map_err(|_| "ADAPTER_DOMAIN")?;
         Ok((worker, domain))
     }
-    fn receive(&self) -> Result<Value> {
-        let remaining = self.end.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err("VERIFY_TIMEOUT");
-        }
-        wait(&self.rx, remaining.min(Duration::from_secs(3)))
+    fn receive(&self, phase: Phase) -> Result<Value> {
+        let start = Instant::now();
+        let remaining = self.end.saturating_duration_since(start);
+        let cap = Duration::from_secs(3);
+        let result = if remaining.is_zero() {
+            Err("VERIFY_TIMEOUT")
+        } else {
+            wait(&self.rx, remaining.min(cap))
+        };
+        self.timing.observe(
+            phase,
+            start.elapsed(),
+            remaining < cap,
+            result.as_ref().err().copied(),
+        );
+        result
     }
     pub fn run(&self, seq: &Sequence) -> Result<Value> {
         self.tx.send(wire(seq)).map_err(|_| "ADAPTER_EXIT")?;
-        self.receive()
+        self.receive(Phase::Response)
     }
     pub fn finish(mut self) -> Result<()> {
+        let start = Instant::now();
+        let result = self.shutdown();
+        self.timing.observe(
+            Phase::Shutdown,
+            start.elapsed(),
+            false,
+            result.as_ref().err().copied(),
+        );
+        result
+    }
+    fn shutdown(&mut self) -> Result<()> {
         // EOF and process exit share the original single shutdown deadline.
         let end = Instant::now() + Duration::from_secs(3);
         let end = self.deadline.map_or(end, |d| d.min(end));

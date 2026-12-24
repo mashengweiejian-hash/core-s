@@ -202,7 +202,8 @@ impl Index {
                     || (local
                         && matches!(
                             name,
-                            "Clone"
+                            "str"
+                                | "Clone"
                                 | "Copy"
                                 | "Debug"
                                 | "Default"
@@ -313,7 +314,12 @@ impl Index {
                                 key.rsplit("::").next() == Some(alias.as_str())
                                     && !self.units[krate].deps.contains_key(&alias)
                             });
-                        if (reserved(&alias) && !same_dep && !same_builtin)
+                        // The standard str module occupies no primitive type binding.
+                        let text_module = local
+                            && alias == "str"
+                            && matches!(parts.join("::").as_str(), "std::str" | "core::str")
+                            && !self.units[krate].deps.contains_key(&parts[0]);
+                        if (reserved(&alias) && !same_dep && !same_builtin && !text_module)
                             || scope.locals.contains(&alias)
                             || scope.aliases.insert(alias.clone(), parts).is_some()
                         {
@@ -357,9 +363,12 @@ impl Index {
                     }
                 }
                 Item::Const(c) => {
-                    if let Some(v) = integer_constant(&c) {
+                    if let Some(v) = constants::integer_constant(&c) {
                         self.constants.insert(format!("{module}::{}", c.ident), v);
                     } else if local {
+                        self.local
+                            .pending
+                            .push((module.into(), file.into(), c.clone()));
                         self.local
                             .blocked
                             .insert(format!("{module}::{}", c.ident), "UNMODELED_CONSTANT");
@@ -368,7 +377,13 @@ impl Index {
                     }
                 }
                 Item::Type(t) => {
-                    self.hide_type(format!("{module}::{}", t.ident), "UNMODELED_TYPE_ALIAS")
+                    let id = format!("{module}::{}", t.ident);
+                    self.layout
+                        .push((module.into(), t.to_token_stream().to_string()));
+                    self.hide_type(id.clone(), "UNMODELED_TYPE_ALIAS");
+                    if t.generics.params.is_empty() && t.generics.where_clause.is_none() {
+                        self.local.aliases.insert(id, (module.into(), *t.ty));
+                    }
                 }
                 Item::Fn(body) => {
                     if !local && self.mixed.is_some() && !crate::inventory::enumerable(&body) {
@@ -399,6 +414,9 @@ impl Index {
                     );
                 }
                 Item::Struct(s) => {
+                    if local && contract.is_none() {
+                        self.nominal_struct(module, &s)
+                    }
                     if let Some(spec) = contract.and_then(|c| c.resource) {
                         self.resources.insert(
                             format!("{module}::{}", s.ident),
@@ -440,13 +458,8 @@ impl Index {
                     }
                 }
                 Item::Enum(e) => {
-                    if local
-                        && (!e.generics.params.is_empty()
-                            || e.variants
-                                .iter()
-                                .any(|v| v.discriminant.is_some() || !v.fields.is_empty()))
-                    {
-                        self.hide_type(format!("{module}::{}", e.ident), "UNMODELED_TYPE_OR_DROP");
+                    if local {
+                        self.nominal_enum(module, &e);
                         continue;
                     }
                     if !e.generics.params.is_empty() {
@@ -470,28 +483,4 @@ impl Index {
         }
         self.scopes.insert(module.into(), scope);
     }
-}
-
-fn integer_constant(c: &syn::ItemConst) -> Option<(String, i128)> {
-    let syn::Type::Path(t) = &*c.ty else {
-        return None;
-    };
-    let ty = t.path.get_ident()?.to_string();
-    if !matches!(
-        ty.as_str(),
-        "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize"
-    ) {
-        return None;
-    }
-    let (literal, sign) = match &*c.expr {
-        syn::Expr::Unary(u) if matches!(u.op, syn::UnOp::Neg(_)) => (&*u.expr, -1),
-        value => (value, 1),
-    };
-    let syn::Expr::Lit(l) = literal else {
-        return None;
-    };
-    let syn::Lit::Int(n) = &l.lit else {
-        return None;
-    };
-    Some((ty, n.base10_parse::<i128>().ok()?.checked_mul(sign)?))
 }

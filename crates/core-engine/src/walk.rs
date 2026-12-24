@@ -2,8 +2,12 @@
 //! decision. No two paths contribute parts of the same proof.
 use super::*;
 use syn::{spanned::Spanned, Expr, Type};
+mod buffers;
 mod calls;
 mod external;
+mod macros;
+mod nominal;
+mod text;
 pub(super) use calls::plain_sum;
 mod control;
 mod difference;
@@ -26,9 +30,15 @@ use ownership::Object;
 #[derive(Clone, Debug, PartialEq)]
 enum Val {
     Unit,
+    Tainted,
+    Vector,
     Bool(bool),
     Int(Num),
     Slice(String, iterators::Kind),
+    Plain(String, BTreeMap<String, Val>),
+    Bytes(usize),
+    Text(Option<String>),
+    Words(text::Iter),
     Tag(String, String),
     Own(usize),
     Ref(usize),
@@ -64,6 +74,12 @@ type Run<T = Val> = Result<T, Signal>;
 fn unknown<T>(span: Span, reason: &'static str) -> Run<T> {
     Err(Signal::Stop("UNKNOWN", reason, span))
 }
+struct PartialIssue {
+    code: &'static str,
+    reason: &'static str,
+    at: Value,
+    path: Vec<String>,
+}
 #[derive(Default)]
 struct Frame {
     locals: Vec<(String, Val)>,
@@ -76,6 +92,8 @@ struct Frame {
     objects: Vec<Object>,
     records: Vec<records::Record>,
     projected: bool,
+    approximate: bool,
+    partial: Vec<PartialIssue>,
     checked: BTreeSet<String>,
     sites: BTreeMap<String, Value>,
     callers: Vec<Value>,
@@ -103,6 +121,8 @@ impl Index {
         let mut evidence = proof::Evidence::default();
         let mut todo = vec![Vec::new()];
         let mut work = 0;
+        let multi = self.rules == Rules::V05;
+        let begin = report.diagnostics.len();
         let mut first_unknown = None;
         let mut nested = false;
         let mut projected = false;
@@ -129,6 +149,9 @@ impl Index {
             evidence.edges.append(&mut m.s.edges);
             evidence.depth = evidence.depth.max(m.s.depth);
             evidence.steps = evidence.steps.max(16384 - m.s.budget);
+            for d in m.s.partial {
+                report.issue(d.code, d.reason, root, d.at, &d.path);
+            }
             match result {
                 Ok(v) => {
                     if self.rules.supports_v3() {
@@ -148,11 +171,20 @@ impl Index {
                     }
                 }
                 Err(Signal::Stop(code, why, span)) => {
+                    let (code, why) = if m.s.approximate && code != "UNKNOWN" {
+                        ("UNKNOWN", "UNPROVEN_REACHABILITY")
+                    } else {
+                        (code, why)
+                    };
                     let location = location(&m.s.file, span);
                     let mut path = m.s.stack;
                     path.extend(m.s.trace);
                     if code == "UNKNOWN" {
-                        first_unknown.get_or_insert((why, location, path));
+                        if multi {
+                            report.issue(code, why, root, location, &path);
+                        } else {
+                            first_unknown.get_or_insert((why, location, path));
+                        }
                         if work > 16384 {
                             break;
                         }
@@ -166,7 +198,7 @@ impl Index {
                         }
                         first_unknown = None;
                         // Finish exploring pending branches for the per-root dependency union.
-                        if self.mixed.is_none() {
+                        if !multi && self.mixed.is_none() {
                             break;
                         }
                     }
@@ -176,6 +208,21 @@ impl Index {
                     break;
                 }
             }
+        }
+        if multi {
+            // Restarts may encounter the same operation repeatedly. Retain the
+            // first witness per site, with confirmed failures before gaps.
+            let mut seen = BTreeSet::new();
+            let mut issues = report.diagnostics.split_off(begin);
+            issues.retain(|d| {
+                seen.insert((
+                    d["code"].to_string(),
+                    d["reason"].to_string(),
+                    d["span"].to_string(),
+                ))
+            });
+            issues.sort_by_key(|d| d["code"] == "UNKNOWN");
+            report.diagnostics.append(&mut issues);
         }
         if nested
             && !projected
@@ -211,6 +258,10 @@ impl Machine<'_> {
         } else {
             Err(Signal::Fork(n))
         }
+    }
+    fn uncertain(&mut self, key: &str) -> Run<bool> {
+        self.s.approximate = true;
+        self.flag(key)
     }
     fn flag(&mut self, key: &str) -> Run<bool> {
         let b = self.choose(2)? != 0;

@@ -184,6 +184,21 @@ impl Project {
         if !self.bindings.is_empty() {
             binding["l2_bindings"] = json!(self.bindings);
         }
+        if tool.0["rules"] == "v0.5" {
+            let mut included = BTreeSet::new();
+            for path in &inputs {
+                if let Ok(data) = fs::read_to_string(path) {
+                    if data.contains("include_str") {
+                        included.extend(core_engine::text_inputs(&self.root, path, &data));
+                    }
+                }
+            }
+            inputs.extend(
+                included
+                    .into_iter()
+                    .filter(|p| !p.starts_with(&self.target)),
+            );
+        }
         let mut sources = BTreeMap::new();
         for path in inputs {
             if path.to_str().is_none() {

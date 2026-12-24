@@ -45,6 +45,25 @@ fn evaluate(text: &str, version: Rules) -> (u8, Value, Value) {
 }
 
 #[test]
+fn local_aliases_are_closed_in_their_defining_scope() {
+    let src = "mod packet { type Word=u8; pub type Buf=[Word;4]; } use crate::packet::Buf as Data; #[core_contracts::contract(no_panic)] pub fn last(d:&Data)->u8{d[3]}";
+    let (rc, d, _) = evaluate(src, Rules::V05);
+    assert_eq!(rc, 0, "{d}");
+    assert_eq!(evaluate(&src.replace(";4]", ";3]"), Rules::V05).0, 1);
+    for def in [
+        "type A=B; type B=A;",
+        "type A=foreign::Word;",
+        "type A<T>=T;",
+    ] {
+        let (rc, d, _) = evaluate(
+            &format!("{def} #[core_contracts::contract(no_panic)] pub fn use_it(a:A){{}}"),
+            Rules::V05,
+        );
+        assert_eq!(rc, 2, "{d}");
+        assert_eq!(d["diagnostics"][0]["reason"], "UNMODELED_TYPE_ALIAS");
+    }
+}
+#[test]
 fn old_file_attribute_decisions_are_frozen() {
     for attr in [
         "#![doc(html_no_source)]",
@@ -129,10 +148,7 @@ fn only_the_reachable_opaque_receiver_stops_its_root() {
     );
     let (rc, d, db) = evaluate(&text, Rules::V05);
     assert_eq!(rc, 2, "{d}");
-    assert_eq!(
-        d["diagnostics"][0]["reason"], "UNMODELED_TYPE_OR_DROP",
-        "{d}"
-    );
+    assert_eq!(d["diagnostics"][0]["reason"], "CUSTOM_DROP", "{d}");
     assert_eq!(db["symbols"]["sample::run"]["evidence"], "verified", "{db}");
     assert_eq!(db["symbols"]["sample::affected"]["evidence"], "unknown");
     let c = &db["inventory"]["coverage"];
@@ -145,5 +161,130 @@ fn only_the_reachable_opaque_receiver_stops_its_root() {
         ("N", 4),
     ] {
         assert_eq!(c[k], n, "{c}");
+    }
+}
+
+#[test]
+fn fixed_ranges_are_half_open_and_utf8_checked() {
+    for (expr, rc, reason) in [
+        (r#"&"aé"[1..3]"#, 0, ""),
+        (r#"&"aé"[..2]"#, 1, "UTF8_BOUNDARY"),
+        (r#"&"aé"[..4]"#, 1, "OUT_OF_BOUNDS"),
+        ("&s[..1]", 2, "UNPROVEN_SLICE_BOUNDS"),
+        ("&s[..0]", 0, ""),
+        ("&d[..5]", 1, "OUT_OF_BOUNDS"),
+        ("&d[1..3]", 0, ""),
+        (r#"s.trim().starts_with("ab")"#, 0, ""),
+        ("s.to_string()", 2, "TEXT_ITERATOR"),
+        ("s.lines().any(|_|panic!())", 2, "ITERATOR_PATTERN"),
+        ("s.lines().any(|line|line.is_empty())", 2, "TEXT_CLOSURE"),
+        ("s.lines().any(|line|line.eq_ignore_ascii_case(s))", 0, ""),
+    ] {
+        let src=format!("#[core_contracts::contract(no_alloc,no_panic)] pub fn run(s:&str,d:&[u8;4]){{let _={expr};}}");
+        let (got, d, _) = evaluate(&src, Rules::V05);
+        assert_eq!(got, rc, "{expr}: {d}");
+        if rc != 0 {
+            assert_eq!(d["diagnostics"][0]["reason"], reason, "{expr}: {d}")
+        }
+    }
+}
+#[test]
+fn byte_copies_and_dynamic_endpoints() {
+    for (bounds, rc, reason) in [
+        ("1..3", 0, ""),
+        ("1..4", 1, "COPY_LENGTH"),
+        ("3..5", 1, "OUT_OF_BOUNDS"),
+        ("i..i+2", 1, "OVERFLOW"),
+    ] {
+        let src=format!("#[core_contracts::contract(no_panic)] pub fn read(d:&[u8;4],i:usize)->u16{{let mut a=[0;2]; a.copy_from_slice(&d[{bounds}]); u16::from_be_bytes(a)}}");
+        let (got, d, _) = evaluate(&src, Rules::V05);
+        assert_eq!(got, rc, "{bounds}: {d}");
+        if rc != 0 {
+            assert_eq!(d["diagnostics"][0]["reason"], reason)
+        }
+    }
+}
+
+#[test]
+fn inherent_methods_require_an_exact_plain_receiver() {
+    let base="struct Cell { level:u8 } impl Cell {fn make(x:u8)->Self{Self{level:x}} fn level(&self)->u8 { self.level }} #[core_contracts::contract(no_panic)] pub fn run(x:u8)->u8{let c=Cell::make(x); c.level()}";
+    let (rc, d, _) = evaluate(base, Rules::V05);
+    assert_eq!(rc, 0, "{d}");
+    let (rc, d, _) = evaluate(
+        &base.replace("self.level }", "self.level + 1 }"),
+        Rules::V05,
+    );
+    assert_eq!(rc, 1, "{d}");
+    assert_eq!(d["diagnostics"][0]["reason"], "OVERFLOW");
+    for def in [
+        "struct Other{state:String}",
+        "struct Other{state: Vec<u8>}",
+        "struct Other{state:u8} impl Drop for Other {fn drop(&mut self){panic!();}}",
+    ] {
+        let (rc, d, _) = evaluate(
+            &format!("{def} #[core_contracts::contract(no_panic)] pub fn run(_obj:Other){{}}"),
+            Rules::V05,
+        );
+        assert_eq!(rc, 2, "{d}");
+    }
+}
+
+#[test]
+fn incomplete_facts_never_certify_or_prove_a_dependent_violation() {
+    let decl = "struct Debt; impl Drop for Debt {fn drop(&mut self){panic!()}}";
+    let contract = "#[core_contracts::contract(no_panic,no_alloc)] pub fn run(mut x:u8)";
+    for (body, code, reason) in [
+        ("if x==4 {let _d=Debt;}else{panic!();}", 1, "CUSTOM_DROP"),
+        (
+            "if x==4 {x=x.reverse_bits(); if x==4 {panic!();}}",
+            2,
+            "DEPENDENT_UNKNOWN",
+        ),
+        (
+            "x=x.reverse_bits(); let _=vec![1];",
+            1,
+            "UNMODELED_PURE_VALUE",
+        ),
+        ("let _ = x.reverse_bits();", 2, "UNMODELED_PURE_VALUE"),
+    ] {
+        let (rc, d, db) = evaluate(&format!("{decl} {contract}{{{body}}}"), Rules::V05);
+        assert_eq!(rc, code, "{body}: {d}");
+        assert!(
+            d["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["reason"] == reason && v["evidence"] == "incomplete"),
+            "{d}"
+        );
+        assert_ne!(db["symbols"]["sample::run"]["evidence"], "verified");
+    }
+}
+
+#[test]
+fn vector_evaluation_visits_elements_before_count_even_for_zero() {
+    for (items, code) in [
+        ("{panic!(); 2u8}; {let _=Box::new(1); 0}", "PANIC"),
+        ("{let _=Box::new(1); 2u8}; {panic!(); 0}", "ALLOC"),
+        ("1u8, {panic!(); 2u8}", "PANIC"),
+        ("1u8; {panic!(); 0}", "PANIC"),
+    ] {
+        let src = format!(
+            "#[core_contracts::contract(no_panic,no_alloc)] pub fn run(){{ let _=vec![{items}]; }}"
+        );
+        let (rc, d, _) = evaluate(&src, Rules::V05);
+        assert_eq!(rc, 1, "{d}");
+        assert_eq!(d["diagnostics"][0]["code"], code, "{d}");
+    }
+}
+
+#[test]
+fn primitive_text_and_plain_error_enums_have_distinct_bindings() {
+    let entry="#[core_contracts::contract(no_panic)] pub fn run(s:&str)->Result<(),E>{if s.is_empty(){return Err(E::Empty);}Ok(())}";
+    let ty = "#[derive(Clone,Copy)] #[repr(u8)] pub enum E{Empty=1}";
+    let (rc, d, _) = evaluate(&format!("use std::str; {ty} {entry}"), Rules::V05);
+    assert_eq!(rc, 0, "{d}");
+    for shadow in ["struct str;", "use foreign::Word as str;"] {
+        assert_eq!(evaluate(&format!("{shadow} {ty} {entry}"), Rules::V05).0, 2);
     }
 }

@@ -1,0 +1,14 @@
+{
+  "id": "allocation/shadow",
+  "root": "",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNSUPPORTED_ITEM",
+      "path_prefix": []
+    }
+  ],
+  "blocked_module": "sample"
+}

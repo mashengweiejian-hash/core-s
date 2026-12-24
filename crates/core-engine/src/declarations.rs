@@ -12,10 +12,11 @@ pub(super) struct Resource {
 impl Index {
     pub(super) fn validate_declarations(&mut self, r: &mut Report) {
         if self.rules == Rules::V05 {
+            self.classify_receivers();
             let all = std::mem::take(&mut self.impls);
             self.impls = all
                 .into_iter()
-                .filter(|(m, _, i)| !self.peripheral_impl(m, i))
+                .filter(|(m, file, i)| !self.peripheral_impl(m, file, i))
                 .collect();
         }
         for id in self.resources.keys().cloned().collect::<Vec<_>>() {

@@ -1,0 +1,22 @@
+{
+  "id": "allocation/unit",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNSUPPORTED_EXPRESSION",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ],
+  "v0.5": {
+    "id": "allocation/unit",
+    "root": "sample::run",
+    "status": "PASS",
+    "exit": 0,
+    "diagnostics": []
+  }
+}

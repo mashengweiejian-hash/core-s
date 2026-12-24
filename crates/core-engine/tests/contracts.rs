@@ -40,6 +40,8 @@ struct Expected {
     development: Option<Box<Expected>>,
     status: String,
     exit: u8,
+    #[serde(default)]
+    blocked_module: Option<String>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -125,13 +127,19 @@ fn matches(want: &Expected, analysis: &Analysis, exit: u8, doc: &Value) -> bool 
         .collect::<BTreeSet<_>>();
     exit == want.exit
         && doc["status"] == want.status
-        && doc["coverage"]["roots"] == roots.len()
+        && doc["coverage"]["roots"] == roots.len() + usize::from(want.blocked_module.is_some())
         && analysis.root_ids == roots
         && (indexed || (exit == 2 && !actual.is_empty()))
         && actual.len() == want.diagnostics.len()
         && actual.iter().zip(&want.diagnostics).all(|(d, w)| {
             d["level"] == "L1"
-                && d["symbol"] == want.root
+                && d["symbol"] == *want.blocked_module.as_ref().unwrap_or(&want.root)
+                && d["evidence"]
+                    == if w.code == "UNKNOWN" {
+                        "incomplete"
+                    } else {
+                        "static_path"
+                    }
                 && d["code"] == w.code
                 && d["reason"] == w.reason
                 && if indexed {
@@ -174,7 +182,7 @@ fn run(dir: &Path) -> Value {
                 eprintln!("{id} {version}: expected {want:?}, got exit={exit} {doc}");
             }
             let diagnostics: Vec<_> = doc["diagnostics"].as_array().unwrap().iter().map(|d|
-                json!({"code":d["code"], "reason":d["reason"], "path":d["path"], "symbol":d["symbol"]})
+                json!({"code":d["code"], "reason":d["reason"], "evidence":d["evidence"], "path":d["path"], "symbol":d["symbol"]})
             ).collect();
             rows.push(json!({
                 "id":id, "rules":rules.name(), "roots":analysis.root_ids,

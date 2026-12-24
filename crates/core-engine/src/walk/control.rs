@@ -2,6 +2,26 @@ use super::*;
 use syn::{Pat, Stmt};
 
 impl Machine<'_> {
+    // Only continue through a total operation on a primitive copy. The
+    // resulting slot carries no value, coordinate, alias or predicates.
+    // Any dependence stops this path. Potential effects on other locations
+    // discard the entire frame via Stop; pending siblings restart from entry.
+    pub(super) fn note(&mut self, code: &'static str, reason: &'static str, span: Span) {
+        let mut path = self.s.stack.clone();
+        path.extend_from_slice(&self.s.trace);
+        let (code, reason) = if self.s.approximate && code != "UNKNOWN" {
+            ("UNKNOWN", "UNPROVEN_REACHABILITY")
+        } else {
+            (code, reason)
+        };
+        self.s.partial.push(PartialIssue {
+            code,
+            reason,
+            at: location(&self.s.file, span),
+            path,
+        });
+    }
+
     pub(super) fn block(&mut self, f: &Function, b: &syn::Block) -> Run {
         if let Some(item) = b.stmts.iter().find(|s| matches!(s, Stmt::Item(_))) {
             return unknown(item.span(), "BLOCK_ITEM");
@@ -19,6 +39,11 @@ impl Machine<'_> {
 
     fn statements(&mut self, f: &Function, b: &syn::Block) -> Run {
         for (n, s) in b.stmts.iter().enumerate() {
+            if self.program.rules == Rules::V05 {
+                if let Some(reason) = self.program.statement_guard(f, s) {
+                    return unknown(s.span(), reason);
+                }
+            }
             match s {
                 Stmt::Local(l) if l.attrs.is_empty() => {
                     let Some(init) = &l.init else {
@@ -44,7 +69,13 @@ impl Machine<'_> {
                         return unknown(l.span(), "STORED_ALIAS");
                     }
                     let (p, v) = if let Pat::Type(t) = &l.pat {
-                        let v = if let (Val::Int(num), Type::Path(ty)) = (&v, t.ty.as_ref()) {
+                        let v = if let (Val::Int(num), Type::Path(ty)) = (
+                            &v,
+                            self.program
+                                .expand_type(&f.module, &t.ty)
+                                .as_ref()
+                                .unwrap_or(&t.ty),
+                        ) {
                             if let Some(id) = ty.path.get_ident() {
                                 Val::Int(num.typed(&id.to_string()))
                             } else {
@@ -78,6 +109,13 @@ impl Machine<'_> {
                         return Ok(value);
                     }
                     self.dispose(value, e.span())?;
+                }
+                Stmt::Macro(m) if self.program.rules == Rules::V05 && m.attrs.is_empty() => {
+                    let v = self.macro_value(f, &m.mac)?;
+                    if m.semi_token.is_none() && n + 1 == b.stmts.len() {
+                        return Ok(v);
+                    }
+                    self.dispose(v, m.span())?;
                 }
                 Stmt::Macro(m)
                     if (m.mac.path.is_ident("panic") && m.mac.tokens.is_empty())

@@ -1,0 +1,31 @@
+{
+  "id": "allocation/zero-effect",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNSUPPORTED_EXPRESSION",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ],
+  "v0.5": {
+    "id": "allocation/zero-effect",
+    "root": "sample::run",
+    "status": "REJECT",
+    "exit": 1,
+    "diagnostics": [
+      {
+        "code": "ALLOC",
+        "reason": "EXPLICIT_HEAP_REQUEST",
+        "path_prefix": [
+          "sample::run",
+          "::std::boxed::Box::new"
+        ]
+      }
+    ]
+  }
+}

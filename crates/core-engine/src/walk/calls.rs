@@ -35,12 +35,34 @@ pub(crate) fn plain_sum<'a>(
 
 impl Machine<'_> {
     fn input(&mut self, f: &Function, ty: &Type, key: &str) -> Run {
+        let resolved = self.program.expand_type(&f.module, ty);
+        let ty = resolved.as_ref().unwrap_or(ty);
+        if self.program.rules == Rules::V05 {
+            let data = match ty {
+                Type::Reference(r) if r.mutability.is_none() => r.elem.as_ref(),
+                other => other,
+            };
+            if let Type::Path(p) = data {
+                if let Ok(id) = self.program.resolve(&f.module, &p.path) {
+                    if self.program.local.plain.contains(&id)
+                        && !self.program.enums.contains_key(&id)
+                    {
+                        return self.plain_input(id, key, ty.span());
+                    }
+                }
+            }
+        }
         match ty {
             Type::Tuple(t) if t.elems.is_empty() => return Ok(Val::Unit),
             Type::Reference(r) if r.mutability.is_some() => {
                 return self.record_input(f, &r.elem, key)
             }
             Type::Reference(r) if r.mutability.is_none() => {
+                if self.program.rules == Rules::V05
+                    && matches!(r.elem.as_ref(),Type::Path(p) if p.path.is_ident("str"))
+                {
+                    return Ok(Val::Text(None));
+                }
                 if self.program.rules.supports_v2() {
                     if let Type::Array(a) = r.elem.as_ref() {
                         if let (Type::Path(t), Expr::Lit(l)) = (&*a.elem, &a.len) {
@@ -172,6 +194,19 @@ impl Machine<'_> {
                 FnArg::Receiver(_) if id.ends_with("::<Drop>") => {
                     ("self".into(), args.as_ref().unwrap()[0].clone())
                 }
+                FnArg::Receiver(r)
+                    if self.program.local.methods.contains_key(id)
+                        && r.mutability.is_none()
+                        && r.colon_token.is_none() =>
+                {
+                    let Some(v) = args.as_ref().and_then(|a| a.first()) else {
+                        return unknown(at, "RECEIVER");
+                    };
+                    if !matches!(v,Val::Plain(name,_) if name==&self.program.local.methods[id]) {
+                        return unknown(at, "RECEIVER_TYPE");
+                    }
+                    ("self".to_owned(), v.clone())
+                }
                 FnArg::Typed(t) if t.attrs.is_empty() => {
                     let Pat::Ident(p) = t.pat.as_ref() else {
                         return unknown(t.span(), "PARAM_PATTERN");
@@ -181,7 +216,18 @@ impl Machine<'_> {
                     }
                     let key = p.ident.to_string();
                     let val = if let Some(a) = &args {
-                        a[i].clone()
+                        let mut v = a[i].clone();
+                        if self.program.rules == Rules::V05 {
+                            let expanded = self.program.expand_type(&f.module, &t.ty);
+                            if let (Val::Int(n), Type::Path(p)) =
+                                (&v, expanded.as_ref().unwrap_or(&t.ty))
+                            {
+                                if let Some(ty) = p.path.get_ident() {
+                                    v = Val::Int(n.typed(&ty.to_string()))
+                                }
+                            }
+                        }
+                        v
                     } else {
                         self.input(f, &t.ty, &key)?
                     };
@@ -292,6 +338,11 @@ impl Machine<'_> {
                 return unknown(c.span(), "RESOURCE_CONTAINER");
             }
             return Ok(Val::sum(tag, value));
+        }
+        if self.program.rules == Rules::V05 {
+            if let Some(v) = self.endian_call(&p.path, &args, c.span())? {
+                return Ok(v);
+            }
         }
         let parts: Vec<_> = p
             .path

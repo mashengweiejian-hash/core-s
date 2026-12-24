@@ -1,4 +1,4 @@
-"""Replay the public G2 library baseline and the four independent starter controls."""
+"""Replay the public G2 library baseline and the independent starter controls."""
 from pathlib import Path
 import argparse
 import hashlib
@@ -134,14 +134,18 @@ def pilot(base, env, archive, compare):
                     and current["snapshot"] != doc["snapshot"]
                     and set(current["roots"]) == want
                     and all(row["evidence"] == "unknown" for row in current["roots"].values())
-                    and issues == [("UNKNOWN", "UNMODELED_TYPE_OR_DROP")] * n
+                    and len(issues) == n
+                    and all((d["code"], d["reason"]) == ("UNKNOWN", (
+                        "UNPROVEN_HEAP_DROP" if d["symbol"].split("::")[-1] in ROOTS[:2]
+                        else "UNMODELED_TRAIT_IMPL")) for d in current["diagnostics"]
+                        if d["severity"] != "warning")
                     and {d["symbol"] for d in current["diagnostics"]
                          if d["severity"] != "warning"} == want, f"v0.5 inventory drift for {name}")
             results[name]["v0.5"] = dict(coverage=expected, roots=sorted(want), reasons=issues)
     return dict(commit=REV, mode="reproduction", measured_roots=0, attempts=results)
 
 
-def controls(base, env):
+def controls(base, env, compare):
     app = base / "examples/starter"
     shutil.copytree(ROOT / "examples/starter", app, ignore=shutil.ignore_patterns("target"))
     src = app / "src/lib.rs"
@@ -149,13 +153,27 @@ def controls(base, env):
     site = b"    if amount >"
     require(clean.count(site) == 1, "starter drift")
     results = {}
-    for name, stmt, rc, expected in CONTROL:
+    extra = [
+        ("empty", "let _: Vec<u8> = vec![];", 2, ("UNKNOWN", "UNSUPPORTED_EXPRESSION")),
+        ("zero", "let _ = vec![amount; 0];", 2, ("UNKNOWN", "UNSUPPORTED_EXPRESSION")),
+        ("zero-effect", "let _ = vec![Box::new(amount); 0];", 2, ("UNKNOWN", "UNSUPPORTED_EXPRESSION")),
+    ]
+    for name, stmt, rc, expected in CONTROL + (extra if compare else []):
         guard = ("    if amount == 42 { " + stmt + " }\n").encode() if stmt else b""
         src.write_bytes(clean.replace(site, guard + site))
         doc, errors = check(app, env, rc)
         require(errors == ([expected] if expected else []) and doc["coverage"]["R"] == 1,
                 f"control drift for {name}")
         results[name] = dict(status=doc["status"], errors=errors)
+        if compare:
+            why = {"panic-literal": ("PANIC", "EXPLICIT_PANIC"),
+                   "vec": ("ALLOC", "VECTOR_ALLOCATION"),
+                   "empty": None, "zero": None,
+                   "zero-effect": ("ALLOC", "EXPLICIT_HEAP_REQUEST")}.get(name, expected)
+            new, got = check(app, env, int(why is not None), "v0.5")
+            require(got == ([why] if why else []) and new["coverage"]["R"] == 1
+                    and new["snapshot"] != doc["snapshot"], f"v0.5 drift for {name}")
+            results[name]["v0.5"] = dict(status=new["status"], errors=got)
     return results
 
 
@@ -172,7 +190,7 @@ def main():
         if args.only != "controls":
             print(json.dumps(pilot(base, env, args.archive, args.compare_v05), sort_keys=True))
         if args.only != "pilot":
-            print(json.dumps(controls(base, env), sort_keys=True))
+            print(json.dumps(controls(base, env, args.compare_v05), sort_keys=True))
 
 
 if __name__ == "__main__":

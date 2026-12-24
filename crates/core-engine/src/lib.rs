@@ -1,9 +1,13 @@
 //! Rebind every build. Only successful L1 proof records may cross invocations.
+mod aliases;
 mod alternatives;
 mod audit;
 mod boundary;
 mod local;
+mod nominal;
 pub use boundary::boundary_signature;
+mod constants;
+pub use constants::text_inputs;
 mod declarations;
 mod imports;
 mod index;
@@ -208,6 +212,8 @@ pub fn check_with_operations(
         index.file(root, &module, &src, report);
     }
     index.bind_groups(report);
+    index.bind_aliases();
+    index.bind_constants(root);
     index.validate_declarations(report);
     for (name, f) in &index.functions {
         if let Some(c) = &f.contract {

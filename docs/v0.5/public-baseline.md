@@ -52,7 +52,7 @@ Each variant starts from a fresh copy of the original function in [starter](../.
 With the development CLI, add `--compare-v05` to the offline command above.
 For each annotation set the runner first checks the original v0.4 outcome,
 then checks the v0.5 inventory, snapshot separation and per-symbol reasons.
-The four public entries all reach analysis and return `UNKNOWN` with
+At the M2.1 checkpoint, the four public entries all reached analysis and returned `UNKNOWN` with
 `UNMODELED_TYPE_OR_DROP`. No entry is verified. The library inventory
 contains 45 explicit functions including 41 skipped functions when all
 four roots are selected. Two generated regions are counted separately.
@@ -64,3 +64,38 @@ and nominal impl names can be reserved without proving their semantics.
 A reachable opaque dependency stops the affected root. Unknown file
 attributes, ambiguous bindings and expansions that could hide declarations
 still stop indexing. This comparison leaves the stable baseline unchanged.
+
+## M3 · explicit v0.5 comparison
+
+Run the same command with `--compare-v05`. The public library retains
+four unknown roots out of four. The first obstruction is now more precise.
+
+| Roots | Reason |
+|---|---|
+| `find_library`, `probe_library` | `UNPROVEN_HEAP_DROP` |
+| `target_supported`, `get_variable` | `UNMODELED_TRAIT_IMPL` |
+
+The runner checks each root alone, all four together and the restored
+configuration. The additional controls use the unchanged stable rules
+as a separate baseline. See the [engine matrix](capabilities.md) for
+source, expected diagnostics and paths.
+
+| Starter control | v0.5 result |
+|---|---|
+| Original, empty vector, zero repeats of a scalar | PASS |
+| Empty panic or literal panic | PANIC / EXPLICIT_PANIC |
+| Box or zero repeats of an evaluated Box | ALLOC / EXPLICIT_HEAP_REQUEST |
+| One scalar element | ALLOC / VECTOR_ALLOCATION |
+
+An `incomplete` diagnostic can accompany a confirmed violation. Opaque
+effects stop the affected path. A total operation with an unknown scalar
+result can continue without facts about its destination. Reads of that
+value cannot establish reachability. Formatting with user-supplied
+arguments, unknown clone or drop behavior and unproved UTF-8 boundaries
+remain outside this subset.
+
+For local L2 troubleshooting, `CORE_VERIFY_TIMING=1` emits stage durations
+in microseconds, response count and failure classification to stderr.
+The handshake and each response retain their three-second limit, with
+a 60-second worker budget and a separate three-second shutdown wait.
+No adapter output or program identifiers enter the timing record.

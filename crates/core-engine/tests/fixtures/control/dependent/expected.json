@@ -1,0 +1,37 @@
+{
+  "id": "control/dependent",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNSUPPORTED_EXPRESSION",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ],
+  "v0.5": {
+    "id": "control/dependent",
+    "root": "sample::run",
+    "status": "UNKNOWN",
+    "exit": 2,
+    "diagnostics": [
+      {
+        "code": "UNKNOWN",
+        "reason": "UNMODELED_PURE_VALUE",
+        "path_prefix": [
+          "sample::run"
+        ]
+      },
+      {
+        "code": "UNKNOWN",
+        "reason": "DEPENDENT_UNKNOWN",
+        "path_prefix": [
+          "sample::run"
+        ]
+      }
+    ]
+  }
+}
