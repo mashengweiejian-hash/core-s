@@ -61,13 +61,16 @@ impl Scratch {
             .map_err(|_| Fault("CLOCK"))?
             .as_nanos();
         let path = parent.join(format!("core-diff-{}-{t}", std::process::id()));
-        let mut dir = fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
-            dir.mode(0o700);
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&path)
+                .map_err(|_| Fault("TEMP"))?;
         }
-        dir.create(&path).map_err(|_| Fault("TEMP"))?;
+        #[cfg(not(unix))]
+        fs::create_dir(&path).map_err(|_| Fault("TEMP"))?;
         Ok(Self(path))
     }
 }

@@ -50,5 +50,19 @@ jobs:
         with:
           persist-credentials: false
       - name: Run selected fast gate
+        if: runner.os != 'Windows' || matrix.task != 'diff'
         shell: bash
         run: '"$PY" -B scripts/fast_ci.py "$TASK"'
+      - name: Run Git comparisons with the native linker in the isolated test account
+        if: runner.os == 'Windows' && matrix.task == 'diff'
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC installation missing' }
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+          $env:PATH = "$bin;" + $env:PATH
+          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
+          & python -Bu scripts/fast_ci.py diff

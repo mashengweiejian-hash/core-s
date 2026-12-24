@@ -79,7 +79,7 @@ def select(files, packages):
         jobs.update(("rules", "sdk"))
     if "core-contracts" in touched:
         jobs.add("sdk")
-    if broad or any(path.startswith(("crates/cargo-core/src/diff/", "scripts/check_diff.py",
+    if broad or any(path.startswith((".github/workflows/ci.yml", "crates/cargo-core/src/diff/", "scripts/check_diff.py",
                                     "skills/core-rust/scripts/agent.py")) for path in files or []):
         jobs.add("diff")
     return sorted(jobs), sorted(touched)
