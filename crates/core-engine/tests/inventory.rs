@@ -333,10 +333,33 @@ fn local_import_cannot_be_followed_through_a_helper() {
 }
 
 #[test]
+fn constant_cfg_on_an_item_free_block_only_stops_the_owner() {
+    for predicate in ["any()", "all()"] {
+        let src = format!(
+            "{ENTRY} #[core_contracts::contract(no_panic)] pub fn affected() {{
+                #[cfg({predicate})] {{ let _ = 1u8; }}
+            }}"
+        );
+        let (rc, d, db) = evaluate(&src, Rules::V05);
+        assert_eq!(rc, 2, "{d}");
+        assert_eq!(d["diagnostics"].as_array().unwrap().len(), 1);
+        assert_eq!(d["diagnostics"][0]["reason"], "BODY_ATTRIBUTE", "{d}");
+        assert_eq!(d["diagnostics"][0]["symbol"], "sample::affected");
+        assert_eq!(db["symbols"]["sample::run"]["evidence"], "verified");
+        assert_eq!(db["symbols"]["sample::affected"]["evidence"], "unknown");
+    }
+}
+
+#[test]
 fn opaque_block_items_still_block_the_entire_inventory() {
     for body in [
         "#[unknown] use crate::run as f;",
         "#[cfg(any())] use crate::run as f;",
+        "#[cfg(unknown)] { let _ = 1; }",
+        "#[cfg_attr(all(), unknown)] {}",
+        "#[cfg(any())] { use crate::run as f; }",
+        "#[cfg(all())] { opaque!(); }",
+        "#[cfg(any())] #[unknown] {}",
         "use crate::run as f; expand!();",
         "use crate::other as panic; panic!();",
         "const X:u8={ opaque!() };",

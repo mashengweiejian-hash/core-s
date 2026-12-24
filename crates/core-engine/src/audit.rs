@@ -91,6 +91,16 @@ pub(super) fn data_attr(a: &Attribute) -> bool {
     }
 }
 
+fn constant_cfg(a: &Attribute) -> bool {
+    matches!(a.style, syn::AttrStyle::Outer)
+        && matches!(&a.meta, Meta::List(m) if m.path.is_ident("cfg")
+            && matches!(m.delimiter, syn::MacroDelimiter::Paren(_)))
+        && matches!(a.parse_args::<Meta>(), Ok(Meta::List(m))
+            if (m.path.is_ident("any") || m.path.is_ident("all"))
+                && matches!(m.delimiter, syn::MacroDelimiter::Paren(_))
+                && m.tokens.is_empty())
+}
+
 // No user expansion, nested contract, cfg_attr, custom derive or unknown
 // signature/field attribute may disappear inside a skipped declaration.
 #[derive(Default)]
@@ -103,6 +113,19 @@ pub(super) struct Inspect {
 impl<'ast> Visit<'ast> for Inspect {
     fn visit_attribute(&mut self, a: &'ast Attribute) {
         self.unsafe_inventory |= !passive(a);
+    }
+    fn visit_expr_block(&mut self, expr: &'ast syn::ExprBlock) {
+        // Constant cfg on an item-free expression changes no declarations.
+        // BodyGuard still sees the attribute and refuses this function.
+        if self.function_body
+            && expr.label.is_none()
+            && matches!(&expr.attrs[..], [a] if constant_cfg(a))
+            && crate::inventory::plain_block(&expr.block)
+        {
+            self.visit_block(&expr.block);
+        } else {
+            syn::visit::visit_expr_block(self, expr);
+        }
     }
     fn visit_block(&mut self, block: &'ast syn::Block) {
         // A use can introduce a macro alias even before its textual position.
