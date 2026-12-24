@@ -165,7 +165,7 @@ pub(crate) fn observed(
                 let target = &event["target"];
                 if target["name"] != u.name
                     || target["kind"][0] != "lib"
-                    || target["src_path"].as_str().map(Path::new) != Some(&u.src)
+                    || !crate::paths::source(target["src_path"].as_str(), &u.src)
                     || features(&event["features"])? != p.features[id]
                 {
                     mismatch = true;

@@ -10,10 +10,7 @@ use crate::{
 use core_engine::digest;
 use core_verify::{load, save, Request, Result};
 use serde_json::{json, Value};
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::{path::PathBuf, process::Command};
 
 pub struct Outcome {
     pub code: u8,
@@ -65,13 +62,16 @@ fn compile(p: &Project, o: &Options, s: &Snapshot, lib: &str) -> Result<PathBuf>
         if id != pkg || t["kind"][0] != "test" || t["name"] != "core_verify" {
             continue;
         }
-        if t["src_path"].as_str().map(Path::new) != Some(&dir.join("tests/core_verify.rs"))
+        if !crate::paths::source(t["src_path"].as_str(), &dir.join("tests/core_verify.rs"))
             || binary.is_some()
         {
             return Err("ADAPTER_IDENTITY");
         }
         let path = PathBuf::from(e["executable"].as_str().ok_or("NO_BINARY")?);
-        if !path.starts_with(&p.target) || !core_engine::source_path(&path) || !path.is_file() {
+        if crate::paths::relative(&path, &p.target).is_none()
+            || !core_engine::source_path(&path)
+            || !path.is_file()
+        {
             return Err("ADAPTER_PATH");
         }
         binary = Some(path);

@@ -65,6 +65,8 @@ impl Pool {
         for path in [&pins, &data] {
             for user in [root, target] {
                 // Also handle case aliases and alternate drive spellings conservatively.
+                #[cfg(target_os = "macos")]
+                require(!crate::paths::inside(path, user) && !crate::paths::inside(user, path))?;
                 let a = path.to_str()?.replace('\\', "/").to_lowercase();
                 let b = user.to_str()?.replace('\\', "/").to_lowercase();
                 require(!Path::new(&a).starts_with(&b) && !Path::new(&b).starts_with(&a))?;

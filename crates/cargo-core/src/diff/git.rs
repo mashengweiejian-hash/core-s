@@ -53,7 +53,7 @@ impl Scratch {
         let parent = std::env::temp_dir()
             .canonicalize()
             .map_err(|_| Fault("TEMP"))?;
-        if parent.starts_with(root) {
+        if crate::paths::inside(&parent, root) {
             return Err(Blocked("TEMP_INSIDE_WORKTREE"));
         }
         let t = SystemTime::now()

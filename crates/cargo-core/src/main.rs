@@ -8,6 +8,7 @@ mod l2;
 mod native;
 mod onboarding;
 mod options;
+mod paths;
 mod preview;
 mod project;
 mod snapshot;

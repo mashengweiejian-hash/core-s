@@ -54,9 +54,7 @@ fn check_local(m: &Value, root: &Path, original: &Path, o: &mut Options) -> Resu
         let dir = Path::new(p["manifest_path"].as_str().ok_or(Fault("METADATA"))?)
             .parent()
             .ok_or(Fault("METADATA"))?;
-        let rel = dir
-            .strip_prefix(root)
-            .map_err(|_| Blocked("EXTERNAL_PATH"))?;
+        let rel = crate::paths::relative(dir, root).ok_or(Blocked("EXTERNAL_PATH"))?;
         let id = p["id"].as_str().ok_or(Fault("METADATA"))?;
         let suffix = id
             .strip_prefix(&uri(dir)?)
@@ -116,9 +114,11 @@ fn seal(
             .as_array()
             .and_then(|ps| ps.iter().find(|p| p["id"] == pkg.as_str()))
             .ok_or(Fault("METADATA"))?;
-        let path = Path::new(package["manifest_path"].as_str().ok_or(Fault("METADATA"))?)
-            .strip_prefix(repo)
-            .map_err(|_| Blocked("PACKAGE_SOURCE"))?;
+        let path = crate::paths::relative(
+            Path::new(package["manifest_path"].as_str().ok_or(Fault("METADATA"))?),
+            repo,
+        )
+        .ok_or(Blocked("PACKAGE_SOURCE"))?;
         let scope = json!({"package":package["name"],"target":u.name,"source":path.to_string_lossy().replace('\\',"/")});
         packages.insert(
             u.name.clone(),
@@ -232,7 +232,9 @@ impl Copy {
         };
         check_local(&m, repo, &self.original, &mut o)?;
         let p = Project::load(&m, &o)?;
-        if !p.root.starts_with(repo) || p.target != target {
+        if crate::paths::relative(&p.root, repo).is_none()
+            || !crate::paths::same_dir(&p.target, &target)
+        {
             return Err(Blocked("ISOLATION"));
         }
         let snap = p.snapshot(&Toolchain::detect(&o)?)?;

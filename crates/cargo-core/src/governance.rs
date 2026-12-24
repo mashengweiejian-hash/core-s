@@ -82,8 +82,8 @@ pub(crate) fn policy(root: &Path) -> Result<Value> {
     let dir = home.join(".core-s-policy-v1");
     let bad = || Blocked("UNPROTECTED_POLICY");
     if !dir.is_absolute()
-        || dir.starts_with(root)
-        || root.starts_with(&dir)
+        || crate::paths::inside(&dir, root)
+        || crate::paths::inside(root, &dir)
         || !core_engine::source_path(&home)
     {
         return Err(bad());
@@ -132,7 +132,10 @@ impl Policy {
         let root = Path::new(text(m, "workspace_root")?);
         if env::var_os("CARGO_HOME")
             .map(PathBuf::from)
-            .is_some_and(|v| v.canonicalize().is_ok_and(|h| h.starts_with(root)))
+            .is_some_and(|v| {
+                v.canonicalize()
+                    .is_ok_and(|h| crate::paths::inside(&h, root))
+            })
         {
             return Err(Blocked("WORKSPACE_CARGO_HOME"));
         }
@@ -173,7 +176,12 @@ impl Policy {
             }
             let manifest = Path::new(text(p, "manifest_path")?);
             let dir = manifest.parent().ok_or(Blocked("PACKAGE_PATH"))?;
-            let hash = tree(dir)?;
+            let hash = tree(dir).map_err(|failure| match failure {
+                Blocked("PACKAGE_INPUT") if boundary::redirected_library(m, p, dir) => {
+                    Blocked("FFI_LIBRARY")
+                }
+                other => other,
+            })?;
             inputs.insert(id, hash.clone());
             let key = format!("{}-{}", name, text(p, "version")?);
             if crate::trust::registry(p) {

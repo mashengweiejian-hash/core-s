@@ -2,6 +2,31 @@
 //! actual Cargo node, including its absolute package identity and configuration.
 use super::*;
 
+/// A redirected library can already fail the package walk. Specialize only
+/// that rejection, without opening a library or following a proposed path.
+pub(super) fn redirected_library(m: &Value, package: &Value, dir: &Path) -> bool {
+    let Some(rows) = m["metadata"]["core"]["trusted_boundary"].as_array() else {
+        return false;
+    };
+    rows.iter().any(|row| {
+        let Some(path) = row["library"].as_str().map(Path::new) else {
+            return false;
+        };
+        row["kind"] == "ffi"
+            && row["package"] == package["name"]
+            && row["package_version"] == package["version"]
+            && path.is_absolute()
+            && path
+                .parent()
+                .is_some_and(|parent| crate::paths::same_dir(parent, dir))
+            && path.file_name().is_some_and(|leaf| {
+                dir.join(leaf)
+                    .symlink_metadata()
+                    .is_ok_and(|m| core_verify::storage::redirected(&m))
+            })
+    })
+}
+
 pub(super) fn bind(
     row: &Value,
     dep: Option<(&str, &External<'_>)>,
@@ -92,8 +117,7 @@ fn validate(
         || !p["source"].is_null()
         || !list(p, "targets").is_ok_and(|t| {
             t.iter().any(|v| {
-                v["kind"][0] == "lib"
-                    && v["src_path"].as_str().map(Path::new) == Some(d.src.as_path())
+                v["kind"][0] == "lib" && crate::paths::source(v["src_path"].as_str(), &d.src)
             })
         })
     {
@@ -103,8 +127,11 @@ fn validate(
     if r["kind"] == "ffi" {
         let file = r["library"].as_str().map(Path::new).ok_or("FFI_LIBRARY")?;
         if !file.is_absolute()
-            || !core_engine::source_path(file)
-            || file.parent() != d.src.parent().and_then(Path::parent)
+            || !crate::paths::direct(file)
+            || !file
+                .parent()
+                .zip(d.src.parent().and_then(Path::parent))
+                .is_some_and(|(parent, root)| crate::paths::same_dir(parent, root))
             || !matches!(file.extension().and_then(|v| v.to_str()), Some("a" | "lib"))
             || r["library_sha256"] != digest(fs::read(file).map_err(|_| "FFI_LIBRARY")?)
             || r["abi"] != "C"
@@ -123,3 +150,6 @@ fn validate(
     }
     Ok(())
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests;

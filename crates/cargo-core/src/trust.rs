@@ -218,7 +218,7 @@ impl<'a> Sdk<'a> {
             || targets.next().is_some()
             || t["kind"][0] != kind
             || t["edition"] != "2021"
-            || t["src_path"].as_str().map(Path::new) != Some(lib.as_path())
+            || !crate::paths::source(t["src_path"].as_str(), &lib)
         {
             return Err(Blocked("UNTRUSTED_MACRO"));
         }

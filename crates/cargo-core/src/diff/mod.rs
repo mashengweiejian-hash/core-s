@@ -20,15 +20,13 @@ fn manifest(root: &Path, o: &Options) -> Result<PathBuf> {
     let cwd = env::current_dir()
         .and_then(|p| p.canonicalize())
         .map_err(|_| Fault("CWD"))?;
-    let mut rel = cwd
-        .strip_prefix(root)
-        .map_err(|_| Blocked("OUTSIDE_REPOSITORY"))?
+    let mut rel = crate::paths::relative(&cwd, root)
+        .ok_or(Blocked("OUTSIDE_REPOSITORY"))?
         .to_owned();
     let arg = Path::new(o.manifest.as_deref().unwrap_or("Cargo.toml"));
     let path = if arg.is_absolute() {
         rel.clear();
-        arg.strip_prefix(root)
-            .map_err(|_| Blocked("OUTSIDE_REPOSITORY"))?
+        crate::paths::relative(arg, root).ok_or(Blocked("OUTSIDE_REPOSITORY"))?
     } else {
         arg
     };
@@ -59,8 +57,10 @@ fn execute(o: &Options, doc: &mut Value) -> Result<u8> {
         .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")))
         .is_some_and(|dir| {
             !dir.is_absolute()
-                || dir.starts_with(&root)
-                || dir.canonicalize().is_ok_and(|c| c.starts_with(&root))
+                || crate::paths::inside(&dir, &root)
+                || dir
+                    .canonicalize()
+                    .is_ok_and(|c| crate::paths::inside(&c, &root))
         })
     {
         return Err(Blocked("WORKSPACE_CARGO_HOME"));
@@ -179,7 +179,7 @@ fn public_summary(doc: &Value) {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .and_then(|p| p.canonicalize().ok())
-        .filter(|p| git::root().is_ok_and(|r| !p.starts_with(r)))
+        .filter(|p| git::root().is_ok_and(|r| !crate::paths::inside(p, &r)))
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
     let mut lines = BTreeSet::new();

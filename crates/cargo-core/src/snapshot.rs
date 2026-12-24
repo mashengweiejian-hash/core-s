@@ -34,7 +34,7 @@ fn collect(dir: &Path, target: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(
             return Err(Blocked("SOURCE_LINK"));
         }
         if p.is_dir() {
-            if p != target && p.file_name().is_some_and(|x| x != ".git") {
+            if !crate::paths::same_dir(&p, target) && p.file_name().is_some_and(|x| x != ".git") {
                 collect(&p, target, files)?;
             }
         } else if p.extension().is_some_and(|x| x == "rs") {
@@ -196,7 +196,7 @@ impl Project {
             inputs.extend(
                 included
                     .into_iter()
-                    .filter(|p| !p.starts_with(&self.target)),
+                    .filter(|p| !crate::paths::inside(p, &self.target)),
             );
         }
         let mut sources = BTreeMap::new();

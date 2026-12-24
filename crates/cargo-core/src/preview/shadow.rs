@@ -85,13 +85,15 @@ impl Shadow {
     }
     pub fn rebind(&self, p: &Project, o: &Options) -> Option<Project> {
         let q = build::metadata(o).ok()?;
-        if q.root != self.0
+        if !crate::paths::same_dir(&q.root, &self.0)
             || (o.agent_v3 && q.policy.as_ref()?.contracts != p.policy.as_ref()?.contracts)
             || q.units.len() != p.units.len()
             || q.replacements != p.replacements
             || q.bindings != p.bindings
             || ((o.agent_v2 || o.rules.supports_v4())
-                && Some(&q.target) != o.preview_target.as_ref())
+                && o.preview_target
+                    .as_ref()
+                    .is_none_or(|t| !crate::paths::same_dir(&q.target, t)))
         {
             return None;
         }
@@ -100,7 +102,7 @@ impl Shadow {
                 a.name == u.name
                     && a.deps == u.deps
                     && a.contract_macro == u.contract_macro
-                    && a.src.strip_prefix(&p.root) == u.src.strip_prefix(&self.0)
+                    && a.src.strip_prefix(&p.root) == u.src.strip_prefix(&q.root)
             })?;
             if p.features[orig] != q.features[id] {
                 return None;

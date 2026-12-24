@@ -92,7 +92,7 @@ impl Project {
                 continue;
             }
             let targets = array(&package["targets"])?;
-            let manifest = PathBuf::from(text(&package["manifest_path"])?);
+            let manifest = crate::paths::anchor(Path::new(text(&package["manifest_path"])?), &root);
             let dir = manifest.parent().ok_or(Fault("BAD_MANIFEST"))?;
             if dir.join("tests").is_dir() {
                 extra.insert(dir.join("tests"));
@@ -100,7 +100,10 @@ impl Project {
             if package["metadata"]["core"]["role"] == "cli"
                 && targets.len() == 1
                 && targets[0]["kind"][0] == "bin"
-                && Path::new(text(&targets[0]["src_path"])?) == dir.join("src/main.rs")
+                && crate::paths::source(
+                    Some(text(&targets[0]["src_path"])?),
+                    &dir.join("src/main.rs"),
+                )
             {
                 pinned_files.insert(manifest.clone());
                 extra.insert(dir.join("src"));
@@ -121,7 +124,7 @@ impl Project {
             }
             let t = libs[0];
             let name = text(&t["name"])?.to_owned();
-            let src = PathBuf::from(text(&t["src_path"])?);
+            let src = crate::paths::anchor(Path::new(text(&t["src_path"])?), &root);
             if !names.insert(name.clone())
                 || matches!(name.as_str(), "core" | "std" | "core_contracts")
                 || !src.starts_with(&root)
@@ -129,12 +132,14 @@ impl Project {
             {
                 return Err(Blocked("AMBIGUOUS_UNIT"));
             }
-            pinned_files.insert(PathBuf::from(text(&package["manifest_path"])?));
+            pinned_files.insert(manifest.clone());
             if targets.iter().any(|t| {
                 t["kind"][0] == "test"
                     && t["name"] == "core_verify"
-                    && t["src_path"].as_str().map(Path::new)
-                        == Some(&dir.join("tests/core_verify.rs"))
+                    && crate::paths::source(
+                        t["src_path"].as_str(),
+                        &dir.join("tests/core_verify.rs"),
+                    )
             }) {
                 adapters.insert(
                     name.clone(),

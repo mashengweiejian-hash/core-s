@@ -86,7 +86,7 @@ fn key(p: &Project, s: &Snapshot, o: &Options) -> Option<(String, PathBuf)> {
         storage::directory(dir, false).ok()?;
         let name = dir.file_name()?.to_str()?;
         if matches!(name, "core-contracts" | "core-spec") {
-            require(!dir.starts_with(&p.root))?;
+            require(!crate::paths::inside(dir, &p.root))?;
             if name == "core-contracts" {
                 pool_version(dir)?;
                 sdk = Some(dir.clone());
