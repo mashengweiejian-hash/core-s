@@ -79,6 +79,9 @@ def select(files, packages):
         jobs.update(("rules", "sdk"))
     if "core-contracts" in touched:
         jobs.add("sdk")
+    if broad or any(path.startswith(("crates/cargo-core/src/diff/", "scripts/check_diff.py",
+                                    "skills/core-rust/scripts/agent.py")) for path in files or []):
+        jobs.add("diff")
     return sorted(jobs), sorted(touched)
 
 
@@ -165,14 +168,14 @@ def run(task):
         return call("cargo", "fmt", "--all", "--check")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         call("cargo", "fetch", "--locked")
-        if task in ("sdk", "rules", "pilot"):
+        if task in ("sdk", "rules", "pilot", "diff"):
             call("cargo", "fetch", "--locked", cwd=ROOT / "examples/starter")
     os.environ["CARGO_NET_OFFLINE"] = "true"
     if task == "contracts":
         return matrix()
     if task == "rust":
         return rust()
-    if task not in ("sdk", "rules", "pilot"):
+    if task not in ("sdk", "rules", "pilot", "diff"):
         raise ValueError(task)
     call("cargo", "build", "--locked", "-p", "cargo-core")
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()

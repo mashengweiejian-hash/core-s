@@ -203,3 +203,66 @@ impl Index {
         nodes
     }
 }
+
+// Only the Git comparison includes the unmarked inventory, disabled
+// declarations and resource terminal sets. Never serialize this into a proof.
+impl Index {
+    pub(super) fn diff_inventory(&self, db: &mut Value) {
+        db["inactive"] = json!(self.inactive);
+        let Some(rows) = db["symbols"].as_object_mut() else {
+            return;
+        };
+        for (id, row) in rows {
+            row["public"] = json!(
+                row["visibility"] == "pub"
+                    && !self
+                        .private_modules
+                        .iter()
+                        .any(|m| id.strip_prefix(m).is_some_and(|s| s.starts_with("::")))
+            );
+            let Some(f) = self.functions.get(id) else {
+                continue;
+            };
+            let mut visitor = Opaque(false);
+            visitor.visit_block(&f.body.block);
+            if visitor.0 && row["contexts"].as_array().is_none_or(Vec::is_empty) {
+                row["opaque"] = json!(true);
+            }
+            let Some(c) = &f.contract else { continue };
+            let mut obligations = BTreeMap::new();
+            for arg in &f.body.sig.inputs {
+                let FnArg::Typed(arg) = arg else { continue };
+                let Pat::Ident(name) = arg.pat.as_ref() else {
+                    continue;
+                };
+                let key = name.ident.to_string();
+                if !c.consume.contains(&key) {
+                    continue;
+                }
+                let Type::Path(t) = arg.ty.as_ref() else {
+                    continue;
+                };
+                let Ok(ty) = self.resolve(&f.module, &t.path) else {
+                    continue;
+                };
+                if let Some(resource) = self.resources.get(&ty) {
+                    let spec = &resource.spec;
+                    obligations.insert(key,json!({"type":ty,"state":spec.state,"initial":spec.initial,"terminals":spec.terminals}));
+                }
+            }
+            row["declared"]["resources"] = json!(obligations);
+        }
+    }
+}
+
+// Direct paths are indexed syntactically. For a skipped function no execution
+// trace can disambiguate method receivers or calls hidden in a macro.
+struct Opaque(bool);
+impl<'a> Visit<'a> for Opaque {
+    fn visit_expr_method_call(&mut self, _: &'a syn::ExprMethodCall) {
+        self.0 = true;
+    }
+    fn visit_macro(&mut self, _: &'a syn::Macro) {
+        self.0 = true;
+    }
+}

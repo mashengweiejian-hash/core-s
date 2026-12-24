@@ -41,7 +41,27 @@ pub fn parse(raw: &Value) -> Result<Bindings> {
     Ok(index)
 }
 
-fn tree(s: &Snapshot, dir: &Path) -> Result<String> {
+// A diff can still report a lost binding when its declaration becomes
+// malformed. Null is an invalid sentinel, never an executable selection.
+pub(crate) fn inventory(raw: &Value) -> Result<Bindings> {
+    if raw.is_null() {
+        return Ok(Bindings::new());
+    }
+    let mut out = Bindings::new();
+    for row in raw.as_array().ok_or(Blocked("L2_BINDING"))? {
+        let id = row["symbol"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or(Blocked("L2_BINDING"))?;
+        let valid = parse(&Value::Array(vec![row.clone()])).is_ok();
+        out.entry(id.to_owned())
+            .and_modify(|v| *v = Value::Null)
+            .or_insert_with(|| if valid { row.clone() } else { Value::Null });
+    }
+    Ok(out)
+}
+
+pub(crate) fn tree(s: &Snapshot, dir: &Path) -> Result<String> {
     let base = dir.join("tests");
     let mut hashes = BTreeMap::new();
     for (path, hash) in &s.sources {
@@ -65,22 +85,32 @@ fn tree(s: &Snapshot, dir: &Path) -> Result<String> {
 
 pub fn validate(p: &Project, s: &Snapshot, db: &Value) -> Result<()> {
     for (id, row) in &p.bindings {
-        let lib = id.split("::").next().ok_or(Blocked("L2_BINDING_TARGET"))?;
-        let (pkg, package, dir) = p.adapters.get(lib).ok_or(Blocked("L2_BINDING_TARGET"))?;
-        if !p.units.contains_key(pkg) || row["package"] != package.as_str() {
-            return Err(Blocked("L2_BINDING_TARGET"));
-        }
-        if row["tests_sha256"] != tree(s, dir)? {
-            return Err(Blocked("L2_BINDING_IDENTITY"));
-        }
-        let sym = &db["symbols"][id];
-        if sym["id"] != *id
-            || sym["entry"]["version"] != 1
-            || row["entry"] != sym["entry"]["action"]
-            || row["clauses"] != sym["declared"]["pending_l2"]
-        {
-            return Err(Blocked("L2_BINDING_DECLARATION"));
-        }
+        validate_one(p, s, db, id, row)?;
+    }
+    Ok(())
+}
+pub(crate) fn validate_one(
+    p: &Project,
+    s: &Snapshot,
+    db: &Value,
+    id: &str,
+    row: &Value,
+) -> Result<()> {
+    let lib = id.split("::").next().ok_or(Blocked("L2_BINDING_TARGET"))?;
+    let (pkg, package, dir) = p.adapters.get(lib).ok_or(Blocked("L2_BINDING_TARGET"))?;
+    if !p.units.contains_key(pkg) || row["package"] != package.as_str() {
+        return Err(Blocked("L2_BINDING_TARGET"));
+    }
+    if row["tests_sha256"] != tree(s, dir)? {
+        return Err(Blocked("L2_BINDING_IDENTITY"));
+    }
+    let sym = &db["symbols"][id];
+    if sym["id"] != id
+        || sym["entry"]["version"] != 1
+        || row["entry"] != sym["entry"]["action"]
+        || row["clauses"] != sym["declared"]["pending_l2"]
+    {
+        return Err(Blocked("L2_BINDING_DECLARATION"));
     }
     Ok(())
 }

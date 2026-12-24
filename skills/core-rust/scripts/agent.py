@@ -531,7 +531,74 @@ def run_v3(argv):
     return p.returncode,public_v3(j,rules,p.returncode)
 
 
+DIFF_REASONS = {
+    'regressions': set('NO_ALLOC_REMOVED NO_PANIC_REMOVED OBLIGATION_REMOVED POSTCONDITION_REMOVED '
+                       'BINDING_INVALID ADAPTER_REMOVED ADAPTER_REBOUND REFERENCE_REMOVED COVERAGE_REDUCED '
+                       'VERIFIED_TO_TRUSTED VERIFIED_TO_REJECT VERIFIED_TO_UNKNOWN NEW_VIOLATION '
+                       'TRUST_CHANGED ENTRY_INACTIVE ENTRY_REMOVED CONTRACT_REMOVED PUBLIC_ENTRY_LOST TERMINALS_WIDENED'.split()),
+    'additions': set('NO_ALLOC_ADDED NO_PANIC_ADDED OBLIGATION_ADDED POSTCONDITION_ADDED VERIFIED '
+                     'ENTRY_ADDED ENTRY_MOVED'.split()),
+    'review': {'POSTCONDITION_REVIEW', 'ADAPTER_CONTENT_CHANGED', 'AMBIGUOUS_ENTRY', 'SIGNATURE_REVIEW', 'RESOURCE_REVIEW'},
+}
+
+
+def diff_projection(doc, ids, rules, code):
+    """Only approved, visible symbols and fixed labels cross this boundary."""
+    states = ('NO_REGRESSION', 'REGRESSION', 'INCOMPARABLE', 'ERROR')
+    require(code in range(4) and type(doc['exit_code']) is int and doc['exit_code'] == code)
+    require(doc['command'] == 'diff' and doc['schema'] == 'core.diff.v1' and
+            doc['rules'] == 'v0.5' and doc['includes_uncommitted'] is False and doc['status'] == states[code])
+    require([doc[key]['commit'] for key in ('base', 'head')] == ids)
+    require(type(doc['records']) is list and type(doc['incomplete']) is list)
+    if code in (0, 1):
+        require(doc['records'] and all(valid(SNAPSHOT, doc[k]['snapshot']) for k in ('base','head')))
+    if code == 0:
+        require(doc['graph_complete'] is True and not doc['incomplete'])
+    if code in (2, 3):
+        require(doc['incomplete'])
+    lines = set()
+    loss = False
+    for r in doc['records']:
+        require(set(r) == {'match', 'before', 'after', 'impact', *DIFF_REASONS})
+        current = r['before'] if r['before'] is not None else r['after']
+        name = current['symbol']
+        loss |= bool(r['regressions'])
+        for key, allowed in DIFF_REASONS.items():
+            require(type(r[key]) is list and set(r[key]) <= allowed)
+            if current['public'] is True and name in rules['symbols']:
+                lines.update((name, key, value) for value in r[key])
+    require((code == 1) == loss)
+    return dict(schema='core.diff.v1', view='public', command='diff', status=states[code],
+                rules='v0.5', exit_code=code, includes_uncommitted=False, l2_executed=False,
+                changes=[dict(symbol=name, layer=key, reason=value) for name,key,value in sorted(lines)])
+
+
+def run_diff(argv):
+    require(os.environ.get('CORE_AGENT_SCHEMA') == 'core.diff.v1')
+    args = argv[1:]
+    require(len(args) in (4, 6) and args[0]=='--base' and args[-2:]==['--rules','v0.5'])
+    require(len(args)==4 or args[2]=='--head')
+    path = Path(os.environ['CORE_PUBLIC_POLICY'])
+    root = Path(subprocess.check_output(['git','rev-parse','--show-toplevel'], text=True,
+                                        stderr=subprocess.DEVNULL).strip()).resolve()
+    require(path.is_absolute() and not path.resolve().is_relative_to(root))
+    rules = policy(path, True)
+    ids = []
+    env = dict(os.environ, GIT_NO_LAZY_FETCH='1', GIT_TERMINAL_PROMPT='0', CARGO_NET_OFFLINE='true')
+    for ref in (args[1], args[3] if len(args)==6 else 'HEAD'):
+        require(valid(r'[a-zA-Z0-9_][a-zA-Z0-9._/~^-]{0,199}', ref))
+        p = subprocess.run(['git','--no-replace-objects','rev-parse','--verify','--end-of-options',ref+'^{commit}'],
+                           capture_output=True, env=env, timeout=15)
+        oid = p.stdout.decode().strip() if not p.returncode else None
+        require(oid is None or valid(r'(?:[0-9a-f]{40}|[0-9a-f]{64})',oid))
+        ids.append(oid)
+    p = subprocess.run(['cargo','core',*argv,'--json'], stdin=subprocess.DEVNULL,
+                       capture_output=True, env=env, timeout=300)
+    return p.returncode, diff_projection(decode(p.stdout), ids, rules, p.returncode)
+
+
 def run(argv):
+    if argv[:1]==["diff"]:return run_diff(argv)
     if os.environ.get("CORE_AGENT_SCHEMA")=="core.agent.v3":return run_v3(argv)
     # No arbitrary Cargo flags or forwarding of parse errors, stderr, or raw stdout.
     rules = policy(os.environ.get("CORE_PUBLIC_POLICY", "core-public.json"))
@@ -570,7 +637,9 @@ if __name__ == "__main__":
         text = json.dumps(data, ensure_ascii=True)
     except Exception:
         rc, text = 3, '{"schema":"core.public.v1","status":"ERROR","code":"PUBLIC_VIEW_UNAVAILABLE"}'
-        if os.environ.get("CORE_AGENT_SCHEMA")=="core.agent.v3":
+        if sys.argv[1:2]==["diff"]:
+            text=text.replace("core.public.v1","core.diff.v1")
+        elif os.environ.get("CORE_AGENT_SCHEMA")=="core.agent.v3":
             text=text.replace('public.v1','public.v3')
     print(text)
     sys.exit(rc)

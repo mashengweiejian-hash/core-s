@@ -17,8 +17,11 @@ pub(super) fn bind(
     let call = format!("{unit}::@{alias}::{path}");
     let raw = dep.map(|(owner, d)| {
         json!([
-            owner,
-            d.package["id"],
+            o.diff_ids.get(owner).map_or(owner, String::as_str),
+            d.package["id"]
+                .as_str()
+                .and_then(|id| o.diff_ids.get(id))
+                .map_or_else(|| d.package["id"].clone(), |id| json!(id)),
             d.package["version"],
             d.hash,
             d.features

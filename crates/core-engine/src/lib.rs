@@ -116,6 +116,7 @@ struct Index {
     replacements: Option<Value>,
     trial: Option<CallCheck>,
     actions: BTreeMap<String, String>,
+    inactive: BTreeSet<String>,
     private_modules: BTreeSet<String>,
     leaves: Vec<(String, String, Value)>,
     scopes: BTreeMap<String, Scope>,
@@ -144,6 +145,8 @@ pub fn check(
 /// Transient, path-local evidence. Neither variant can enter the ledger.
 pub enum Advice {
     Inventory(Value),
+    /// Strict, ephemeral inventory including unannotated declarations, even after the last root disappears.
+    Diff(Value),
     Mixed(Value, Box<Advice>),
     Discover(Value),
     Recheck {
@@ -177,6 +180,7 @@ pub fn check_with_operations(
         rules,
         ..Index::default()
     };
+    let diff = matches!(advice, Some(Advice::Diff(_))) && rules == Rules::V05;
     let advice = match advice {
         Some(Advice::Mixed(rows, inner)) if rules.supports_v4() => {
             index.mixed = Some(rows);
@@ -186,7 +190,8 @@ pub fn check_with_operations(
     };
     match advice.filter(|_| rules.supports_v3()) {
         Some(Advice::Inventory(rows)) if rules.supports_v4() => index.mixed = Some(rows),
-        Some(Advice::Inventory(_) | Advice::Mixed(..)) => {
+        Some(Advice::Diff(rows)) if diff => index.mixed = Some(rows),
+        Some(Advice::Diff(_) | Advice::Inventory(_) | Advice::Mixed(..)) => {
             report.block("RULES_REQUIRED");
             return Analysis::default();
         }
@@ -237,7 +242,7 @@ pub fn check_with_operations(
     if index.mixed.is_some() || rules == Rules::V05 {
         index.check_inventory(report);
     }
-    if report.roots == 0 {
+    if report.roots == 0 && !diff {
         report.block("NO_ROOTS");
     }
     // Do not traverse a partial or ambiguous symbol index.
@@ -252,7 +257,7 @@ pub fn check_with_operations(
         report.block("UNBOUND_SOURCE");
         return Analysis::default();
     }
-    let result = index.certify(
+    let mut result = index.certify(
         if index.trial.is_some() || index.mixed.is_some() {
             &Value::Null
         } else {
@@ -260,6 +265,9 @@ pub fn check_with_operations(
         },
         report,
     );
+    if diff && result.database.is_object() {
+        index.diff_inventory(&mut result.database);
+    }
     if index.trial.is_some_and(|check| !check.seen.get()) {
         report.block("PREVIEW_SITE_NOT_EXECUTED");
         return Analysis::default();

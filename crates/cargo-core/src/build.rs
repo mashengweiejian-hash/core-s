@@ -15,6 +15,12 @@ use std::{
 use crate::native::Channel;
 fn cargo(args: &[&str], o: &Options, channel: Option<&Channel>) -> Result<Output> {
     let mut cmd = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    if o.command == "diff" {
+        cmd.env(
+            "CARGO_TARGET_DIR",
+            o.preview_target.as_ref().ok_or(Fault("DIFF_TARGET"))?,
+        );
+    }
     cmd.args(args).arg("--frozen");
     if let Some(wrapper) = channel {
         wrapper.configure(&mut cmd);
@@ -42,6 +48,9 @@ fn cargo(args: &[&str], o: &Options, channel: Option<&Channel>) -> Result<Output
     crate::timed::output(cmd, o).map_err(|_| Fault("CARGO_START"))
 }
 pub fn metadata(o: &Options) -> Result<Project> {
+    Project::load(&metadata_json(o)?, o)
+}
+pub(crate) fn metadata_json(o: &Options) -> Result<Value> {
     if o.agent_v3 {
         crate::governance::preflight()?;
     }
@@ -50,7 +59,7 @@ pub fn metadata(o: &Options) -> Result<Project> {
         return Err(Fault("CARGO_METADATA_OR_LOCK"));
     }
     let m: Value = serde_json::from_slice(&output.stdout).map_err(|_| Fault("BAD_METADATA"))?;
-    Project::load(&m, o)
+    Ok(m)
 }
 fn span(root: &Path, s: &Value) -> Value {
     let file = Path::new(s["file_name"].as_str().unwrap_or(""));

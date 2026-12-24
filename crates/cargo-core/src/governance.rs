@@ -75,7 +75,7 @@ pub fn preflight() -> Result<()> {
     Ok(())
 }
 
-fn policy(root: &Path) -> Result<Value> {
+pub(crate) fn policy(root: &Path) -> Result<Value> {
     let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
         .ok_or(Blocked("POLICY_HOME"))?;

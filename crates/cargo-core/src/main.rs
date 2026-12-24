@@ -1,6 +1,7 @@
 mod agent;
 mod binding;
 mod build;
+mod diff;
 mod evidence;
 mod governance;
 mod l2;
@@ -186,6 +187,8 @@ fn main() -> ExitCode {
         ..Session::default()
     };
     let o = match Options::parse() {
+        Ok(o) if o.command == "diff" => return diff::run(o),
+        Err(_) if argv.first().is_some_and(|a| a == "diff") => return diff::invalid(argv),
         Ok(o) if o.onboarding() => return onboarding::run(&o),
         Ok(o) => {
             if let Err(e) = job.run(&o) {

@@ -48,7 +48,11 @@ impl Project {
         {
             return Err(Blocked("REQUIRES_CORE_AGENT_V3"));
         }
-        let bindings = crate::binding::parse(declared)?;
+        let bindings = if o.command == "diff" {
+            crate::binding::inventory(declared)?
+        } else {
+            crate::binding::parse(declared)?
+        };
         let policy = o
             .agent_v3
             .then(|| crate::governance::Policy::load(m, o))

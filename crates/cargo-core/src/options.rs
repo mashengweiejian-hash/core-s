@@ -6,6 +6,10 @@ use serde_json::json;
 
 #[derive(Default, Clone)]
 pub struct Options {
+    pub base: Option<String>,
+    pub head: Option<String>,
+    pub pr: bool,
+    pub diff_ids: std::collections::BTreeMap<String, String>,
     pub json: bool,
     pub apply: bool,
     pub sdk: Option<String>,
@@ -53,7 +57,7 @@ impl Options {
             ..Self::default()
         };
         match o.command.as_str() {
-            "check" | "init" | "doctor" => {}
+            "diff" | "check" | "init" | "doctor" => {}
             "query" | "impact" | "verify" | "replay" => {
                 o.symbol = Some(
                     args.next()
@@ -71,6 +75,27 @@ impl Options {
                     .filter(|s| !s.starts_with('-') && !s.is_empty())
                     .ok_or(Fault("MISSING_VALUE"))
             };
+            if o.command == "diff"
+                && !matches!(
+                    arg.as_str(),
+                    "--base"
+                        | "--head"
+                        | "--pr"
+                        | "--json"
+                        | "--rules"
+                        | "--manifest-path"
+                        | "--target"
+                        | "--features"
+                        | "--no-default-features"
+                        | "--all-features"
+                        | "--profile"
+                        | "--release"
+                        | "--workspace"
+                        | "--schema"
+                )
+            {
+                return Err(Fault("BAD_ARGUMENT"));
+            }
             if o.onboarding()
                 && !matches!(
                     arg.as_str(),
@@ -86,6 +111,15 @@ impl Options {
                 return Err(Fault("BAD_ARGUMENT"));
             }
             match arg.as_str() {
+                "--base" if o.command == "diff" && o.base.is_none() => o.base = Some(value()?),
+                "--head" if o.command == "diff" && o.head.is_none() => o.head = Some(value()?),
+                "--pr" if o.command == "diff" && !o.pr => o.pr = true,
+                "--schema" if o.command == "diff" => {
+                    if o.agent_v3 || value()? != "core.diff.v1" {
+                        return Err(Fault("BAD_ARGUMENT"));
+                    }
+                    o.agent_v3 = true;
+                }
                 "--apply" if o.command == "init" && !o.apply => o.apply = true,
                 "--expect" if o.command == "init" && o.expect.is_none() => {
                     o.expect = Some(value()?)
@@ -158,6 +192,16 @@ impl Options {
                 "--cold" => o.cold = true,
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
+        }
+        if o.command == "diff" {
+            if o.base.is_none() || o.rules != core_engine::Rules::V05 || json && o.pr {
+                return Err(Fault("DIFF_ARGUMENT"));
+            }
+            o.json = json;
+            o.agent_v3 = true;
+            o.cold = true;
+            o.disabled = true;
+            return Ok(o);
         }
         if o.onboarding() {
             if o.rules != core_engine::Rules::V05 || o.agent_v2 {

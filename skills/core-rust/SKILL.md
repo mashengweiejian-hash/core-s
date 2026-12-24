@@ -140,3 +140,7 @@ locally before considering any edit.
 轻量候选的 `reference_checked=false` 只表示已执行声明的不变量检查。完整参考模式
 也仅覆盖实际测试域。没有绑定时预演只走参考协议，错配、撤销和失败均不得自动
 改用另一种协议。公开视图仅在独立授权匹配时展示 `domain` 和 `hit_clauses`。
+
+## Reviewing revisions with the v0.5 development CLI
+
+For a local review run `cargo core diff --base main --rules v0.5`. Only committed files are compared. Never post raw JSON. For the filtered broker, select `CORE_AGENT_SCHEMA=core.diff.v1`, use an operator-owned v3 `CORE_PUBLIC_POLICY` outside the repository and run `agent.py diff --base main --head HEAD --rules v0.5`. The head pair is optional. A regression (1) may coexist with incomplete evidence. Stop on incomparable inputs (2) or tool errors (3). A clean comparison (0) gives no L2 pass. Use the [review guide](../../docs/v0.5/diff.md) for examples.

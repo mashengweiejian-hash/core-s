@@ -115,6 +115,9 @@ impl Index {
                 }
             }
             if !enabled {
+                if let Some(name) = id {
+                    self.inactive.insert(format!("{module}::{name}"));
+                }
                 continue;
             }
             if matches!(
