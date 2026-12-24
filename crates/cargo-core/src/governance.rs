@@ -384,3 +384,13 @@ pub fn waiver(root: &Path, doc: &Value, rules: core_engine::Rules) -> Option<Val
     (!applied.is_empty() && entries.len() == applied.len() && policy(root).ok()? == local)
         .then(|| json!(applied))
 }
+
+/// Presence is only an inventory hint. Never report approval without resolving
+/// the entire build graph and verifying the source and expiry in Policy::load.
+pub fn policy_state(root: &Path) -> std::result::Result<&'static str, &'static str> {
+    match policy(root) {
+        Ok(Value::Null) => Ok("absent"),
+        Ok(_) => Ok("present"),
+        Err(_) => Err("UNPROTECTED_POLICY"),
+    }
+}

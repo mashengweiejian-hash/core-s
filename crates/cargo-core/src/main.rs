@@ -5,6 +5,7 @@ mod evidence;
 mod governance;
 mod l2;
 mod native;
+mod onboarding;
 mod options;
 mod preview;
 mod project;
@@ -185,6 +186,7 @@ fn main() -> ExitCode {
         ..Session::default()
     };
     let o = match Options::parse() {
+        Ok(o) if o.onboarding() => return onboarding::run(&o),
         Ok(o) => {
             if let Err(e) = job.run(&o) {
                 if o.agent_v3 && o.snapshot.is_some() && matches!(e, Error::Blocked(_)) {

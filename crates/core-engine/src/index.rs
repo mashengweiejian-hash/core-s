@@ -30,7 +30,7 @@ impl Index {
             return r.block("OUTSIDE_WORKSPACE");
         };
         let file = relative.to_string_lossy();
-        if self.files.contains_key(src) || !source_path(src) {
+        if self.files.contains_key(src) || !source_path(src) || !src.is_file() {
             return r.block("AMBIGUOUS_SOURCE");
         }
         let Ok(source) = std::fs::read_to_string(src) else {

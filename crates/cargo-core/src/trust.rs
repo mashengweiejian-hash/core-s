@@ -288,3 +288,34 @@ impl<'a> Sdk<'a> {
         Ok(())
     }
 }
+
+/// Inspect the two adjacent source crates without executing Cargo. An exact
+/// source match does not approve a resolved Cargo graph or a build script.
+pub fn source_sdk(dir: &Path) -> Result<&'static str> {
+    let spec = dir.parent().ok_or(Blocked("SDK_LAYOUT"))?.join("core-spec");
+    for package in [dir, &spec] {
+        if !core_engine::source_path(package)
+            || !matches!(fs::symlink_metadata(package.join("build.rs")), Err(e) if e.kind()==std::io::ErrorKind::NotFound)
+            || !["Cargo.toml", "src/lib.rs"]
+                .iter()
+                .all(|file| package.join(file).is_file())
+        {
+            return Err(Blocked("UNTRUSTED_SDK_PATH"));
+        }
+    }
+    let a = hash(&dir.join("Cargo.toml"))?;
+    let b = hash(&dir.join("src/lib.rs"))?;
+    let c = hash(&spec.join("Cargo.toml"))?;
+    let d = hash(&spec.join("src/lib.rs"))?;
+    PAIRS
+        .iter()
+        .find(|p| {
+            !p.packaged
+                && p.contracts.manifest == a
+                && p.contracts.source == b
+                && p.spec.manifest == c
+                && p.spec.source == d
+        })
+        .map(|p| p.version)
+        .ok_or(Blocked("SDK_PAIR_MISMATCH"))
+}

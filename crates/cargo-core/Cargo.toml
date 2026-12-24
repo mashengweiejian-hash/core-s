@@ -20,3 +20,4 @@ pkg-fmt = "zip"
 serde_json.workspace = true
 core-engine.workspace = true
 core-verify.workspace = true
+toml = "=0.5.11"

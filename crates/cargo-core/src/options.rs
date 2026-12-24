@@ -6,6 +6,10 @@ use serde_json::json;
 
 #[derive(Default, Clone)]
 pub struct Options {
+    pub json: bool,
+    pub apply: bool,
+    pub sdk: Option<String>,
+    pub expect: Option<String>,
     pub command: String,
     pub symbol: Option<String>,
     pub snapshot: Option<String>,
@@ -35,6 +39,10 @@ pub struct Options {
 }
 
 impl Options {
+    pub fn onboarding(&self) -> bool {
+        matches!(self.command.as_str(), "init" | "doctor")
+    }
+
     pub fn parse() -> Result<Self> {
         let mut args = std::env::args().skip(1).peekable();
         if args.peek().is_some_and(|s| s == "core") {
@@ -45,7 +53,7 @@ impl Options {
             ..Self::default()
         };
         match o.command.as_str() {
-            "check" => {}
+            "check" | "init" | "doctor" => {}
             "query" | "impact" | "verify" | "replay" => {
                 o.symbol = Some(
                     args.next()
@@ -63,7 +71,26 @@ impl Options {
                     .filter(|s| !s.starts_with('-') && !s.is_empty())
                     .ok_or(Fault("MISSING_VALUE"))
             };
+            if o.onboarding()
+                && !matches!(
+                    arg.as_str(),
+                    "--manifest-path"
+                        | "--rules"
+                        | "--json"
+                        | "--schema"
+                        | "--sdk"
+                        | "--apply"
+                        | "--expect"
+                )
+            {
+                return Err(Fault("BAD_ARGUMENT"));
+            }
             match arg.as_str() {
+                "--apply" if o.command == "init" && !o.apply => o.apply = true,
+                "--expect" if o.command == "init" && o.expect.is_none() => {
+                    o.expect = Some(value()?)
+                }
+                "--sdk" if o.onboarding() && o.sdk.is_none() => o.sdk = Some(value()?),
                 "--rules" if !rules => {
                     rules = true;
                     o.rules = core_engine::Rules::parse(&value()?).ok_or(Fault("BAD_RULES"))?;
@@ -131,6 +158,17 @@ impl Options {
                 "--cold" => o.cold = true,
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
+        }
+        if o.onboarding() {
+            if o.rules != core_engine::Rules::V05 || o.agent_v2 {
+                return Err(Fault("AGENT_VERSION"));
+            }
+            if o.expect.is_some() && !o.apply {
+                return Err(Fault("BAD_ARGUMENT"));
+            }
+            o.json = json;
+            o.agent_v3 = true;
+            return Ok(o);
         }
         if ((o.invariant || o.advisory) && !o.agent_v3) || o.agent_v3 && !o.rules.supports_v4() {
             return Err(Fault("AGENT_VERSION"));
