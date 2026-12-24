@@ -288,3 +288,74 @@ fn primitive_text_and_plain_error_enums_have_distinct_bindings() {
         assert_eq!(evaluate(&format!("{shadow} {ty} {entry}"), Rules::V05).0, 2);
     }
 }
+
+#[test]
+fn block_items_stop_the_owner_without_poisoning_other_roots() {
+    for body in [
+        "let n = f(x); use crate::helper as f; n",
+        "use crate::{helper as f}; f(x)",
+        "const OFFSET:u8=0; x + OFFSET",
+        "type Byte=u8; let y:Byte=x; y",
+        "struct Local(u8); Local(x).0",
+        "enum Local { First } let _ = Local::First; x",
+        "fn local(y:u8)->u8 {y} local(x)",
+        "if x==0 {use crate::helper as f; f(x)} else {x}",
+    ] {
+        let src = format!(
+            "{ENTRY} fn helper(x:u8)->u8 {{x}}
+            #[core_contracts::contract(no_panic)] pub fn affected(x:u8)->u8 {{{body}}}"
+        );
+        let (rc, d, db) = evaluate(&src, Rules::V05);
+        assert_eq!(rc, 2, "{body}: {d}");
+        assert_eq!(d["diagnostics"].as_array().unwrap().len(), 1);
+        assert_eq!(d["diagnostics"][0]["reason"], "BLOCK_ITEM", "{body}: {d}");
+        assert_eq!(d["diagnostics"][0]["symbol"], "sample::affected", "{d}");
+        assert_eq!(db["symbols"]["sample::run"]["evidence"], "verified");
+        assert_eq!(db["symbols"]["sample::affected"]["evidence"], "unknown");
+        let c = &db["inventory"]["coverage"];
+        for (key, n) in [("R", 2), ("V", 1), ("U", 1), ("F", 0)] {
+            assert_eq!(c[key], n, "{c}");
+        }
+    }
+}
+
+#[test]
+fn local_import_cannot_be_followed_through_a_helper() {
+    let src = format!(
+        "{ENTRY} fn opaque(x:u8)->u8 {{ let v=f(x); use crate::run as f; v }}
+        #[core_contracts::contract(no_panic)] pub fn caller(x:u8)->u8 {{opaque(x)}}"
+    );
+    let (rc, d, db) = evaluate(&src, Rules::V05);
+    assert_eq!(rc, 2, "{d}");
+    assert_eq!(d["diagnostics"][0]["reason"], "BLOCK_ITEM", "{d}");
+    assert_eq!(db["symbols"]["sample::run"]["evidence"], "verified");
+    assert_eq!(db["symbols"]["sample::caller"]["evidence"], "unknown");
+}
+
+#[test]
+fn opaque_block_items_still_block_the_entire_inventory() {
+    for body in [
+        "#[unknown] use crate::run as f;",
+        "#[cfg(any())] use crate::run as f;",
+        "use crate::run as f; expand!();",
+        "use crate::other as panic; panic!();",
+        "const X:u8={ opaque!() };",
+        "type Byte=opaque!();",
+        "struct X { #[unknown] x:u8 }",
+        "struct X; impl Drop for X {fn drop(&mut self){}}",
+        "mod hidden {pub fn f(){}}",
+        "macro_rules! hidden {() => {}}",
+        "#[core_contracts::contract(no_alloc)] fn hidden(){}",
+    ] {
+        let src =
+            format!("{ENTRY} #[core_contracts::contract(no_alloc)] pub fn affected(){{{body}}}");
+        let (rc, d, db) = evaluate(&src, Rules::V05);
+        assert_eq!(rc, 2, "{body}: {d}");
+        assert_eq!(
+            d["diagnostics"][0]["reason"], "INCOMPLETE_INVENTORY",
+            "{body}: {d}"
+        );
+        assert_eq!(d["coverage"]["checked"], 0);
+        assert!(db.is_null(), "{db}");
+    }
+}

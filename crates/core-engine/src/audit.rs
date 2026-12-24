@@ -97,20 +97,62 @@ pub(super) fn data_attr(a: &Attribute) -> bool {
 pub(super) struct Inspect {
     pub unsafe_inventory: bool,
     pub nested: usize,
+    function_body: bool,
+    local_import: bool,
 }
 impl<'ast> Visit<'ast> for Inspect {
     fn visit_attribute(&mut self, a: &'ast Attribute) {
         self.unsafe_inventory |= !passive(a);
     }
+    fn visit_block(&mut self, block: &'ast syn::Block) {
+        // A use can introduce a macro alias even before its textual position.
+        let outer = self.local_import;
+        self.local_import |= block
+            .stmts
+            .iter()
+            .any(|stmt| matches!(stmt, syn::Stmt::Item(syn::Item::Use(_))));
+        syn::visit::visit_block(self, block);
+        self.local_import = outer;
+    }
+    fn visit_impl_item_fn(&mut self, method: &'ast syn::ImplItemFn) {
+        let outer = self.function_body;
+        for attr in &method.attrs {
+            self.visit_attribute(attr);
+        }
+        self.visit_signature(&method.sig);
+        self.function_body = true;
+        self.visit_block(&method.block);
+        self.function_body = outer;
+    }
     fn visit_item(&mut self, item: &'ast syn::Item) {
-        if matches!(item, syn::Item::Fn(_)) {
-            self.nested += 1;
+        use syn::Item;
+        // BodyGuard rejects the entire function (including calls into it)
+        // before interpreting statements. Never follow these bindings here.
+        let local = match item {
+            Item::Fn(_) => {
+                self.nested += 1;
+                true
+            }
+            Item::Use(i) => self.function_body && i.attrs.is_empty(),
+            Item::Const(i) => self.function_body && i.attrs.is_empty(),
+            Item::Type(i) => self.function_body && i.attrs.is_empty(),
+            Item::Struct(i) => self.function_body && i.attrs.is_empty(),
+            Item::Enum(i) => self.function_body && i.attrs.is_empty(),
+            _ => false,
+        };
+        if local {
+            // Recurse into fields and initializers: a nested impl, attribute
+            // or opaque expansion may still affect declarations outside.
             syn::visit::visit_item(self, item);
         } else {
             self.unsafe_inventory = true;
         }
     }
     fn visit_macro(&mut self, m: &'ast syn::Macro) {
+        if self.local_import {
+            self.unsafe_inventory = true;
+            return;
+        }
         // Only expression macros whose arguments cannot declare new module items.
         let Some(id) = m.path.get_ident() else {
             self.unsafe_inventory = true;
@@ -158,6 +200,7 @@ pub(super) fn inspect(item: &syn::Item) -> Inspect {
     match item {
         syn::Item::Fn(f) => {
             v.visit_signature(&f.sig);
+            v.function_body = true;
             v.visit_block(&f.block);
         }
         syn::Item::Impl(i) => {
