@@ -203,11 +203,7 @@ impl Machine<'_> {
         let (Val::Int(a), Val::Int(b)) = (left, right) else {
             return unknown(at, "ASSIGN_TYPE");
         };
-        let op = if matches!(op, BinOp::AddAssign(_)) {
-            syn::parse_quote!(+)
-        } else {
-            syn::parse_quote!(-)
-        };
+        let op = Self::compound_op(op, at)?;
         self.integer(&a, b, &op, at)
     }
 

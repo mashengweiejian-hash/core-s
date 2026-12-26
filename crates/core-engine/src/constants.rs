@@ -127,6 +127,11 @@ impl Index {
     pub(super) fn bind_constants(&mut self, root: &Path) {
         for (module, file, c) in std::mem::take(&mut self.local.pending) {
             let id = format!("{module}::{}", c.ident);
+            if let Some(value) = self.float_constant(&module, &c) {
+                self.local.floats.insert(id.clone(), value);
+                self.local.blocked.remove(&id);
+                continue;
+            }
             match c.ty.as_ref() {
                 Type::Reference(r)
                     if r.mutability.is_none()

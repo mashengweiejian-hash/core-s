@@ -18,7 +18,10 @@ impl Machine<'_> {
         m: &ExprMethodCall,
     ) -> Run<(String, String, i128)> {
         let (key, ty) = self.slice_source(f, m, "windows", 1)?;
-        let arg = &m.args[0];
+        Ok((key, ty, self.window_width(f, &m.args[0])?))
+    }
+
+    pub(super) fn window_width(&mut self, f: &Function, arg: &Expr) -> Run<i128> {
         let width = match arg {
             Expr::Lit(l) => match &l.lit {
                 Lit::Int(i) => i.base10_parse::<usize>().ok().map(|k| k as i128),
@@ -42,7 +45,7 @@ impl Machine<'_> {
         };
         match width {
             Some(0) => self.panic_risk(arg.span(), "ZERO_WINDOW"),
-            Some(k) if k > 0 => Ok((key, ty, k)),
+            Some(k) if k > 0 => Ok(k),
             _ => unknown(arg.span(), "WINDOW_WIDTH"),
         }
     }

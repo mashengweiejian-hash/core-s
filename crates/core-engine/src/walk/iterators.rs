@@ -93,10 +93,16 @@ use callback::Callback;
 use std::cmp::Ordering::{Greater, Less};
 
 #[derive(Clone)]
+enum Backing {
+    Slice(String),
+    Sequence(Val),
+}
+#[derive(Clone)]
 enum Source {
+    Indices,
     Slice(String, String),
     Sequence(Val),
-    Windows(String, String, i128),
+    Windows(Backing, String, i128),
     Text(String, Option<Vec<Val>>),
 }
 #[derive(Clone)]
@@ -140,7 +146,10 @@ impl Machine<'_> {
             _ => false,
         };
         match m.method.to_string().as_str() {
-            "map" | "take" | "enumerate" | "next" | "nth" | "fold" | "filter" => {
+            "map" if matches!(&*m.receiver, Expr::Paren(p) if matches!(&*p.expr, Expr::Range(_))) => {
+                true
+            }
+            "map" | "take" | "enumerate" | "next" | "nth" | "fold" | "filter" | "max" | "min" => {
                 local
                     || chain
                     || matches!(&*m.receiver,Expr::MethodCall(r) if r.method=="map" && self.cursor_method(r))
@@ -193,6 +202,16 @@ impl Machine<'_> {
             }
             _ => unknown(at, "ITERATOR_RECEIVER"),
         }
+    }
+
+    fn validate_source(&self, id: usize, at: Span) -> Run<()> {
+        match &self.s.cursors[id].source {
+            Source::Sequence(view) | Source::Windows(Backing::Sequence(view), ..) => {
+                self.current(view, at)?;
+            }
+            _ => (),
+        }
+        Ok(())
     }
 
     fn text_cursor(&mut self, v: Val, op: &str, at: Span) -> Run {
@@ -253,8 +272,26 @@ impl Machine<'_> {
     fn iter_source(&mut self, f: &Function, m: &ExprMethodCall) -> Run {
         let at = m.span();
         if m.method == "windows" {
-            let (key, ty, width) = self.window_source(f, m)?;
-            let len = Num::len(&key);
+            let (backing, ty, width, len) = if let Some(v) = self.sequence_place(&m.receiver) {
+                if !matches!(v, Val::Sequence(_, false) | Val::View(..)) || m.args.len() != 1 {
+                    return unknown(at, "ITERATOR_RECEIVER");
+                }
+                let id = self.current(&v, at)?;
+                let seq = &self.s.sequences[id];
+                let Some(Field::Scalar(t)) = seq.element() else {
+                    return unknown(at, "ITERATOR_ELEMENT");
+                };
+                if Num::named(t, "").is_none() {
+                    return unknown(at, "ITERATOR_ELEMENT");
+                }
+                let backing = Backing::Sequence(Val::View(id, seq.revision));
+                let (ty, len) = (t.clone(), seq.len.clone());
+                (backing, ty, self.window_width(f, &m.args[0])?, len)
+            } else {
+                let (key, ty, width) = self.window_source(f, m)?;
+                let len = Num::len(&key);
+                (Backing::Slice(key), ty, width, len)
+            };
             let count = if self.compare(&len, &size(width), at)? == Less {
                 size(0)
             } else {
@@ -265,7 +302,7 @@ impl Machine<'_> {
                 };
                 n
             };
-            return Ok(self.cursor(Source::Windows(key, ty, width), count));
+            return Ok(self.cursor(Source::Windows(backing, ty, width), count));
         }
         if !m.args.is_empty() {
             return unknown(at, "ITERATOR_CHAIN");
@@ -283,6 +320,35 @@ impl Machine<'_> {
     }
     fn receiver_cursor(&mut self, f: &Function, e: &Expr) -> Run<usize> {
         let v = match e {
+            Expr::Paren(p) if matches!(&*p.expr, Expr::Range(_)) => {
+                let Expr::Range(r) = &*p.expr else {
+                    unreachable!()
+                };
+                let (Some(lo), Some(hi), syn::RangeLimits::HalfOpen(_)) =
+                    (&r.start, &r.end, &r.limits)
+                else {
+                    return unknown(e.span(), "ITERATOR_RANGE");
+                };
+                // The cursor position and the item coincide only for a zero origin.
+                // The endpoint is evaluated once. No relationship to a collection
+                // length is assumed unless the bound itself proves one.
+                let Val::Int(start) = self.eval(f, lo)? else {
+                    return unknown(e.span(), "ITERATOR_RANGE");
+                };
+                let Val::Int(end) = self.eval(f, hi)? else {
+                    return unknown(e.span(), "ITERATOR_RANGE");
+                };
+                let word = (0, usize::MAX as i128);
+                if !start.exact()
+                    || start.low != 0
+                    || start.range_width().or(end.range_width()) != Some(word)
+                    || end.low < 0
+                    || end.high > word.1
+                {
+                    return unknown(e.span(), "ITERATOR_RANGE");
+                }
+                self.cursor(Source::Indices, end.typed("usize"))
+            }
             Expr::MethodCall(m)
                 if matches!(
                     m.method.to_string().as_str(),
@@ -312,6 +378,15 @@ impl Machine<'_> {
         if matches!(op.as_str(), "iter" | "windows" | "chars" | "bytes") {
             return self.iter_source(f, m);
         }
+        if matches!(op.as_str(), "min" | "max") && m.args.is_empty() {
+            // Iterator::max/min consume even a stored iterator. Captures are
+            // destroyed inside this call, before the next operand is evaluated.
+            let id = self.receiver_cursor(f, &m.receiver)?;
+            self.validate_source(id, at)?;
+            let value = self.extremum(f, id, op == "max", at)?;
+            self.drop_cursor(id, at)?;
+            return Ok(value);
+        }
         if !adapt && !matches!(op.as_str(), "all" | "any" | "find" | "try_fold" | "next") {
             return unknown(at, "ITERATOR_CHAIN");
         }
@@ -325,6 +400,7 @@ impl Machine<'_> {
             (Some(id), false) => id,
             _ => self.receiver_cursor(f, &m.receiver)?,
         };
+        self.validate_source(id, at)?;
         if adapt {
             if self.s.cursors[id].position != size(0) {
                 return unknown(at, "ITERATOR_OFFSET");

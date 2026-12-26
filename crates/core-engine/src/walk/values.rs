@@ -30,6 +30,9 @@ impl Machine<'_> {
                 return Ok(Val::sum("None", Val::Unit));
             }
         }
+        if let Some(value) = self.program.float_value(&f.module, &p.path) {
+            return Ok(Val::Float(value));
+        }
         if self.program.rules == Rules::V06 && self.program.unbounded(&f.module, &p.path) {
             return Ok(Val::Inert);
         }
@@ -51,11 +54,18 @@ impl Machine<'_> {
                     return Ok(Val::Tag(ty.into(), tag.into()));
                 }
             }
+            if let Some(v) = self.program.local.floats.get(&id) {
+                return Ok(Val::Float(v.clone()));
+            }
             if let Some(s) = self.program.local.texts.get(&id) {
                 return Ok(Val::Text(Some(s.clone())));
             }
             if let Some((ty, k)) = self.program.constants.get(&id) {
-                return Ok(Val::Int(Num::constant(*k).typed(ty)));
+                let n = Num::constant(*k).typed(ty);
+                if self.program.rules == Rules::V06 && !n.fits(None) {
+                    return unknown(p.span(), "INTEGER_WIDTH");
+                }
+                return Ok(Val::Int(n));
             }
         }
         if p.path.segments.len() == 2 {
@@ -65,6 +75,15 @@ impl Machine<'_> {
                 let k = match tag.as_str() {
                     "MAX" => n.high,
                     "MIN" => n.low,
+                    "BITS"
+                        if self.program.rules == Rules::V06
+                            && p.path.leading_colon.is_none()
+                            && p.path.segments.iter().all(|s| s.arguments.is_none()) =>
+                    {
+                        return Ok(Val::Int(
+                            Num::constant(i128::from((n.high - n.low).count_ones())).typed("u32"),
+                        ));
+                    }
                     _ => return unknown(p.span(), "INTEGER_CONSTANT"),
                 };
                 return Ok(Val::Int(Num::constant(k).typed(&ty)));
@@ -112,8 +131,22 @@ impl Machine<'_> {
                 }
                 Lit::Bool(b) => Ok(Val::Bool(b.value)),
                 Lit::Byte(b) => Ok(Val::Int(Num::constant(b.value() as i128).typed("u8"))),
+                lit if self.program.rules == Rules::V06
+                    && (matches!(lit, Lit::Float(_))
+                        || matches!(lit,Lit::Int(i) if matches!(i.suffix(),"f32"|"f64"))) =>
+                {
+                    floats::Float::literal(lit)
+                        .map(Val::Float)
+                        .ok_or(Signal::Stop("UNKNOWN", "FLOAT_LITERAL", l.span()))
+                }
                 Lit::Int(i) => match i.base10_parse::<i128>() {
-                    Ok(k) => Ok(Val::Int(Num::constant(k).typed(i.suffix()))),
+                    Ok(k) => {
+                        let n = Num::constant(k).typed(i.suffix());
+                        if self.program.rules == Rules::V06 && !n.fits(None) {
+                            return unknown(i.span(), "INTEGER_WIDTH");
+                        }
+                        Ok(Val::Int(n))
+                    }
                     Err(_) => unknown(i.span(), "INTEGER_WIDTH"),
                 },
                 Lit::Char(c) if self.program.rules == Rules::V06 => {
@@ -222,6 +255,11 @@ impl Machine<'_> {
                     let Expr::Lit(l) = &*u.expr else {
                         unreachable!()
                     };
+                    if self.program.rules == Rules::V06 {
+                        if let Some(v) = floats::Float::literal(&l.lit) {
+                            return Ok(Val::Float(v.negated()));
+                        }
+                    }
                     let Lit::Int(i) = &l.lit else {
                         return unknown(e.span(), "SIGNED_LITERAL");
                     };
@@ -233,6 +271,15 @@ impl Machine<'_> {
                     }
                     Ok(Val::Int(Num::constant(-k).typed(i.suffix())))
                 }
+                UnOp::Neg(_) if self.program.rules == Rules::V06 => match self.eval(f, &u.expr)? {
+                    Val::Float(v) => Ok(Val::Float(v.negated())),
+                    _ => unknown(u.span(), "UNARY_OPERATOR"),
+                },
+                UnOp::Not(_) if self.program.rules == Rules::V06 => match self.eval(f, &u.expr)? {
+                    Val::Int(n) => self.bit_not(&n, u.span()),
+                    Val::Bool(b) => Ok(Val::Bool(!b)),
+                    _ => unknown(u.expr.span(), "NON_BOOLEAN"),
+                },
                 UnOp::Not(_) => Ok(Val::Bool(!self.boolean(f, &u.expr)?)),
                 UnOp::Deref(_)
                     if self.program.rules.supports_v2()
@@ -259,8 +306,48 @@ impl Machine<'_> {
                 }
                 _ => unknown(u.span(), "UNARY_OPERATOR"),
             },
+            Expr::Binary(b)
+                if self.program.rules == Rules::V06
+                    && matches!(
+                        b.op,
+                        BinOp::BitAndAssign(_)
+                            | BinOp::BitOrAssign(_)
+                            | BinOp::BitXorAssign(_)
+                            | BinOp::ShlAssign(_)
+                            | BinOp::ShrAssign(_)
+                    ) =>
+            {
+                self.compound(f, b)
+            }
+            Expr::Binary(b)
+                if self.program.rules == Rules::V06
+                    && matches!(
+                        b.op,
+                        BinOp::AddAssign(_)
+                            | BinOp::SubAssign(_)
+                            | BinOp::MulAssign(_)
+                            | BinOp::DivAssign(_)
+                            | BinOp::RemAssign(_)
+                    )
+                    && self
+                        .slot(&b.left)
+                        .is_some_and(|i| matches!(self.s.locals[i].1, Val::Float(_))) =>
+            {
+                self.float_compound(f, b, self.slot(&b.left).unwrap())
+            }
             Expr::Binary(b) if matches!(b.op, BinOp::AddAssign(_) | BinOp::SubAssign(_)) => {
                 self.compound(f, b)
+            }
+            Expr::Binary(b)
+                if self.program.rules == Rules::V06
+                    && matches!(
+                        b.op,
+                        BinOp::MulAssign(_) | BinOp::DivAssign(_) | BinOp::RemAssign(_)
+                    ) =>
+            {
+                // A field or dereference is not a scalar local. Never discard
+                // a write by interpreting compound assignment as a value.
+                unknown(b.span(), "ASSIGN_PLACE")
             }
             Expr::Binary(b) => self.binary(f, b),
             Expr::Index(i) => {
@@ -353,6 +440,14 @@ impl Machine<'_> {
                 BinOp::BitXor(_) => return Ok(Val::Bool(*l != *r)),
                 _ => l.cmp(r),
             },
+            (Val::Float(l), Val::Float(r)) => return self.float_binary(l, r, &b.op, b.span()),
+            (Val::Int(l), Val::Int(r))
+                if self.program.rules == Rules::V06
+                    && !matches!(b.op, BinOp::Shl(_) | BinOp::Shr(_))
+                    && (!l.fits(r.range_width()) || !r.fits(l.range_width())) =>
+            {
+                return unknown(b.span(), "INTEGER_WIDTH")
+            }
             (Val::Int(l), Val::Int(r)) => match b.op {
                 BinOp::Eq(_) | BinOp::Ne(_)
                     if self.program.rules.supports_v5()
@@ -389,6 +484,17 @@ impl Machine<'_> {
         let name = m.method.to_string();
         if self.program.rules == Rules::V06 && self.cursor_method(m) {
             return self.iterator_call(f, m);
+        }
+        // Borrow the nested row only for the duration of its length query.
+        // This is not a move of a row out of the outer Vec.
+        if self.program.rules == Rules::V06 && m.method == "len" && m.args.is_empty() {
+            if let Expr::Index(i) = &*m.receiver {
+                if let Some(v) = self.sequence_place(&i.expr) {
+                    if let Some(Val::Slice(key, _)) = self.nested_slice(f, &v, i)? {
+                        return Ok(Val::Int(Num::len(&key)));
+                    }
+                }
+            }
         }
         if self.program.rules.supports_v3() {
             match name.as_str() {
@@ -436,6 +542,10 @@ impl Machine<'_> {
             }
         }
         let receiver = self.eval(f, &m.receiver)?;
+        if let Val::Float(v) = &receiver {
+            let args = self.operands(f, None, m.args.iter())?;
+            return self.float_method(f, v, &name, &args, m.span());
+        }
         if receiver.sequence_id().is_some() {
             return self.sequence_method(f, m, receiver);
         }

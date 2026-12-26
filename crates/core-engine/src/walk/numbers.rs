@@ -8,6 +8,7 @@ use std::cmp::Ordering::{self, Equal, Greater, Less};
 use syn::BinOp;
 
 pub(super) mod arithmetic;
+mod bitwise;
 mod dynamic;
 mod stdlib;
 #[cfg(test)]
@@ -77,6 +78,13 @@ impl Num {
             n.term = None
         }
         n
+    }
+    // Lint settings may allow a literal to be truncated by rustc. Do
+    // not compare the source numeral as if it were the runtime value.
+    pub(super) fn fits(&self, context: Option<(i128, i128)>) -> bool {
+        self.bounds
+            .or(context)
+            .is_none_or(|(lo, hi)| self.low >= lo && self.high <= hi)
     }
     pub(super) fn range_width(&self) -> Option<(i128, i128)> {
         self.bounds
@@ -215,6 +223,18 @@ impl Machine<'_> {
         }
         Ok(new)
     }
+    pub(super) fn compound_op(op: &BinOp, at: Span) -> Run<BinOp> {
+        Ok(match op {
+            BinOp::AddAssign(_) => syn::parse_quote!(+),
+            BinOp::SubAssign(_) => syn::parse_quote!(-),
+            BinOp::BitAndAssign(_) => syn::parse_quote!(&),
+            BinOp::BitOrAssign(_) => syn::parse_quote!(|),
+            BinOp::BitXorAssign(_) => syn::parse_quote!(^),
+            BinOp::ShlAssign(_) => syn::parse_quote!(<<),
+            BinOp::ShrAssign(_) => syn::parse_quote!(>>),
+            _ => return unknown(at, "ASSIGN_TYPE"),
+        })
+    }
     pub(super) fn compound(&mut self, f: &Function, b: &syn::ExprBinary) -> Run {
         let at = b.span();
         if self.program.rules == Rules::V06 && self.has_projection_target(&b.left) {
@@ -254,11 +274,7 @@ impl Machine<'_> {
         let Val::Int(lhs) = left else {
             return unknown(at, "ASSIGN_TYPE");
         };
-        let op: BinOp = if matches!(b.op, BinOp::AddAssign(_)) {
-            syn::parse_quote!(+)
-        } else {
-            syn::parse_quote!(-)
-        };
+        let op = Self::compound_op(&b.op, at)?;
         let Val::Int(value) = self.integer(&lhs, &rhs, &op, at)? else {
             return unknown(at, "ASSIGN_TYPE");
         };

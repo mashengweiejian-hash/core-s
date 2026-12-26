@@ -7,6 +7,10 @@ impl Machine<'_> {
                 let field = format!("{key}.{name}");
                 let v = if ty == "bool" {
                     Val::Bool(self.flag(&field)?)
+                } else if let Some(v) =
+                    floats::Float::input(ty, &field).filter(|_| self.program.rules == Rules::V06)
+                {
+                    Val::Float(v)
                 } else if let Some(n) = Num::named(ty, &field) {
                     Val::Int(n)
                 } else {
@@ -36,6 +40,11 @@ impl Machine<'_> {
             };
             let v = match self.eval(f, &field.expr)? {
                 Val::Bool(b) if ty == "bool" => Val::Bool(b),
+                Val::Float(v) => Val::Float(v.typed(ty).ok_or(Signal::Stop(
+                    "UNKNOWN",
+                    "NOMINAL_FIELD",
+                    field.span(),
+                ))?),
                 Val::Int(n) if Num::named(ty, "").is_some() => Val::Int(n.typed(ty)),
                 _ => return unknown(field.span(), "NOMINAL_FIELD"),
             };
@@ -76,6 +85,7 @@ impl Machine<'_> {
                         | Val::Text(_)
                         | Val::Data(_)
                         | Val::StrArg(_)
+                        | Val::Float(_)
                         | Val::Char(..)
                         | Val::Vector
                         | Val::Sequence(..)

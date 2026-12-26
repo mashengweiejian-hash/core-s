@@ -122,6 +122,9 @@ impl Machine<'_> {
             let v = match kind {
                 Field::Vec(_) | Field::String => self.sequence_input(kind, &label, borrowed, at)?,
                 Field::Boxed(inner) => self.box_input(inner, &label, borrowed, at)?,
+                Field::Scalar(t) if matches!(t.as_str(), "f32" | "f64") => {
+                    Val::Float(floats::Float::input(t, &label).unwrap())
+                }
                 Field::Scalar(t) if t == "char" => Val::Char(None, self.choose(4)? + 1),
                 Field::Scalar(t) if t == "bool" => Val::Bool(self.flag(&label)?),
                 Field::Scalar(t) => Num::named(t, &label).map_or(Val::Inert, Val::Int),
@@ -180,7 +183,14 @@ impl Machine<'_> {
                 return Ok(Val::Int(n.typed(t)))
             }
             (Field::Scalar(t), Val::Bool(_)) if t == "bool" => (),
-            (Field::Scalar(t), Val::Unit) if matches!(t.as_str(), "char" | "f32" | "f64") => (),
+            (Field::Scalar(t), Val::Float(v)) => {
+                return v.typed(t).map(Val::Float).ok_or(Signal::Stop(
+                    "UNKNOWN",
+                    "NOMINAL_FIELD",
+                    at,
+                ))
+            }
+            (Field::Scalar(t), Val::Unit) if t == "char" => (),
             (Field::Static, Val::Text(_) | Val::StrArg(_) | Val::Bytes(_) | Val::Inert)
             | (Field::Unit, Val::Unit)
             | (Field::Storage, Val::Vector | Val::Inert)
@@ -233,6 +243,44 @@ impl Machine<'_> {
             .zip(values)
             .collect();
         self.assemble(path, values, s.span())
+    }
+
+    // A tuple pattern binds independent copies. Borrow patterns, partial
+    // moves, enum cases and user Clone implementations are not shortcuts.
+    pub(super) fn bind_copy_tuple(
+        &mut self,
+        f: &Function,
+        pat: &syn::PatTupleStruct,
+        v: Val,
+    ) -> Run<()> {
+        let at = pat.span();
+        let Val::Data(id) = v else {
+            return unknown(at, "TUPLE_COPY");
+        };
+        let data = &self.s.data[id];
+        if pat.qself.is_some()
+            || !pat.attrs.is_empty()
+            || data.phase != Phase::Live
+            || data.variant.is_some()
+            || self.movable(&v)
+            || self.program.resolve(&f.module, &pat.path).as_ref().ok() != Some(&data.ty)
+            || pat.elems.len() != data.fields.len()
+        {
+            return unknown(at, "TUPLE_COPY");
+        }
+        for (index, part) in pat.elems.iter().enumerate() {
+            let value = self.read_member(id, &index.to_string(), at)?;
+            match part {
+                syn::Pat::Ident(b)
+                    if b.by_ref.is_none() && b.subpat.is_none() && b.attrs.is_empty() =>
+                {
+                    self.s.locals.push((b.ident.to_string(), value));
+                }
+                syn::Pat::Wild(w) if w.attrs.is_empty() => self.dispose(value, at)?,
+                _ => return unknown(at, "TUPLE_COPY"),
+            }
+        }
+        self.dispose(v, at)
     }
 
     pub(super) fn read_member(&mut self, id: usize, name: &str, at: Span) -> Run {

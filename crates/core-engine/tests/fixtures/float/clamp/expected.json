@@ -1,0 +1,15 @@
+{
+  "id": "float/clamp",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "FLOAT_METHOD",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

@@ -68,7 +68,7 @@ impl Machine<'_> {
     fn vector_element(&mut self, f: &Function, e: &Expr) -> Run<bool> {
         match self.eval(f, e)? {
             Val::Unit if matches!(e,Expr::Tuple(t) if t.elems.is_empty()) => Ok(false),
-            Val::Int(_) | Val::Bool(_) | Val::Text(_) => Ok(true),
+            Val::Int(_) | Val::Float(_) | Val::Bool(_) | Val::Text(_) => Ok(true),
             _ => unknown(e.span(), "VECTOR_ELEMENT"),
         }
     }
@@ -132,7 +132,12 @@ impl Machine<'_> {
                 _ => return unknown(arg.span(), "PANIC_FORMAT_ARGUMENT"),
             };
             match value {
-                Val::Int(_) | Val::Bool(_) | Val::Char(..) | Val::Text(_) | Val::StrArg(_) => (),
+                Val::Int(_)
+                | Val::Float(_)
+                | Val::Bool(_)
+                | Val::Char(..)
+                | Val::Text(_)
+                | Val::StrArg(_) => (),
                 Val::Env(_) if is_debug => (),
                 _ => return unknown(arg.span(), "PANIC_FORMAT_ARGUMENT"),
             }

@@ -47,23 +47,7 @@ impl<'ast> Visit<'ast> for Reads {
             | Expr::Break(_)
             | Expr::Continue(_) => self.invalid = true,
             Expr::Reference(r) if r.mutability.is_some() => self.invalid = true,
-            Expr::Binary(b)
-                if matches!(
-                    b.op,
-                    syn::BinOp::AddAssign(_)
-                        | syn::BinOp::SubAssign(_)
-                        | syn::BinOp::MulAssign(_)
-                        | syn::BinOp::DivAssign(_)
-                        | syn::BinOp::RemAssign(_)
-                        | syn::BinOp::BitAndAssign(_)
-                        | syn::BinOp::BitOrAssign(_)
-                        | syn::BinOp::BitXorAssign(_)
-                        | syn::BinOp::ShlAssign(_)
-                        | syn::BinOp::ShrAssign(_)
-                ) =>
-            {
-                self.invalid = true
-            }
+            Expr::Binary(b) if sums::compound_assignment(&b.op) => self.invalid = true,
             Expr::Field(p) => {
                 let mut part = Reads::default();
                 part.visit_expr(&p.base);
@@ -144,7 +128,7 @@ impl Machine<'_> {
                 _ if primitive(&val) => val.clone(),
                 Val::Sequence(i, _) => Val::View(*i, self.s.sequences[*i].revision),
                 Val::View(..) | Val::Window(..) => val.clone(),
-                Val::Data(i) => Val::Loan(*i),
+                Val::Data(i) | Val::Loan(i) => Val::Loan(*i),
                 Val::Own(i) if moving => Val::Ref(*i),
                 _ => return unknown(arg.span(), "ITERATOR_CAPTURE"),
             };
@@ -256,6 +240,28 @@ impl Machine<'_> {
         }
         let base = self.s.locals.len();
         for (i, p) in pat.elems.iter().enumerate() {
+            // A matches! arm may be refutable even when syn represents all
+            // its elements as PatIdent. In particular a visible constant
+            // (including an import alias) tests the element before the guard.
+            // Only accept fresh bindings and wildcards in this subset.
+            let mut inner = p;
+            while let Pat::Reference(r) = inner {
+                inner = &r.pat;
+            }
+            if let Pat::Ident(name) = inner {
+                let scope = &self.program.scopes[&f.module];
+                let path = syn::Path::from(name.ident.clone());
+                if scope.aliases.contains_key(&name.ident.to_string())
+                    || !matches!(
+                        self.program.resolve(&f.module, &path),
+                        Err("UNRESOLVED_CALL")
+                    )
+                {
+                    return unknown(p.span(), "WINDOW_PATTERN");
+                }
+            } else if !matches!(inner, Pat::Wild(_)) {
+                return unknown(p.span(), "WINDOW_PATTERN");
+            }
             let n = Num::element(&ty, &key, &Num::constant(i as i128), &self.s);
             self.bind_item(p, Val::Int(n))?;
         }

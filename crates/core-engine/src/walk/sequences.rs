@@ -137,12 +137,48 @@ impl Machine<'_> {
         Ok(())
     }
 
-    pub(super) fn check_argument(&mut self, f: &Function, ty: &Type, v: &Val, at: Span) -> Run<()> {
+    pub(super) fn check_argument(
+        &mut self,
+        f: &Function,
+        ty: &Type,
+        v: &mut Val,
+        at: Span,
+    ) -> Run<()> {
         if v.contains_cursor() {
             return unknown(at, "ITERATOR_ESCAPE");
         }
         let resolved = self.program.expand_type(&f.module, ty);
-        let base = match resolved.as_ref().unwrap_or(ty) {
+        let declared = resolved.as_ref().unwrap_or(ty);
+        if let Val::Float(value) = v {
+            let Some(typed) = self
+                .program
+                .float_type(&f.module, declared)
+                .and_then(|t| value.typed(t))
+            else {
+                return unknown(at, "FLOAT_TYPE");
+            };
+            *value = typed;
+            return Ok(());
+        }
+        // The caller retains the writable place. Only the callee's shared
+        // slice gets a revision-bound view, never a copy of the backing store.
+        if let Type::Reference(r) = declared {
+            if let Type::Slice(slice) = r.elem.as_ref() {
+                if r.mutability.is_none() && matches!(v, Val::Sequence(_, false) | Val::View(..)) {
+                    let id = self.current(v, at)?;
+                    let seq = &self.s.sequences[id];
+                    let Some(kind) = Kind::element(&slice.elem, self.program.rules) else {
+                        return unknown(at, "ITERATOR_ELEMENT");
+                    };
+                    if !matches!(seq.element(), Some(Field::Scalar(t)) if t == kind.ty()) {
+                        return unknown(at, "CONTAINER_TYPE");
+                    }
+                    *v = Val::View(id, seq.revision);
+                    return Ok(());
+                }
+            }
+        }
+        let base = match declared {
             Type::Reference(r) => r.elem.as_ref(),
             t => t,
         };

@@ -1,0 +1,15 @@
+{
+  "id": "copy-tuple/owner",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "TUPLE_COPY",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

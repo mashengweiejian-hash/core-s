@@ -1,0 +1,16 @@
+{
+  "id": "conversion/callback",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "ERROR_CONVERSION",
+      "path_prefix": [
+        "sample::run",
+        "x.is_ok=false"
+      ]
+    }
+  ]
+}

@@ -17,7 +17,7 @@ impl Machine<'_> {
         let (_, z) = self.points(&i, end, at)?;
         self.s
             .domain
-            .restrict(x, y, (0, isize::MAX as i128))
+            .restrict(x, y, (0, usize::MAX as i128))
             .and_then(|_| self.s.domain.assume(x, z, Less))
             .map_err(|why| Signal::Stop("UNKNOWN", why, at))?;
         self.s.approximate = true;
@@ -29,6 +29,7 @@ impl Machine<'_> {
     fn read_item(&mut self, f: &Function, id: usize, i: &Num, at: Span) -> Run {
         let cursor = self.s.cursors[id].clone();
         let mut v = match cursor.source {
+            Source::Indices => Val::Int(i.clone()),
             Source::Slice(k, t) => {
                 if i.narrowed(&self.s).exact() {
                     Val::Int(Num::element(&t, &k, i, &self.s))
@@ -40,9 +41,12 @@ impl Machine<'_> {
                 let seq = self.current(&view, at)?;
                 self.element_read(seq, i, at)?
             }
-            Source::Windows(k, t, width) => {
+            Source::Windows(backing, t, width) => {
                 // Distinct windows can overlap. Preserve physical indices
                 // for exact positions, widen others without claiming a hit.
+                if let Backing::Sequence(v) = &backing {
+                    self.current(v, at)?;
+                }
                 let key = self.s.domain.fresh("window");
                 self.s
                     .domain
@@ -52,7 +56,17 @@ impl Machine<'_> {
                 if pos.exact() && width <= 16 {
                     for j in 0..width {
                         let local = Num::element(&t, &key, &size(j), &self.s);
-                        let original = Num::element(&t, &k, &size(j + pos.low), &self.s);
+                        let index = size(j + pos.low);
+                        let original = match &backing {
+                            Backing::Slice(k) => Num::element(&t, k, &index, &self.s),
+                            Backing::Sequence(v) => {
+                                let seq = self.current(v, at)?;
+                                let Val::Int(n) = self.element_read(seq, &index, at)? else {
+                                    return unknown(at, "ITERATOR_ELEMENT");
+                                };
+                                n
+                            }
+                        };
                         let (a, b) = self.points(&local, &original, at)?;
                         self.s
                             .domain
@@ -99,6 +113,57 @@ impl Machine<'_> {
         }
         self.s.trace.push("iter: first".into());
         Ok(Val::sum("Some", self.read_item(f, id, &i, at)?))
+    }
+
+    // Primitive Ord has no callback, allocation or destructor. Compare the
+    // exact prefix, then check the map at an arbitrary remaining position.
+    // Every selected extremum is a value of that same primitive type. No
+    // property of the first two values is assumed for an unbounded suffix.
+    pub(super) fn extremum(&mut self, f: &Function, id: usize, max: bool, at: Span) -> Run {
+        let end = self.s.cursors[id].end.clone();
+        let mut best: Option<Num> = None;
+        for step in 0..=2 {
+            let mut i = self.s.cursors[id].position.clone();
+            if self.compare(&end, &i, at)? != Greater {
+                break;
+            }
+            if step == 2 {
+                i = self.arbitrary_index(&i, &end, at)?;
+            } else {
+                self.s.trace.push(
+                    if step == 0 {
+                        "iter: first"
+                    } else {
+                        "iter: next"
+                    }
+                    .into(),
+                );
+            }
+            let Val::Int(value) = self.read_item(f, id, &i, at)? else {
+                return unknown(at, "ITERATOR_ORDER");
+            };
+            if value.range_width().is_none() {
+                return unknown(at, "ITERATOR_ORDER");
+            }
+            best = Some(match best {
+                None => value,
+                Some(prev) => {
+                    let n = value.with_width_of(&prev, at)?;
+                    if step == 2 {
+                        self.s.cursors[id].position = end.clone();
+                        n.full_range(&self.s.domain.fresh("extremum"), at)?
+                    } else if (self.compare(&n, &prev, at)? == Less) == max {
+                        prev
+                    } else {
+                        n
+                    }
+                }
+            });
+        }
+        Ok(match best {
+            Some(n) => Val::sum("Some", Val::Int(n)),
+            None => Val::sum("None", Val::Unit),
+        })
     }
 
     pub(super) fn consume(
@@ -195,6 +260,7 @@ impl Machine<'_> {
         let Val::Cursor(id) = cursor else {
             unreachable!()
         };
+        self.validate_source(id, at)?;
         let result = self.traverse(f, id, l);
         if result.as_ref().err().is_none_or(Signal::exits_scope) {
             self.drop_cursor(id, at)?
@@ -264,10 +330,14 @@ impl Machine<'_> {
     // Both the first and the arbitrary back edge must actually prove it.
     fn growth_counter(&self, l: &ExprForLoop, id: usize) -> Option<usize> {
         let c = &self.s.cursors[id];
-        if !matches!(&c.source,Source::Slice(_,ty) if ty=="usize")
-            || !c.adapters.is_empty()
-            || c.position != size(0)
-        {
+        let words = match &c.source {
+            Source::Slice(_, ty) => ty == "usize",
+            Source::Sequence(Val::View(seq, _)) => matches!(
+                self.s.sequences[*seq].element(), Some(Field::Scalar(t)) if t == "usize"
+            ),
+            _ => false,
+        };
+        if !words || !c.adapters.is_empty() || c.position != size(0) {
             return None;
         }
         let Pat::Reference(p) = &*l.pat else {

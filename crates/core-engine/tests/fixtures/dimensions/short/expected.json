@@ -1,0 +1,15 @@
+{
+  "id": "dimensions/short",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "PANIC",
+      "reason": "OUT_OF_BOUNDS",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

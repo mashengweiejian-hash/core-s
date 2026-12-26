@@ -159,13 +159,13 @@ impl Index {
                 .iter()
                 .map(|(k, u)| (k, &u.deps, &u.features))
                 .collect();
-            // Reject pre-M3 ledgers even when no source bytes changed.
+            // Reject earlier semantic models even when no source bytes changed.
             // layouts above preserve field order, enum payloads and complete
             // impls (including newly introduced or removed destructors).
             let drops: Vec<_> = self.drops.keys().collect();
             digest(
                 json!([
-                    "iterators-v1+environment-v1+panic-format-v1",
+                    "iterators-v2+environment-v1+panic-format-v1+float-v1+bits-v1+copy-pattern-v1+aliases-v2+residual-v2",
                     types,
                     scopes,
                     packages,

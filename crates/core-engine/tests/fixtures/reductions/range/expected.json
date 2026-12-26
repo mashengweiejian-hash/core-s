@@ -1,0 +1,15 @@
+{
+  "id": "reductions/range",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "ITERATOR_RANGE",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

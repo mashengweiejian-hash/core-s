@@ -32,7 +32,7 @@ pub fn survey_library_with_rules(root: &Path, unit: Unit, rules: Rules) -> Value
         let public = matches!(f.body.vis, syn::Visibility::Public(_));
         let issue = if s.unsafety.is_some()
             || s.asyncness.is_some()
-            || s.constness.is_some()
+            || (s.constness.is_some() && rules != Rules::V06)
             || s.variadic.is_some()
             || s.abi.is_some()
             || !s.generics.params.is_empty()

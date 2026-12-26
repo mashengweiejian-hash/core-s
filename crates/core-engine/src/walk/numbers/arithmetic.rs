@@ -100,6 +100,17 @@ impl Machine<'_> {
         if !width_ok(&a) || !width_ok(&b) {
             return unknown(at, "INTEGER_WIDTH");
         }
+        if self.program.rules == Rules::V06 {
+            match op {
+                BinOp::Shl(_) | BinOp::Shr(_) => {
+                    return self.bit_shift(&a, &b, matches!(op, BinOp::Shl(_)), at)
+                }
+                BinOp::BitAnd(_) | BinOp::BitOr(_) | BinOp::BitXor(_) => {
+                    return self.bit_operation(&a, &b, op, at)
+                }
+                _ => {}
+            }
+        }
         let Some(bounds @ (min, max)) = a.bounds.or(b.bounds) else {
             return unknown(at, "UNTYPED_ARITHMETIC");
         };

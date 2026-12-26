@@ -22,6 +22,14 @@ const BINDINGS: [&str; 4] = ["concrete", "qualified", "shadowing", "impl-set"];
 const DESTRUCTION: [&str; 4] = ["moves", "overwrite", "exits", "drop"];
 const CONTAINERS: [&str; 4] = ["capacity", "utf8", "elements", "aliases"];
 const ITERATORS: [&str; 4] = ["lazy", "search", "reduce", "residual"];
+const EXTENSIONS: [&str; 6] = [
+    "float",
+    "const-bits",
+    "copy-tuple",
+    "dimensions",
+    "conversion",
+    "reductions",
+];
 const LINKS: &str = "../../crates/core-engine/tests/fixtures";
 
 #[derive(Deserialize)]
@@ -176,7 +184,8 @@ fn run(dir: &Path) -> Value {
                 || BINDINGS.contains(&group)
                 || DESTRUCTION.contains(&group)
                 || CONTAINERS.contains(&group)
-                || ITERATORS.contains(&group),
+                || ITERATORS.contains(&group)
+                || EXTENSIONS.contains(&group),
             "unknown fixture group {group}"
         );
         inherited += usize::from(legacy);
@@ -226,6 +235,7 @@ fn run(dir: &Path) -> Value {
         .chain(DESTRUCTION)
         .chain(CONTAINERS)
         .chain(ITERATORS)
+        .chain(EXTENSIONS)
     {
         for status in ["PASS", "REJECT", "UNKNOWN"] {
             assert!(
@@ -409,6 +419,8 @@ mod destruction;
 #[path = "contracts/g3.rs"]
 mod containers;
 
+#[path = "contracts/effects.rs"]
+mod effects;
 #[path = "contracts/g4.rs"]
 mod iterators;
 

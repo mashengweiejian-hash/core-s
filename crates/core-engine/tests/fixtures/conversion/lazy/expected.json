@@ -1,0 +1,7 @@
+{
+  "id": "conversion/lazy",
+  "root": "sample::run",
+  "status": "PASS",
+  "exit": 0,
+  "diagnostics": []
+}

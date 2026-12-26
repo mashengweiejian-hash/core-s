@@ -91,9 +91,43 @@ impl Machine<'_> {
         })
     }
 
+    // Read only the result type here. The normal evaluator must still
+    // execute eager producers and must only call lazy producers on None.
+    fn produced_error(&self, f: &Function, p: &syn::ExprPath, argc: usize) -> Option<String> {
+        if self.program.rules != Rules::V06
+            || p.qself.is_some()
+            || p.path
+                .get_ident()
+                .is_some_and(|k| self.local(&k.to_string()).is_some())
+        {
+            return None;
+        }
+        let key = self.program.resolve(&f.module, &p.path).ok()?;
+        let g = self.program.functions.get(&key)?;
+        let sig = &g.body.sig;
+        if sig.inputs.len() != argc
+            || !sig.generics.params.is_empty()
+            || sig.generics.where_clause.is_some()
+            || sig.asyncness.is_some()
+            || sig.unsafety.is_some()
+            || sig.variadic.is_some()
+            || sig.abi.is_some()
+        {
+            return None;
+        }
+        let syn::ReturnType::Type(_, t) = &sig.output else {
+            return None;
+        };
+        payload(self.program, g, t)
+    }
+
     fn error_value(&self, f: &Function, e: &Expr, dest: &str) -> Option<String> {
         match e {
             Expr::Paren(p) => self.error_value(f, &p.expr, dest),
+            Expr::Call(c) => {
+                let Expr::Path(p) = &*c.func else { return None };
+                self.produced_error(f, p, c.args.len())
+            }
             Expr::Lit(l) => match &l.lit {
                 syn::Lit::Byte(_) => Some("u8".into()),
                 syn::Lit::Bool(_) => Some("bool".into()),
@@ -120,6 +154,16 @@ impl Machine<'_> {
                     .get_ident()
                     .is_some_and(|k| self.local(&k.to_string()).is_some())
                 {
+                    if self.program.rules == Rules::V06 {
+                        let slot = self.slot(e)?;
+                        match &self.s.locals[slot].1 {
+                            Val::Data(i) if !self.movable(&self.s.locals[slot].1) => {
+                                return Some(self.s.data[*i].ty.clone())
+                            }
+                            Val::Tag(id, _) => return Some(id.clone()),
+                            _ => (),
+                        }
+                    }
                     return payload(self.program, f, self.parameter(f, p)?);
                 }
                 let id = self.program.resolve(&f.module, &p.path).ok()?;
@@ -151,6 +195,10 @@ impl Machine<'_> {
                 if m.method == "ok_or" {
                     self.error_value(f, arg, &dest)
                 } else if m.method == "ok_or_else" {
+                    if let Expr::Path(p) = arg {
+                        let src = self.produced_error(f, p, 0)?;
+                        return conversion(&src, &dest);
+                    }
                     let Expr::Closure(c) = arg else { return None };
                     if !c.inputs.is_empty() || !matches!(c.output, syn::ReturnType::Default) {
                         return None;
@@ -162,10 +210,11 @@ impl Machine<'_> {
             }
             _ => None,
         }?;
-        // A pre-built Result parameter carries no observed producer.
-        // Preserve identity-only propagation at this boundary (G2).
-        // Widen only explicit local constructors and resolved producers.
-        if source != dest && (!modern || matches!(operand, Expr::Path(_))) {
+        // Only the v0.6 checked integer injection may widen a pre-built
+        // Result. The source payload is validated on the Err branch.
+        if source != dest
+            && (!modern || (self.program.rules != Rules::V06 && matches!(operand, Expr::Path(_))))
+        {
             return None;
         }
         conversion(&source, &dest)

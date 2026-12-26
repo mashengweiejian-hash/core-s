@@ -1,0 +1,15 @@
+{
+  "id": "const-bits/derived",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "SHIFT_RANGE",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

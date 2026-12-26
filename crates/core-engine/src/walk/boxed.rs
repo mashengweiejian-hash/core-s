@@ -38,6 +38,9 @@ impl Machine<'_> {
         self.tick(at)?;
         let label = format!("{key}.*");
         let value = match inner {
+            Field::Scalar(t) if matches!(t.as_str(), "f32" | "f64") => {
+                Val::Float(floats::Float::input(t, &label).unwrap())
+            }
             Field::Scalar(t) if t == "bool" => Val::Bool(self.flag(&label)?),
             Field::Scalar(t) if t == "char" => Val::Char(None, self.choose(4)? + 1),
             Field::Scalar(t) => Num::named(t, &label).map_or(Val::Inert, Val::Int),
@@ -73,6 +76,7 @@ impl Machine<'_> {
                 self.program.local.layouts.get(id).and_then(|l| l.zst)
             }
             Val::Int(_)
+            | Val::Float(_)
             | Val::Bool(_)
             | Val::Char(..)
             | Val::Text(_)
@@ -111,6 +115,12 @@ impl Machine<'_> {
             return unknown(at, "DUPLICATE_OWNER");
         };
         match (inner, value) {
+            (Field::Scalar(t), Val::Float(v)) => {
+                let Some(typed) = v.typed(t) else {
+                    return unknown(at, "BOX_LAYOUT");
+                };
+                self.s.boxes[id].value = Some(Val::Float(typed));
+            }
             (Field::Scalar(t), Val::Int(n)) => {
                 self.s.boxes[id].value = Some(Val::Int(checked_integer(n, t, at)?));
             }
@@ -175,7 +185,7 @@ impl Machine<'_> {
             return unknown(at, "BOX_DEREFERENCE");
         }
         match self.s.boxes[id].value.as_ref() {
-            Some(v @ (Val::Int(_) | Val::Bool(_) | Val::Char(..) | Val::Unit)) => {
+            Some(v @ (Val::Int(_) | Val::Float(_) | Val::Bool(_) | Val::Char(..) | Val::Unit)) => {
                 Ok(Some(v.clone()))
             }
             Some(_) => unknown(at, "BOX_PARTIAL_MOVE"),

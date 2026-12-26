@@ -51,6 +51,9 @@ impl Point {
     }
 }
 impl Domain {
+    pub fn only_differences(&self) -> bool {
+        self.sums.is_empty()
+    }
     pub fn forget_operations(&mut self) {
         self.index.clear();
     }

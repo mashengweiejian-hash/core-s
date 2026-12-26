@@ -16,6 +16,7 @@ pub(super) struct Local {
     pub traits: BTreeMap<String, &'static str>,
     pub pending: Vec<(String, String, syn::ItemConst)>,
     pub texts: BTreeMap<String, String>,
+    pub floats: BTreeMap<String, walk::floats::Float>,
     pub aliases: BTreeMap<String, (String, Type)>,
     pub no_std: BTreeSet<String>,
     pub types: BTreeSet<String>,

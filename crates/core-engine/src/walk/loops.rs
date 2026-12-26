@@ -50,7 +50,15 @@ impl Machine<'_> {
             // equal-width unsigned types have identical arithmetic bounds.
             let word = Some((0, usize::MAX as i128));
             let width = lo.range_width().or(hi.range_width());
-            if width.is_some() && width != word {
+            // A discarded induction variable cannot inject the wrong
+            // arithmetic width into the loop body. Both bounds are exact.
+            let fixed = self.program.rules == Rules::V06
+                && matches!(&*l.pat, Pat::Wild(_))
+                && lo.exact()
+                && hi.exact()
+                && (0..=16).contains(&(hi.high - lo.low))
+                && width.is_some_and(|(a, b)| a == 0 && lo.low >= 0 && hi.high <= b);
+            if width.is_some() && width != word && !fixed {
                 return unknown(at, "RANGE_WIDTH");
             }
             if width.is_none() && !matches!(&*l.pat, Pat::Wild(_)) && !self.direct_index(l) {
@@ -75,6 +83,46 @@ impl Machine<'_> {
         };
         Ok((Num::constant(0), Num::len(&k), Some(k)))
     }
+    // For a fixed, nonempty range with no observable counter, check the
+    // first transition on the real state, then an arbitrary transition
+    // with every carried float at top. Require exact preservation of all
+    // other enclosing places and obligations. A break/return keeps its
+    // own exit state. No approximate transition can certify a violation.
+    fn float_steps(&mut self, f: &Function, l: &ExprForLoop) -> Run {
+        let floor = self.s.owner_floor;
+        let forget = |slots: &mut [(String, Val)]| {
+            for (_, value) in &mut slots[floor..] {
+                if let Val::Float(v) = value {
+                    v.widen();
+                }
+            }
+        };
+        for arbitrary in [false, true] {
+            if arbitrary {
+                self.s.approximate = true;
+                self.s.trace.push("loop: arbitrary float state".into());
+                forget(&mut self.s.locals);
+            }
+            let effects = self.s.before_iteration();
+            let mut before = self.s.locals.clone();
+            match self.block(f, &l.body) {
+                Ok(Val::Unit) | Err(Signal::Continue) => (),
+                Err(Signal::Break) => return Ok(Val::Unit),
+                Err(e) => return Err(e),
+                _ => return unknown(l.span(), "LOOP_RESULT"),
+            }
+            let mut after = self.s.locals.clone();
+            forget(&mut before);
+            forget(&mut after);
+            // Type inference may resolve an initially untyped literal in a
+            // later assignment. A changing type cannot be used as a fixed point.
+            if before != after || !self.s.preserves(&effects) {
+                return unknown(l.span(), "LOOP_CARRIED_STATE");
+            }
+        }
+        Ok(Val::Unit)
+    }
+
     fn step(&mut self, f: &Function, l: &ExprForLoop, index: &Num, key: Option<&str>) -> Run<bool> {
         let first = self.s.locals.len();
         let effects = self.s.before_iteration();
@@ -128,6 +176,18 @@ impl Machine<'_> {
         let lo = lo.narrowed(&self.s);
         let hi = hi.narrowed(&self.s);
         let slice = key.as_deref();
+        if self.program.rules == Rules::V06
+            && slice.is_none()
+            && lo.exact()
+            && hi.exact()
+            && (2..=16).contains(&(hi.high - lo.low))
+            && matches!(&*l.pat, Pat::Wild(_))
+            && self.s.locals[self.s.owner_floor..]
+                .iter()
+                .any(|(_, v)| matches!(v, Val::Float(_)))
+        {
+            return self.float_steps(f, l);
+        }
         if lo.exact() && hi.exact() && hi.high - lo.low <= 16 {
             for i in lo.low..hi.high {
                 if self.step(f, l, &Num::constant(i).typed("usize"), slice)? {

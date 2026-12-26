@@ -1,6 +1,6 @@
 # Core S · Engine L1 capability matrix
 
-107 independent cases · 179 rule evaluations · 0 mismatches · 0 skipped. [Configuration](../../crates/core-engine/tests/fixtures/manifest.json) · [JSON with paths](capabilities.json)
+127 independent cases · 199 rule evaluations · 0 mismatches · 0 skipped. [Configuration](../../crates/core-engine/tests/fixtures/manifest.json) · [JSON with paths](capabilities.json)
 
 UNKNOWN means insufficient evidence. Match compares the observed result with a reviewed expectation. No Cargo binding, platform, L2 or internal path counts are included.
 
@@ -57,6 +57,9 @@ UNKNOWN means insufficient evidence. Match compares the observed result with a r
 | [concrete/buffer](../../crates/core-engine/tests/fixtures/concrete/buffer/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/concrete/buffer/expected.json) | true |
 | [concrete/fuse](../../crates/core-engine/tests/fixtures/concrete/fuse/input.rs) | v0.6 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/concrete/fuse/expected.json) | true |
 | [concrete/recursive](../../crates/core-engine/tests/fixtures/concrete/recursive/input.rs) | v0.6 | UNKNOWN | UNKNOWN | GENERIC_RECURSION | [expected](../../crates/core-engine/tests/fixtures/concrete/recursive/expected.json) | true |
+| [const-bits/bounded](../../crates/core-engine/tests/fixtures/const-bits/bounded/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/const-bits/bounded/expected.json) | true |
+| [const-bits/derived](../../crates/core-engine/tests/fixtures/const-bits/derived/input.rs) | v0.6 | UNKNOWN | UNKNOWN | SHIFT_RANGE | [expected](../../crates/core-engine/tests/fixtures/const-bits/derived/expected.json) | true |
+| [const-bits/shift](../../crates/core-engine/tests/fixtures/const-bits/shift/input.rs) | v0.6 | REJECT | PANIC | SHIFT_OUT_OF_RANGE | [expected](../../crates/core-engine/tests/fixtures/const-bits/shift/expected.json) | true |
 | [control/dependent](../../crates/core-engine/tests/fixtures/control/dependent/input.rs) | v0.4 | UNKNOWN | UNKNOWN | UNSUPPORTED_EXPRESSION | [expected](../../crates/core-engine/tests/fixtures/control/dependent/expected.json) | true |
 | [control/dependent](../../crates/core-engine/tests/fixtures/control/dependent/input.rs) | v0.5 | UNKNOWN | UNKNOWN, UNKNOWN | UNMODELED_PURE_VALUE, DEPENDENT_UNKNOWN | [expected](../../crates/core-engine/tests/fixtures/control/dependent/expected.json) | true |
 | [control/dependent](../../crates/core-engine/tests/fixtures/control/dependent/input.rs) | v0.6 | UNKNOWN | UNKNOWN, UNKNOWN | UNMODELED_PURE_VALUE, DEPENDENT_UNKNOWN | [expected](../../crates/core-engine/tests/fixtures/control/dependent/expected.json) | true |
@@ -84,6 +87,16 @@ UNKNOWN means insufficient evidence. Match compares the observed result with a r
 | [control/wrong-exit](../../crates/core-engine/tests/fixtures/control/wrong-exit/input.rs) | v0.4 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/control/wrong-exit/expected.json) | true |
 | [control/wrong-exit](../../crates/core-engine/tests/fixtures/control/wrong-exit/input.rs) | v0.5 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/control/wrong-exit/expected.json) | true |
 | [control/wrong-exit](../../crates/core-engine/tests/fixtures/control/wrong-exit/input.rs) | v0.6 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/control/wrong-exit/expected.json) | true |
+| [conversion/callback](../../crates/core-engine/tests/fixtures/conversion/callback/input.rs) | v0.6 | UNKNOWN | UNKNOWN | ERROR_CONVERSION | [expected](../../crates/core-engine/tests/fixtures/conversion/callback/expected.json) | true |
+| [conversion/eager](../../crates/core-engine/tests/fixtures/conversion/eager/input.rs) | v0.6 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/conversion/eager/expected.json) | true |
+| [conversion/lazy](../../crates/core-engine/tests/fixtures/conversion/lazy/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/conversion/lazy/expected.json) | true |
+| [conversion/widen](../../crates/core-engine/tests/fixtures/conversion/widen/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/conversion/widen/expected.json) | true |
+| [copy-tuple/copied](../../crates/core-engine/tests/fixtures/copy-tuple/copied/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/copy-tuple/copied/expected.json) | true |
+| [copy-tuple/overflow](../../crates/core-engine/tests/fixtures/copy-tuple/overflow/input.rs) | v0.6 | REJECT | PANIC | OVERFLOW | [expected](../../crates/core-engine/tests/fixtures/copy-tuple/overflow/expected.json) | true |
+| [copy-tuple/owner](../../crates/core-engine/tests/fixtures/copy-tuple/owner/input.rs) | v0.6 | UNKNOWN | UNKNOWN | TUPLE_COPY | [expected](../../crates/core-engine/tests/fixtures/copy-tuple/owner/expected.json) | true |
+| [dimensions/generic](../../crates/core-engine/tests/fixtures/dimensions/generic/input.rs) | v0.6 | UNKNOWN | UNKNOWN | UNMODELED_TYPE_ALIAS | [expected](../../crates/core-engine/tests/fixtures/dimensions/generic/expected.json) | true |
+| [dimensions/short](../../crates/core-engine/tests/fixtures/dimensions/short/input.rs) | v0.6 | REJECT | PANIC | OUT_OF_BOUNDS | [expected](../../crates/core-engine/tests/fixtures/dimensions/short/expected.json) | true |
+| [dimensions/table](../../crates/core-engine/tests/fixtures/dimensions/table/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/dimensions/table/expected.json) | true |
 | [drop/active](../../crates/core-engine/tests/fixtures/drop/active/input.rs) | v0.6 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/drop/active/expected.json) | true |
 | [drop/allocate](../../crates/core-engine/tests/fixtures/drop/allocate/input.rs) | v0.6 | REJECT | ALLOC | EXPLICIT_HEAP_REQUEST | [expected](../../crates/core-engine/tests/fixtures/drop/allocate/expected.json) | true |
 | [drop/foreign-variant](../../crates/core-engine/tests/fixtures/drop/foreign-variant/input.rs) | v0.6 | UNKNOWN | UNKNOWN | UNMODELED_TYPE_OR_DROP | [expected](../../crates/core-engine/tests/fixtures/drop/foreign-variant/expected.json) | true |
@@ -100,6 +113,10 @@ UNKNOWN means insufficient evidence. Match compares the observed result with a r
 | [exits/return](../../crates/core-engine/tests/fixtures/exits/return/input.rs) | v0.6 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/exits/return/expected.json) | true |
 | [exits/try](../../crates/core-engine/tests/fixtures/exits/try/input.rs) | v0.6 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/exits/try/expected.json) | true |
 | [exits/unwind](../../crates/core-engine/tests/fixtures/exits/unwind/input.rs) | v0.6 | UNKNOWN | UNKNOWN | UNMODELED_UNWIND | [expected](../../crates/core-engine/tests/fixtures/exits/unwind/expected.json) | true |
+| [float/clamp](../../crates/core-engine/tests/fixtures/float/clamp/input.rs) | v0.6 | UNKNOWN | UNKNOWN | FLOAT_METHOD | [expected](../../crates/core-engine/tests/fixtures/float/clamp/expected.json) | true |
+| [float/math](../../crates/core-engine/tests/fixtures/float/math/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/float/math/expected.json) | true |
+| [float/ordered](../../crates/core-engine/tests/fixtures/float/ordered/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/float/ordered/expected.json) | true |
+| [float/unordered](../../crates/core-engine/tests/fixtures/float/unordered/input.rs) | v0.6 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/float/unordered/expected.json) | true |
 | [impl-set/deref](../../crates/core-engine/tests/fixtures/impl-set/deref/input.rs) | v0.6 | UNKNOWN | UNKNOWN | UNMODELED_DEREF | [expected](../../crates/core-engine/tests/fixtures/impl-set/deref/expected.json) | true |
 | [impl-set/destructor](../../crates/core-engine/tests/fixtures/impl-set/destructor/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/impl-set/destructor/expected.json) | true |
 | [impl-set/selected](../../crates/core-engine/tests/fixtures/impl-set/selected/input.rs) | v0.6 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/impl-set/selected/expected.json) | true |
@@ -158,6 +175,9 @@ UNKNOWN means insufficient evidence. Match compares the observed result with a r
 | [reduce/checked](../../crates/core-engine/tests/fixtures/reduce/checked/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/reduce/checked/expected.json) | true |
 | [reduce/fold](../../crates/core-engine/tests/fixtures/reduce/fold/input.rs) | v0.6 | UNKNOWN | UNKNOWN | ITERATOR_CHAIN | [expected](../../crates/core-engine/tests/fixtures/reduce/fold/expected.json) | true |
 | [reduce/plain](../../crates/core-engine/tests/fixtures/reduce/plain/input.rs) | v0.6 | REJECT | PANIC | OVERFLOW | [expected](../../crates/core-engine/tests/fixtures/reduce/plain/expected.json) | true |
+| [reductions/mapper](../../crates/core-engine/tests/fixtures/reductions/mapper/input.rs) | v0.6 | REJECT | PANIC | EXPLICIT_PANIC | [expected](../../crates/core-engine/tests/fixtures/reductions/mapper/expected.json) | true |
+| [reductions/range](../../crates/core-engine/tests/fixtures/reductions/range/input.rs) | v0.6 | UNKNOWN | UNKNOWN | ITERATOR_RANGE | [expected](../../crates/core-engine/tests/fixtures/reductions/range/expected.json) | true |
+| [reductions/reborrow](../../crates/core-engine/tests/fixtures/reductions/reborrow/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/reductions/reborrow/expected.json) | true |
 | [residual/nth](../../crates/core-engine/tests/fixtures/residual/nth/input.rs) | v0.6 | UNKNOWN | UNKNOWN | ITERATOR_CHAIN | [expected](../../crates/core-engine/tests/fixtures/residual/nth/expected.json) | true |
 | [residual/panic](../../crates/core-engine/tests/fixtures/residual/panic/input.rs) | v0.6 | REJECT | PANIC, UNKNOWN | EXPLICIT_PANIC, UNPROVEN_REACHABILITY | [expected](../../crates/core-engine/tests/fixtures/residual/panic/expected.json) | true |
 | [residual/propagate](../../crates/core-engine/tests/fixtures/residual/propagate/input.rs) | v0.6 | PASS |  |  | [expected](../../crates/core-engine/tests/fixtures/residual/propagate/expected.json) | true |

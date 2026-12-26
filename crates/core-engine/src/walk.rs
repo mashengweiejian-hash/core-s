@@ -16,6 +16,7 @@ mod text;
 pub(super) use calls::plain_sum;
 mod control;
 mod difference;
+pub(crate) mod floats;
 mod fold;
 mod iterators;
 mod loops;
@@ -58,6 +59,7 @@ enum Val {
     Uninit,
     Bool(bool),
     Int(Num),
+    Float(floats::Float),
     Slice(String, iterators::Kind),
     Plain(String, BTreeMap<String, Val>),
     Bytes(usize),
@@ -116,6 +118,7 @@ struct Frame {
     locals: Vec<(String, Val)>,
     domain: difference::Domain,
     environment: environment::Environment,
+    float_bounds: BTreeMap<String, Option<(i64, i64)>>,
     trace: Vec<String>,
     stack: Vec<String>,
     choices: Vec<usize>,

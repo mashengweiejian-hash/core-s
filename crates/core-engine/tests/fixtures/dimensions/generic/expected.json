@@ -1,0 +1,15 @@
+{
+  "id": "dimensions/generic",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNMODELED_TYPE_ALIAS",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

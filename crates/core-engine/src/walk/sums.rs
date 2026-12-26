@@ -4,16 +4,44 @@ use syn::{
     visit::{self, Visit},
     ExprMethodCall, Pat,
 };
+// Shared by iterator and sum callbacks. Never evaluate an assignment to
+// a captured Copy value against the enclosing slot of a move closure.
+pub(super) fn compound_assignment(op: &syn::BinOp) -> bool {
+    use syn::BinOp;
+    matches!(
+        op,
+        BinOp::AddAssign(_)
+            | BinOp::SubAssign(_)
+            | BinOp::MulAssign(_)
+            | BinOp::DivAssign(_)
+            | BinOp::RemAssign(_)
+            | BinOp::BitAndAssign(_)
+            | BinOp::BitOrAssign(_)
+            | BinOp::BitXorAssign(_)
+            | BinOp::ShlAssign(_)
+            | BinOp::ShrAssign(_)
+    )
+}
+
 #[derive(Default)]
 struct Uses {
     names: BTreeSet<String>,
     unsupported: bool,
+    modern: bool,
 }
 impl<'a> Visit<'a> for Uses {
     fn visit_expr_path(&mut self, x: &'a syn::ExprPath) {
         if let Some(i) = x.path.get_ident() {
             self.names.insert(i.to_string());
         }
+    }
+    fn visit_stmt_macro(&mut self, stmt: &'a syn::StmtMacro) {
+        // A macro statement has no Expr::Macro parent. Its token tree may
+        // contain writes and captures invisible to the expression visitor.
+        if self.modern && (!stmt.mac.path.is_ident("panic") || !stmt.mac.tokens.is_empty()) {
+            self.unsupported = true;
+        }
+        visit::visit_stmt_macro(self, stmt);
     }
     fn visit_expr(&mut self, e: &'a Expr) {
         if matches!(
@@ -24,7 +52,9 @@ impl<'a> Visit<'a> for Uses {
                 | Expr::Async(_)
                 | Expr::Break(_)
                 | Expr::Continue(_)
-        ) || matches!(e,Expr::Binary(b) if matches!(b.op,syn::BinOp::AddAssign(_)|syn::BinOp::SubAssign(_)))
+        ) || matches!(e, Expr::Binary(b)
+            if matches!(b.op, syn::BinOp::AddAssign(_) | syn::BinOp::SubAssign(_))
+                || (self.modern && compound_assignment(&b.op)))
             || matches!(e,Expr::Macro(m) if !m.mac.path.is_ident("panic") || !m.mac.tokens.is_empty())
         {
             self.unsupported = true;
@@ -46,8 +76,15 @@ impl Machine<'_> {
         let apply = match (op.as_str(), tag) {
             ("ok_or", "Some" | "None") => {
                 let alt = self.eval(f, arg)?;
-                if !matches!(alt, Val::Bool(_) | Val::Int(_) | Val::Unit) {
+                let copy_error = self.program.rules == Rules::V06
+                    && (matches!(&alt,Val::Data(_) if !self.movable(&alt))
+                        || matches!(&alt, Val::Tag(..)));
+                if !copy_error && !matches!(alt, Val::Bool(_) | Val::Int(_) | Val::Unit) {
                     return unknown(at, "SUM_PAYLOAD");
+                }
+                if copy_error && tag == "Some" {
+                    self.dispose(alt, at)?;
+                    return Ok(Val::sum("Ok", *inner));
                 }
                 return Ok(if tag == "Some" {
                     Val::sum("Ok", *inner)
@@ -70,7 +107,10 @@ impl Machine<'_> {
                 {
                     return unknown(at, "CLOSURE_SIGNATURE");
                 }
-                let mut uses = Uses::default();
+                let mut uses = Uses {
+                    modern: self.program.rules == Rules::V06,
+                    ..Uses::default()
+                };
                 uses.visit_expr(&cl.body);
                 let mut local = None;
                 let mut nested = Function {

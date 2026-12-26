@@ -1,0 +1,16 @@
+{
+  "id": "const-bits/shift",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "PANIC",
+      "reason": "SHIFT_OUT_OF_RANGE",
+      "path_prefix": [
+        "sample::run",
+        "shift n=255 outside 0..8"
+      ]
+    }
+  ]
+}

@@ -179,6 +179,13 @@ impl Machine<'_> {
                 self.s.locals[slot].1 = Val::Tainted;
                 return Ok(Val::Unit);
             }
+            if let Val::Float(next) = &value {
+                let Val::Float(prior) = &self.s.locals[slot].1 else {
+                    return unknown(a.span(), "FLOAT_TYPE");
+                };
+                self.s.locals[slot].1 = Val::Float(next.assign_to(prior, a.span())?);
+                return Ok(Val::Unit);
+            }
             if let Val::Int(n) = value {
                 return self.write_number(slot, n, a.span());
             }

@@ -39,6 +39,9 @@ impl Machine<'_> {
         let resolved = self.program.expand_type(&f.module, ty);
         let ty = resolved.as_ref().unwrap_or(ty);
         if self.program.rules == Rules::V06 {
+            if let Some(t) = self.program.float_type(&f.module, ty) {
+                return Ok(Val::Float(floats::Float::input(t, key).unwrap()));
+            }
             let (base, borrowed) = match ty {
                 Type::Reference(r) => (r.elem.as_ref(), true),
                 other => (other, false),
@@ -162,6 +165,11 @@ impl Machine<'_> {
                     if let Some(n) = Num::named(&i.to_string(), key) {
                         return Ok(Val::Int(n));
                     }
+                    if self.program.rules == Rules::V06
+                        && matches!(i.to_string().as_str(), "f32" | "f64")
+                    {
+                        return unknown(ty.span(), "FLOAT_TYPE");
+                    }
                     if matches!(i.to_string().as_str(), "char" | "f32" | "f64") {
                         return Ok(Val::Unit);
                     }
@@ -205,7 +213,13 @@ impl Machine<'_> {
     pub(super) fn invoke(&mut self, id: &str, f: &Function, args: Option<Vec<Val>>) -> Run {
         let sig = &f.body.sig;
         let at = sig.ident.span();
-        let mut guard = BodyGuard::default();
+        let mut guard = BodyGuard {
+            allow_constants: self.program.rules == Rules::V06,
+            ..BodyGuard::default()
+        };
+        if guard.allow_constants {
+            guard.visit_signature(sig);
+        }
         guard.visit_block(&f.body.block);
         let instance = self.s.instances.get(id);
         let def = instance.map_or(id, |i| i.definition.as_str());
@@ -221,7 +235,12 @@ impl Machine<'_> {
         {
             return unknown(at, "UNMODELED_TYPE_OR_DROP");
         }
-        if let Some(why) = guard.0 {
+        if !guard.constants.is_disjoint(&guard.bindings) {
+            // An unqualified pattern may test a const instead of binding
+            // an irrefutable local. Never treat that test as a wildcard.
+            return unknown(at, "CONST_PATTERN");
+        }
+        if let Some(why) = guard.why {
             return unknown(at, why);
         }
         if self.s.stack.len() >= 48 {
@@ -253,7 +272,10 @@ impl Machine<'_> {
             || sig.variadic.is_some()
             || (!sig.generics.params.is_empty() && instance.is_none())
             || sig.generics.where_clause.is_some()
-            || sig.constness.is_some()
+            // A monomorphic const fn is callable at runtime. Walk its body
+            // and exits with exactly the same checks as an ordinary call.
+            || (sig.constness.is_some()
+                && (self.program.rules != Rules::V06 || instance.is_some()))
         {
             return unknown(at, "UNSUPPORTED_SIGNATURE");
         }
@@ -287,6 +309,23 @@ impl Machine<'_> {
                     ("self".to_owned(), v.clone())
                 }
                 FnArg::Typed(t) if t.attrs.is_empty() => {
+                    if self.program.rules == Rules::V06 {
+                        if let Pat::TupleStruct(p) = t.pat.as_ref() {
+                            if f.contract
+                                .as_ref()
+                                .is_some_and(|spec| !spec.consume.is_empty())
+                            {
+                                return unknown(p.span(), "PARAM_PATTERN");
+                            }
+                            let v = if let Some(a) = &args {
+                                a[i].clone()
+                            } else {
+                                self.input(f, &t.ty, &format!("arg#{i}"))?
+                            };
+                            self.bind_copy_tuple(f, p, v)?;
+                            continue;
+                        }
+                    }
                     let Pat::Ident(p) = t.pat.as_ref() else {
                         return unknown(t.span(), "PARAM_PATTERN");
                     };
@@ -297,7 +336,7 @@ impl Machine<'_> {
                     let val = if let Some(a) = &args {
                         let mut v = a[i].clone();
                         if self.program.rules == Rules::V06 {
-                            self.check_argument(f, &t.ty, &v, t.span())?;
+                            self.check_argument(f, &t.ty, &mut v, t.span())?;
                         }
                         if self.program.rules.supports_v5() {
                             let expanded = self.program.expand_type(&f.module, &t.ty);
@@ -336,6 +375,19 @@ impl Machine<'_> {
             Err(e) => return Err(e),
         };
         let end = f.body.block.brace_token.span.close();
+        let out = if let (Val::Float(value), syn::ReturnType::Type(_, ty)) = (&out, &sig.output) {
+            let expanded = self.program.expand_type(&f.module, ty);
+            let Some(typed) = self
+                .program
+                .float_type(&f.module, expanded.as_ref().unwrap_or(ty))
+                .and_then(|t| value.typed(t))
+            else {
+                return unknown(end, "FLOAT_TYPE");
+            };
+            Val::Float(typed)
+        } else {
+            out
+        };
         if !self.s.objects.is_empty() {
             self.s
                 .trace
@@ -432,6 +484,15 @@ impl Machine<'_> {
             return Ok(Val::sum(tag, value));
         }
         if self.program.rules == Rules::V06 {
+            if let Some((ty, name)) = self.program.float_member(&f.module, &p.path) {
+                let [Val::Float(v), rest @ ..] = &args[..] else {
+                    return unknown(c.span(), "FLOAT_TYPE");
+                };
+                let Some(receiver) = v.typed(ty) else {
+                    return unknown(c.span(), "FLOAT_TYPE");
+                };
+                return self.float_method(f, &receiver, &name, rest, c.span());
+            }
             if let Some(op @ ("var" | "var_os")) =
                 self.program.environment_symbol(&f.module, &p.path)
             {
@@ -537,6 +598,10 @@ impl Machine<'_> {
 // Only scalar values, unit and fully indexed fieldless enums can be copied
 // out of a sum. The canonical enum path also anchors identity for `?`.
 pub(super) fn payload(index: &Index, f: &Function, t: &Type) -> Option<String> {
+    let expanded = (index.rules == Rules::V06)
+        .then(|| index.expand_type(&f.module, t))
+        .flatten();
+    let t = expanded.as_ref().unwrap_or(t);
     if simple(t) {
         return Some(quote::ToTokens::to_token_stream(t).to_string());
     }
@@ -560,12 +625,67 @@ fn simple(t: &Type) -> bool {
 }
 
 #[derive(Default)]
-struct BodyGuard(Option<&'static str>);
-impl<'ast> Visit<'ast> for BodyGuard {
-    fn visit_attribute(&mut self, _: &'ast syn::Attribute) {
-        self.0 = Some("BODY_ATTRIBUTE")
+struct BodyGuard {
+    why: Option<&'static str>,
+    allow_constants: bool,
+    constants: BTreeSet<String>,
+    bindings: BTreeSet<String>,
+}
+impl BodyGuard {
+    // syn's ordinary visitor does not walk the token trees later parsed
+    // by vec!, matches! and friends. A constant in a macro pattern cannot
+    // be treated as a fresh binding, even inside nested groups.
+    fn macro_tokens(&mut self, tokens: proc_macro2::TokenStream) {
+        use proc_macro2::TokenTree;
+        for token in tokens {
+            match token {
+                TokenTree::Group(group) => self.macro_tokens(group.stream()),
+                TokenTree::Ident(id) => {
+                    self.visit_ident(&id);
+                    if id == "const" {
+                        self.why = Some("BLOCK_ITEM");
+                    }
+                    self.bindings.insert(id.to_string());
+                }
+                _ => (),
+            }
+        }
     }
-    fn visit_item(&mut self, _: &'ast syn::Item) {
-        self.0 = Some("BLOCK_ITEM")
+}
+
+impl<'ast> Visit<'ast> for BodyGuard {
+    fn visit_ident(&mut self, id: &'ast syn::Ident) {
+        if self.allow_constants && id.to_string().starts_with("r#") {
+            // Raw and plain spellings have one binding in Rust. A raw
+            // spelling cannot be used as a distinct proof coordinate.
+            self.why = Some("RAW_IDENTIFIER");
+        }
+    }
+    fn visit_macro(&mut self, m: &'ast syn::Macro) {
+        if self.allow_constants {
+            self.macro_tokens(m.tokens.clone());
+        }
+        syn::visit::visit_macro(self, m);
+    }
+    fn visit_attribute(&mut self, _: &'ast syn::Attribute) {
+        self.why = Some("BODY_ATTRIBUTE")
+    }
+    fn visit_pat_ident(&mut self, p: &'ast syn::PatIdent) {
+        if self.allow_constants {
+            self.bindings.insert(p.ident.to_string());
+        }
+        syn::visit::visit_pat_ident(self, p);
+    }
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        if let syn::Item::Const(c) = item {
+            if self.allow_constants {
+                self.constants.insert(c.ident.to_string());
+                // Validate the type and initializer at block entry. Still
+                // reject attributes and unsupported nested declarations.
+                syn::visit::visit_item(self, item);
+                return;
+            }
+        }
+        self.why = Some("BLOCK_ITEM")
     }
 }

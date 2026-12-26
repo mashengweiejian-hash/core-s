@@ -23,10 +23,29 @@ impl Machine<'_> {
     }
 
     pub(super) fn block(&mut self, f: &Function, b: &syn::Block) -> Run {
-        if let Some(item) = b.stmts.iter().find(|s| matches!(s, Stmt::Item(_))) {
+        let base = self.s.locals.len();
+        // Item scope covers the whole block, even uses before the declaration.
+        for s in &b.stmts {
+            let Stmt::Item(item) = s else { continue };
+            if self.program.rules == Rules::V06 {
+                if let syn::Item::Const(c) = item {
+                    // A block item can shadow an imported constant before
+                    // its textual declaration. Never use the imported value
+                    // to fold a sibling initializer in that case.
+                    if self.program.scopes[&f.module]
+                        .aliases
+                        .contains_key(&c.ident.to_string())
+                    {
+                        return unknown(c.span(), "SHADOWED_CONSTANT");
+                    }
+                    if let Some(value) = self.program.float_constant(&f.module, c) {
+                        self.s.locals.push((c.ident.to_string(), Val::Float(value)));
+                        continue;
+                    }
+                }
+            }
             return unknown(item.span(), "BLOCK_ITEM");
         }
-        let base = self.s.locals.len();
         let result = self.statements(f, b);
         match &result {
             Ok(_) | Err(Signal::Return(_) | Signal::Break | Signal::Continue) => {
@@ -64,6 +83,7 @@ impl Machine<'_> {
 
     fn statement(&mut self, f: &Function, s: &Stmt, last: bool) -> Run<Option<Val>> {
         match s {
+            Stmt::Item(syn::Item::Const(_)) if self.program.rules == Rules::V06 => (),
             Stmt::Local(l) if l.attrs.is_empty() => {
                 let pat = if let Pat::Type(t) = &l.pat {
                     &*t.pat
@@ -108,8 +128,9 @@ impl Machine<'_> {
                     return unknown(l.span(), "STORED_ALIAS");
                 }
                 let (p, v) = if let Pat::Type(t) = &l.pat {
+                    let mut v = v;
                     if self.program.rules == Rules::V06 {
-                        self.check_argument(f, &t.ty, &v, t.span())?;
+                        self.check_argument(f, &t.ty, &mut v, t.span())?;
                     }
                     let v = if let (Val::Int(num), Type::Path(ty)) = (
                         &v,
@@ -139,6 +160,9 @@ impl Machine<'_> {
                             self.s.trace.push(format!("bind {name}=#{id}"))
                         }
                         self.s.locals.push((name, v));
+                    }
+                    Pat::TupleStruct(t) if self.program.rules == Rules::V06 => {
+                        self.bind_copy_tuple(f, t, v)?;
                     }
                     Pat::Wild(_) => self.dispose(v, l.span())?,
                     _ => return unknown(l.span(), "PATTERN"),
