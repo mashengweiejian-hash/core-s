@@ -1,0 +1,45 @@
+{
+  "baseline": "a5d31f2365063c7c4d09ffec4819b309d82f8717",
+  "sdk": {
+    "crates/core-contracts/Cargo.toml": "ddaf230ddf7be20ad05395f0a8b62b86a50fa9cd9011c6c3ff14511322d66d31",
+    "crates/core-contracts/src/lib.rs": "982929fd876a67f2bd05fdfe89c3edc2e36bf11caa6e9d90771586d1731d3f49",
+    "crates/core-spec/Cargo.toml": "7f058d2995fec77e742cabb19f4499b5176dc6782ec4f77ce2bf15dd8af65004",
+    "crates/core-spec/src/lib.rs": "b8d857c6559f355d3552e8dec6d7f683ef48162c5aad0145131c52fd3586c9b1"
+  },
+  "cases": {
+    "starter": {
+      "root": "meter::spend",
+      "visited": [
+        "meter::spend"
+      ],
+      "edit": [
+        "amount > meter.remaining",
+        "meter.remaining < amount"
+      ],
+      "edited_sha256": "b50da460756e427cbe58fff10d7d6b47d4bd5ff6fab1d3a847a17876efdba046",
+      "files": {
+        "Cargo.toml": "343adea16a1f67ce4898c3b2d58290d8590cde263438a337382c4eff04374ae7",
+        "Cargo.lock": "59ec84f2797fb20012f40503ff67122e9bdd45a970f0115faaf084647734761e",
+        "src/lib.rs": "1cee8c65638a735a442646f91a4f4db642555aa3999aa23c56035f968a17c195",
+        "tests/core_verify.rs": "a32fe74704d1d7bfb5286049f39c173a8ba058c8170eb58bd756b0c520454d35"
+      }
+    },
+    "concrete": {
+      "root": "meter_u8::next_slot",
+      "visited": [
+        "meter_u8::next_slot",
+        "meter_u8::advance"
+      ],
+      "edit": [
+        "value.checked_add(1)",
+        "value.checked_add(2)"
+      ],
+      "edited_sha256": "f903b3510c7ba9b0a39136678928c60d3b7e651ae912e051444e3f00855ec60d",
+      "files": {
+        "Cargo.toml": "688c841f266a8dd3f3b8d32dd5d96317062399d73d7347645b866b0332145476",
+        "Cargo.lock": "1cb663c0b8eb92454f166a7507597aba2159409b4313e725fc021be1df41c990",
+        "src/lib.rs": "a310be9b26ef4076772fc1ac931d94661aca165ffafcab1e8b3dd8031ad4f2fe"
+      }
+    }
+  }
+}

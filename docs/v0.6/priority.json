@@ -1,0 +1,140 @@
+{
+  "crates": {
+    "arrayvec": {
+      "all_sources": {
+        "explicit_pub": 60,
+        "explicit_pub_free": 1,
+        "explicit_pub_impl": 59,
+        "files": 7,
+        "fn_any_direct_unsafe": 43,
+        "fn_bodies": 168,
+        "fn_body_only_unsafe": 33,
+        "fn_free": 5,
+        "fn_impl": 155,
+        "fn_trait": 8,
+        "impls": 80,
+        "macro_rules": 3,
+        "pub_any_direct_unsafe": 19,
+        "pub_body_only_unsafe": 14,
+        "pub_unsafe_fn_sig": 5,
+        "trait_fn_prototype": 4,
+        "traits": 1,
+        "unsafe_blocks": 39,
+        "unsafe_fn_sig": 10,
+        "unsafe_impls": 2
+      },
+      "archive_sha256": "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56",
+      "cargo_index_match": true,
+      "default_features": [
+        "std"
+      ],
+      "git": "0cb664cf505844348538230479b0040b44f3faf1",
+      "license": "MIT OR Apache-2.0",
+      "source_lock_sha256": "836fac8a5903ba3577f902daba4399cedd0ef50dfd62a83dbe0c5abdafceea37",
+      "static_barriers": "file-level cfg_attr and item macros; sole explicit pub free declaration is unsafe in a private module",
+      "version": "0.7.8"
+    },
+    "byteorder": {
+      "all_sources": {
+        "explicit_pub": 2,
+        "explicit_pub_free": 1,
+        "explicit_pub_impl": 1,
+        "files": 2,
+        "fn_any_direct_unsafe": 37,
+        "fn_bodies": 165,
+        "fn_body_only_unsafe": 36,
+        "fn_free": 11,
+        "fn_impl": 58,
+        "fn_trait": 96,
+        "impls": 12,
+        "macro_rules": 9,
+        "pub_any_direct_unsafe": 0,
+        "pub_body_only_unsafe": 0,
+        "pub_unsafe_fn_sig": 0,
+        "trait_fn_prototype": 26,
+        "traits": 4,
+        "unsafe_blocks": 36,
+        "unsafe_fn_sig": 1,
+        "unsafe_impls": 0
+      },
+      "archive_sha256": "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b",
+      "cargo_index_match": true,
+      "default_features": [
+        "std"
+      ],
+      "git": "ec068eefa042d494475db125c4b034bd8e9e34dd",
+      "license": "Unlicense OR MIT",
+      "source_lock_sha256": null,
+      "static_barriers": "file-level cfg_attr and trait declarations; no shipped lockfile",
+      "version": "1.5.0"
+    },
+    "bytes": {
+      "all_sources": {
+        "explicit_pub": 73,
+        "explicit_pub_free": 3,
+        "explicit_pub_impl": 70,
+        "files": 19,
+        "fn_any_direct_unsafe": 105,
+        "fn_bodies": 462,
+        "fn_body_only_unsafe": 48,
+        "fn_free": 69,
+        "fn_impl": 264,
+        "fn_trait": 129,
+        "impls": 145,
+        "macro_rules": 7,
+        "pub_any_direct_unsafe": 22,
+        "pub_body_only_unsafe": 19,
+        "pub_unsafe_fn_sig": 3,
+        "trait_fn_prototype": 7,
+        "traits": 4,
+        "unsafe_blocks": 63,
+        "unsafe_fn_sig": 57,
+        "unsafe_impls": 12
+      },
+      "archive_sha256": "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c",
+      "cargo_index_match": true,
+      "default_features": [
+        "std"
+      ],
+      "git": "67edc2b999d669eb4f471aff576e213dbcb58871",
+      "license": "MIT",
+      "source_lock_sha256": "27c679042c11c25db42d0864d218a7641f572f3e34a5f19c2f70fde568088b12",
+      "static_barriers": "unsupported file-level doc(test(...)) and cfg_attr, extern crate alloc; APIs principally methods or traits",
+      "version": "1.12.2"
+    },
+    "either": {
+      "all_sources": {
+        "explicit_pub": 59,
+        "explicit_pub_free": 4,
+        "explicit_pub_impl": 55,
+        "files": 5,
+        "fn_any_direct_unsafe": 2,
+        "fn_bodies": 143,
+        "fn_body_only_unsafe": 2,
+        "fn_free": 14,
+        "fn_impl": 127,
+        "fn_trait": 2,
+        "impls": 38,
+        "macro_rules": 8,
+        "pub_any_direct_unsafe": 2,
+        "pub_body_only_unsafe": 2,
+        "pub_unsafe_fn_sig": 0,
+        "traits": 1,
+        "unsafe_blocks": 2,
+        "unsafe_fn_sig": 0,
+        "unsafe_impls": 0
+      },
+      "archive_sha256": "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be",
+      "cargo_index_match": true,
+      "default_features": [
+        "std"
+      ],
+      "git": "1e4326df5972eb4a0ced66cb3b67fa0c5aca8493",
+      "license": "MIT OR Apache-2.0",
+      "source_lock_sha256": "74ba7339e286c5782eb104fe91a6aeb9815680f95715a6c7647e325cf621f0cb",
+      "static_barriers": "extern crate std and item macros; serde feature gates free functions",
+      "version": "1.19.0"
+    }
+  },
+  "method": "Only packaged src/**/*.rs. Includes inactive cfg and test declarations. Balanced Rust tokens omit comments, strings, macro definitions and expansions. fn_bodies counts syntactic free/impl/trait definitions with bodies, not prototypes. explicit_pub excludes pub(crate), does not infer module visibility or re-exports. Direct unsafe means unsafe function signature or an unsafe block in body tokens excluding macro arguments. No traversal or executed cfg, no transitive conclusions, no proof or coverage claims. Static obstacles read against v0.5 index and audit."
+}

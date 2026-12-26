@@ -1,0 +1,970 @@
+{
+  "policy": {
+    "rules": "v0.5",
+    "schema": "core.agent.v3",
+    "contract": "no_panic",
+    "features": "default",
+    "target": "host",
+    "permission": "no build scripts, approved SDK only, no boundary",
+    "selection": "all non-test file-level free functions (including private) except bare forwarding calls, and only branches or calls in easings",
+    "diagnostic_order": "first nonwarning UNKNOWN per unknown root in wire order; site = project, file, source coordinates, reason; distinguish call from entry",
+    "sdk": "=0.5.0",
+    "addition": "\n[dependencies.core-contracts]\npath = \"../crates/core-contracts\"\nversion = \"=0.5.0\"\n"
+  },
+  "projects": {
+    "ricemath-combinatorics-0.1.0": {
+      "revision": "71289b7f5b032d97e326cc2a309dbb3f6fddff70",
+      "repository": "https://github.com/ricemath/ricemath-combinatorics",
+      "license": "MIT OR Apache-2.0",
+      "edition": "2024",
+      "archive": "9ac413abaf5ee1c4613b3a9cf80ddcf06fb44c4ccd75ec31573981d72acc34c5",
+      "manifest": "6c7e6cef4bcef812722cb142edb28001e7d27437ec79dd7d3c743ba78c28c850",
+      "features": [
+        "std"
+      ],
+      "lib": "ricemath_combinatorics",
+      "integration": [
+        "arithmetic",
+        "combination",
+        "necklace",
+        "partition",
+        "permutation",
+        "tree"
+      ],
+      "reason": "state transitions, integer bounds and slicing",
+      "lock_origin": "archive",
+      "pristine_lock": "b0c0fc7f2932a791eb952a4d9e72ec944a0ed2ba2caa2618b7c9822e336081f9",
+      "marked_lock": "b27f11293e3babf0e8b3dfde9e85a19d895af59de46697245626265c12f2461e",
+      "candidates": [
+        {
+          "symbol": "ricemath_combinatorics::arithmetic::validate",
+          "file": "src/arithmetic.rs",
+          "line": 5,
+          "public": false,
+          "body": "8b4e871361561b561eb2650a367e65661c1a404bd0b02323ba6fece476cdb6a9",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::arithmetic::capacity",
+          "file": "src/arithmetic.rs",
+          "line": 17,
+          "public": false,
+          "body": "e9afc6b5d3e914b2d97071f007d2d84ecb5432a05499b990100bd23e38cefc31",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::arithmetic::cycle_length",
+          "file": "src/arithmetic.rs",
+          "line": 29,
+          "public": false,
+          "body": "03df782dcc0c4262677d954fef00bea095f242b37c195a896d10c6fa36bfcd4e",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::arithmetic::lengths",
+          "file": "src/arithmetic.rs",
+          "line": 42,
+          "public": false,
+          "body": "1e211120da5a09ec489fc05a9b2ef6c31f1b6243d75ac55c2f1c64b409cbaf51",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::arithmetic::inverse",
+          "file": "src/arithmetic.rs",
+          "line": 69,
+          "public": true,
+          "body": "3df4475c0b39cbf4c590e4c9398b7982fbb8b4fd6c83647066e622eecebef34e",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::arithmetic::compose",
+          "file": "src/arithmetic.rs",
+          "line": 103,
+          "public": true,
+          "body": "627bbd9bcaa2d41438b1c4ad552e301d39df684d074c53a5c424aef7af85dd39",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::arithmetic::inversions",
+          "file": "src/arithmetic.rs",
+          "line": 140,
+          "public": true,
+          "body": "c5335f3699994f411f650db65867a7c9cfc348ad32219315048b4f8e97ddc096",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::arithmetic::is_even",
+          "file": "src/arithmetic.rs",
+          "line": 173,
+          "public": true,
+          "body": "baa9c75533b136274afd2019a5a2a49786624b58d9e3b24a9650fa5a53ad4963",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::arithmetic::cycle_type",
+          "file": "src/arithmetic.rs",
+          "line": 201,
+          "public": true,
+          "body": "8ad12e55ed92f1d4cb71564a326c489d9420d3f80182ff2f8c4f44e3091d8f97",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::arithmetic::order",
+          "file": "src/arithmetic.rs",
+          "line": 234,
+          "public": true,
+          "body": "e8e36bd36d60686525d839b090f7ebecb1e8b56d2af1deeeded7e3d0ab2cb3e3",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::combination::binomial",
+          "file": "src/combination.rs",
+          "line": 8,
+          "public": false,
+          "body": "2c30c850f4cc7aea528b65cefe07e47e2c9723871ad65e91a1f2a98b3dd0f7ff",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::combination::check",
+          "file": "src/combination.rs",
+          "line": 21,
+          "public": false,
+          "body": "072bd07ced3451b9225511301ac6fc519a560324c51f074f3412df96adab5228",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::combination::overflow",
+          "file": "src/combination.rs",
+          "line": 25,
+          "public": false,
+          "body": "2563140cc25749c6af728fa005a15bef895b08f04998757dedfddd641dde9ac1",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::combination::combination_rank",
+          "file": "src/combination.rs",
+          "line": 50,
+          "public": true,
+          "body": "b3cb10f543fedee96207f375485d76b972b38eb15cb39f7970e5dbf9a710e97c",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::combination::combination_unrank",
+          "file": "src/combination.rs",
+          "line": 88,
+          "public": true,
+          "body": "a66013a485c2794795c323f14f0e47f1e7843b899996ba7272e11ac398cee479",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::combination::next_combination",
+          "file": "src/combination.rs",
+          "line": 137,
+          "public": true,
+          "body": "2f6ad1ac946080a89365f621bdbdc4968e950b35f9ecd7b10434c835dca837d0",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::gray::gray_encode",
+          "file": "src/gray.rs",
+          "line": 17,
+          "public": true,
+          "body": "3681730de5c41e8d4244b2c8b0c19d9a2795e58891730a90e85bee4025779ee1",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::gray::gray_decode",
+          "file": "src/gray.rs",
+          "line": 36,
+          "public": true,
+          "body": "c6f85f3f07dbe081b4c6e034019f6aa16f646466a7225eaff2dc18e40246d6dd",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::necklace::rotated",
+          "file": "src/necklace.rs",
+          "line": 5,
+          "public": false,
+          "body": "959f928a97b4ffef1c9e9b28d2c343fa9942db31fa78dcf2f55b4a4a5ebe10cd",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::necklace::least_rotation",
+          "file": "src/necklace.rs",
+          "line": 31,
+          "public": true,
+          "body": "0234fef179df7533bd0e99c6c601da9cdf2857fbfca1dce934a5e1a7ce3a2b4e",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::necklace::next_necklace",
+          "file": "src/necklace.rs",
+          "line": 83,
+          "public": true,
+          "body": "b202143f174a0538fe7cfdccd510c979c26b17bab85b6067dc6675e2ebd365ae",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::necklace::alphabet",
+          "file": "src/necklace.rs",
+          "line": 113,
+          "public": false,
+          "body": "7b0b140645c72bfdb56b6409ed6586b42553aa553f0e3ba9b57c32ea41a90922",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::necklace::totient",
+          "file": "src/necklace.rs",
+          "line": 124,
+          "public": false,
+          "body": "752ea61cd9f61025a33300462f8f5949378e5e276aef4d4ae3cf88e2391d8963",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::necklace::count",
+          "file": "src/necklace.rs",
+          "line": 178,
+          "public": false,
+          "body": "7b835f4e0e099ed8c85f9fcc3d9003779931eea586486c22920ddcc3a1521e49",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::necklace::necklace_count",
+          "file": "src/necklace.rs",
+          "line": 227,
+          "public": true,
+          "body": "bf447ab7c4a4806b0bf6abb7ed3eba63d665559bb258a95d43a10f4971c7d28e",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::necklace::bracelet_count",
+          "file": "src/necklace.rs",
+          "line": 248,
+          "public": true,
+          "body": "531a15afde165a2cb4c708ec72a0b4e7598aeb1d65d3097003a3764521636e0a",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::partition::valid_growth",
+          "file": "src/partition.rs",
+          "line": 9,
+          "public": false,
+          "body": "07ab441d94969599bfd4f4c748bc48eaf9ee2a00f0d14a71da1adc310e5cea07",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::partition::counts",
+          "file": "src/partition.rs",
+          "line": 25,
+          "public": false,
+          "body": "ceb5f1270c46cd50e257025e1242ad9fc5e4f7ac214bc3ef0ef614d2b35ee94a",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::partition::completions",
+          "file": "src/partition.rs",
+          "line": 46,
+          "public": false,
+          "body": "c8c710536538df54dcd56394a68eabd388130495d5ab87249fb374121053ba8f",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::partition::set_partition_rank",
+          "file": "src/partition.rs",
+          "line": 74,
+          "public": true,
+          "body": "4e00c9ff18651bb3b2c404116f731dc00a6cb15c7d475901f968b1a99d2fa76c",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::partition::set_partition_unrank",
+          "file": "src/partition.rs",
+          "line": 114,
+          "public": true,
+          "body": "0bfe034004f1b5a484a1526e4410eabbf3c3badca37157ecae9e15847b5f76bf",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::partition::next_set_partition",
+          "file": "src/partition.rs",
+          "line": 162,
+          "public": true,
+          "body": "360c57b9cef0277e2d8d9a64bdcec9d73db887141986373dde08f252a6147435",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::partition::next_integer_partition",
+          "file": "src/partition.rs",
+          "line": 212,
+          "public": true,
+          "body": "7ef930ba501e542142edf55ae6966302cf3628d4403e0e7fa4c2155ad6833a05",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::permutation::rank",
+          "file": "src/permutation.rs",
+          "line": 29,
+          "public": true,
+          "body": "4783690daeece7b4257b2e4d214de8470f588767936763e781938a4ad1b18af9",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::permutation::unrank",
+          "file": "src/permutation.rs",
+          "line": 72,
+          "public": true,
+          "body": "53816d7f8b8dec6cebbbd605b02a3d7c4f21877e12006c4b35488ecb725aa7b1",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::permutation::next_permutation",
+          "file": "src/permutation.rs",
+          "line": 122,
+          "public": true,
+          "body": "2e9835d5fa29ae3270314de6e516eb5cffefb0f6ee166a47e5dd20e42b8819da",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::tree::invalid",
+          "file": "src/tree.rs",
+          "line": 5,
+          "public": false,
+          "body": "52d16d171286b661a08d9342024c3faa18c2b09d35f4b4a97906277f4cf0f840",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::tree::capacity",
+          "file": "src/tree.rs",
+          "line": 9,
+          "public": false,
+          "body": "4ba362e7587a0ad977da60b26ea62deb0c10e6f720894a970fad9db7711b88be",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::tree::pairs",
+          "file": "src/tree.rs",
+          "line": 21,
+          "public": false,
+          "body": "c2a5d838c3ca4af2917d56208d939035c2b3d05e517dc777e145ded9f0070ed4",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::tree::root",
+          "file": "src/tree.rs",
+          "line": 27,
+          "public": false,
+          "body": "b6069e99dd6a6b1364c9cc61337a3ab676ec7b36a4f7e9a349754eb8e6ae5dbd",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::tree::validate_tree",
+          "file": "src/tree.rs",
+          "line": 37,
+          "public": false,
+          "body": "fe8f1a6048cb354961a9add93a5a0a31775c7c3d94a2c7eed5e98fd95d26851c",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::tree::increment",
+          "file": "src/tree.rs",
+          "line": 59,
+          "public": false,
+          "body": "2260bd04c1add8df3aca867b603df45d9d15c265bed6d259aed5ccaeaa7f1c3b",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::tree::remove_leaf",
+          "file": "src/tree.rs",
+          "line": 65,
+          "public": false,
+          "body": "8dde7531375e2d442135bf801aaed8bbbcb8f473eb99cdd4c71b994ce682343a",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::tree::prufer_encode",
+          "file": "src/tree.rs",
+          "line": 99,
+          "public": true,
+          "body": "3f0fac7cae48a9b1a11d7a484157c96a3fe69f96515638b7b085a276f40fdc10",
+          "excluded": null
+        },
+        {
+          "symbol": "ricemath_combinatorics::tree::prufer_decode",
+          "file": "src/tree.rs",
+          "line": 180,
+          "public": true,
+          "body": "15190a5187e88717d652af6047d2f1d6b83aabd27e20e173bda58e6f263cc476",
+          "excluded": null
+        }
+      ]
+    },
+    "graph-coloring-rs-0.1.0": {
+      "revision": "269236bc8fee5f9880d67c2c40cd7218772c46a1",
+      "repository": "https://github.com/SuperInstance/graph-coloring-rs",
+      "license": "MIT OR Apache-2.0",
+      "edition": "2021",
+      "archive": "c2b942e2ee7023f3b0609713ac90bbd49e1cf46f07af3cefa6eb3149c846b562",
+      "manifest": "9ac86e9587702d4c999aa482369df82bc728553cda50363628895f5daa768f6f",
+      "features": [],
+      "lib": "graph_coloring_rs",
+      "integration": [],
+      "reason": "graph traversals, allocations and recursive search",
+      "lock_origin": "archive",
+      "pristine_lock": "de095c80990578e3360d139b24a8418f11f3ffb641efcb30d0588a0b76dfe2b6",
+      "marked_lock": "bdb9a821c834d1893770ca61a263d66206549074b59654b910516e68f721b769",
+      "candidates": [
+        {
+          "symbol": "graph_coloring_rs::backtrack::backtrack_coloring",
+          "file": "src/backtrack.rs",
+          "line": 25,
+          "public": true,
+          "body": "d9143121431c0501a695d01cf7c677f1ea215c81c5c4036513e6eee5f35f8a93",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::backtrack::solve",
+          "file": "src/backtrack.rs",
+          "line": 41,
+          "public": false,
+          "body": "ae7c2e191460167717dada0657bd18dcf122f29b31b1db11caec0a61bd26d9f9",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::backtrack::is_safe",
+          "file": "src/backtrack.rs",
+          "line": 60,
+          "public": false,
+          "body": "992e9d5b240f8799410de9a0fe5f0ccebda6ee2882634999c84875dddd9cbce5",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::backtrack::chromatic_number_backtrack",
+          "file": "src/backtrack.rs",
+          "line": 73,
+          "public": true,
+          "body": "21575a039610c5b02d96e2acec5a106c6772da776e9c78884a795a6465a39935",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::chromatic::chromatic_number_exact",
+          "file": "src/chromatic.rs",
+          "line": 22,
+          "public": true,
+          "body": "bb7ef3a06a3a6ecab9cdcbc9014a021f13090bf24df13e4b8bfb1f34e5be76f3",
+          "excluded": "forwarder"
+        },
+        {
+          "symbol": "graph_coloring_rs::chromatic::chromatic_lower_bound",
+          "file": "src/chromatic.rs",
+          "line": 30,
+          "public": true,
+          "body": "e8732fa05a966cb79b4f18a7cfa0c5517f505b4fb4b2f65a4059bc0efb873064",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::chromatic::chromatic_upper_bound",
+          "file": "src/chromatic.rs",
+          "line": 65,
+          "public": true,
+          "body": "4b9f2e9f37479a56d391f6732a8987bedbc7b670cbbcd7165c4091d19918709e",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::chromatic::is_complete_graph",
+          "file": "src/chromatic.rs",
+          "line": 87,
+          "public": false,
+          "body": "2cdb2a032986d49e8e3a8b4e7334fce03bd1f31a9090ad83ef2ae6bcc70eff6b",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::chromatic::is_odd_cycle",
+          "file": "src/chromatic.rs",
+          "line": 96,
+          "public": false,
+          "body": "1b187a346b70a8600ee41dc3bed68b79d702e6530f05cd7d3a709f1170795d61",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::dsatur::dsatur_coloring",
+          "file": "src/dsatur.rs",
+          "line": 22,
+          "public": true,
+          "body": "5fbacc4a25c06d55866621ce538fb49aaeeca6d7d793dd267449e6430454be66",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::dsatur::saturation_degree",
+          "file": "src/dsatur.rs",
+          "line": 70,
+          "public": false,
+          "body": "8708aa4828b3372694ffd89c265f9aea2523dd16dc77f5dcbd2eed3a8cbdfed6",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::dsatur::smallest_available_color",
+          "file": "src/dsatur.rs",
+          "line": 81,
+          "public": false,
+          "body": "8b6780730f2f454e5b887a15f7cfddfd5d08a17f398ce2cafdaafedb6920ea83",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::greedy::greedy_coloring",
+          "file": "src/greedy.rs",
+          "line": 23,
+          "public": true,
+          "body": "0232398bbd1938f15dccec9b7ea8a47ca4799648730dd40ae381e886c6218023",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::greedy::greedy_coloring_with_order",
+          "file": "src/greedy.rs",
+          "line": 32,
+          "public": true,
+          "body": "486975d17f654be5956881cb56e9b7f4ce14fab3c8d59de01f5d0e4b08940783",
+          "excluded": null
+        },
+        {
+          "symbol": "graph_coloring_rs::welsh_powell::welsh_powell_coloring",
+          "file": "src/welsh_powell.rs",
+          "line": 22,
+          "public": true,
+          "body": "d89420dc58809f303fe65222d99c1bb01b429a25331b699d35234b299ca9f180",
+          "excluded": null
+        }
+      ]
+    },
+    "similar-string-1.4.3": {
+      "revision": "8410f04d33d5970bf76d50025d71134a12989152",
+      "repository": "https://github.com/Ph0enixKM/similar-string",
+      "license": "MIT",
+      "edition": "2021",
+      "archive": "d3ac42455f28f7f9fc2ca816746b7143356f51ae195abb35d5bb4ac3808c7fa3",
+      "manifest": "0b2c6e15ad322683b8186b5c5bb8a1597422c9a5dd1cb5eb0b622b9490c8293c",
+      "features": [],
+      "lib": "similar_string",
+      "integration": [],
+      "reason": "string comparisons, AsRef and scoring",
+      "lock_origin": "offline",
+      "pristine_lock": "7d13675f75ef0359c19383aef52fe905cd7dc80bfeb019b331000e545f14f219",
+      "marked_lock": "ed32a9001879e065de70e37c038fde66305cc4c91df65354d4e048ca4428b2c7",
+      "candidates": [
+        {
+          "symbol": "similar_string::get_shorter_longer_strings",
+          "file": "src/lib.rs",
+          "line": 43,
+          "public": false,
+          "body": "85f75a5df0800fd3e5f487b621026d804e9cc3c3eb1d02c3882dbac035f39c2a",
+          "excluded": null
+        },
+        {
+          "symbol": "similar_string::lcs_length",
+          "file": "src/lib.rs",
+          "line": 58,
+          "public": true,
+          "body": "2db4aed8f2d79f81f48cb93ead0f2905f18bb8baf8a64cc6ed19082ae8bde020",
+          "excluded": null
+        },
+        {
+          "symbol": "similar_string::compare_similarity",
+          "file": "src/lib.rs",
+          "line": 85,
+          "public": true,
+          "body": "cde3348cac929cd87869b9b6a8b5281be9d9206e9a750fb0099ad00199987799",
+          "excluded": null
+        },
+        {
+          "symbol": "similar_string::find_best_similarity",
+          "file": "src/lib.rs",
+          "line": 106,
+          "public": true,
+          "body": "b4548d8f53b5af74fbe2c6a2baa286bf988e4d8ae47386f5ea3f338c3e6628f9",
+          "excluded": null
+        },
+        {
+          "symbol": "similar_string::get_similarity_ratings",
+          "file": "src/lib.rs",
+          "line": 137,
+          "public": true,
+          "body": "2e772442046ff07665cb4fd6a1571df1e783e0a54e2f2a6d28c4aed103eb550f",
+          "excluded": null
+        }
+      ]
+    },
+    "diacritics-0.2.2": {
+      "revision": "95f5221ad50e784549ee228ad17f5c5014dbc2b3",
+      "repository": "https://github.com/YesSeri/diacritics",
+      "license": "GPL-3.0",
+      "edition": "2021",
+      "archive": "e39a82691e437d97c90836fcee7e1946378123c3fdc1bfec5ae15b769996dda6",
+      "manifest": "439d59eae4eb605133a97ef9623d03c9912799202e366119c3afba4707049cba",
+      "features": [],
+      "lib": "diacritics",
+      "integration": [],
+      "reason": "character conversion and buffer updates",
+      "lock_origin": "offline",
+      "pristine_lock": "b4fec7fa1392649960a6778770441a08bc127d9e73f59b39a675af12b0148bf8",
+      "marked_lock": "6c8c714536e1d6179486a2a8e3f958eeaaefdd213345263524bdd71216a7aa00",
+      "candidates": [
+        {
+          "symbol": "diacritics::remove_diacritics",
+          "file": "src/lib.rs",
+          "line": 19,
+          "public": true,
+          "body": "62d545caf3024756e2d7d8961e1f86a23f5617613125336da92ee039abba5505",
+          "excluded": null
+        },
+        {
+          "symbol": "diacritics::escape_diacritic",
+          "file": "src/lib.rs",
+          "line": 26,
+          "public": false,
+          "body": "e35e4c07a06d1d8f3e41b30445170f48089a70c47a409ca8de7073535bfa9ae3",
+          "excluded": null
+        }
+      ]
+    },
+    "strtidy-0.1.0": {
+      "revision": "867fcede6f11ae1d1f3458da860ad8c5369c9f34",
+      "repository": "https://github.com/mahelalakshang/strtidy",
+      "license": "MIT",
+      "edition": "2024",
+      "archive": "3f7f4ca43d5187f00a1f372088b42bee1bfd0bd8b0beb16b1146e205003f7fdd",
+      "manifest": "17c9f1afac32b8ed51868bce86d9d9af25b2da57a872d57cd8e1465c97f6493d",
+      "features": [],
+      "lib": "strtidy",
+      "integration": [
+        "integration_tests"
+      ],
+      "reason": "UTF-8 transformation and truncation",
+      "lock_origin": "archive",
+      "pristine_lock": "9e9110e35956e442bb0774cd17414d1ef3d3e06e0634f5d6a5bcc083e45b2b92",
+      "marked_lock": "b144e8a94001d52782e35432aed46e207981dae75479c94dd640d9341b805117",
+      "candidates": [
+        {
+          "symbol": "strtidy::slugify",
+          "file": "src/lib.rs",
+          "line": 11,
+          "public": true,
+          "body": "ddfad3c55a6af48def2d846f80dfd0f32d792f0a23ce4fe7ed97e899e99c4f5b",
+          "excluded": null
+        },
+        {
+          "symbol": "strtidy::truncate_words",
+          "file": "src/lib.rs",
+          "line": 35,
+          "public": true,
+          "body": "a87d95bc2cc30825afbb59f0352abe5a60004420aa4ae5e0b35fbd6fc5fc53f1",
+          "excluded": null
+        }
+      ]
+    },
+    "easings-0.1.0": {
+      "revision": "2188203c2ddfe85eb310ed052b2cbc44d857e92e",
+      "repository": "https://github.com/derekdreery/easings",
+      "license": "Apache-2.0/MIT",
+      "edition": "2021",
+      "archive": "a6b671ae6e952cac23e817bd222705c8b1d242951cca4511cb356371e8f469b0",
+      "manifest": "2835449b67a650068d1812718b0cec68ec5216c64537c3e45266eca5ef585624",
+      "features": [],
+      "lib": "easings",
+      "integration": [],
+      "reason": "piecewise or cross-call interpolation",
+      "lock_origin": "offline",
+      "pristine_lock": "a89472efc7997172a327d661e6dd5f7da018690c723ffd5560d10cbe02afa9c5",
+      "marked_lock": "7212e45ce6285c94b9eb9505b29f7eae2ccf74e6aa7d0dbdcbe0a30b8237ee41",
+      "candidates": [
+        {
+          "symbol": "easings::linear",
+          "file": "src/lib.rs",
+          "line": 9,
+          "public": true,
+          "body": "30803bb86398033399c64d6ec2c84a589b9bfdfe252037532f8a181e20022516",
+          "excluded": "no branch or call"
+        },
+        {
+          "symbol": "easings::quadratic_in",
+          "file": "src/lib.rs",
+          "line": 15,
+          "public": true,
+          "body": "29463a88d46a0f121a1a89848e78a2e538835dd405bfb18c224e5594b357fadb",
+          "excluded": "no branch or call"
+        },
+        {
+          "symbol": "easings::quadratic_out",
+          "file": "src/lib.rs",
+          "line": 21,
+          "public": true,
+          "body": "96360e7164050f64b6d3262fe0d1b092d127491102be146266bfbb1959bb69d5",
+          "excluded": "no branch or call"
+        },
+        {
+          "symbol": "easings::quadratic_in_out",
+          "file": "src/lib.rs",
+          "line": 31,
+          "public": true,
+          "body": "cb926bfdecf256a48b25885d2a1a014f1bf8437dd9de630d8432ced60727a50e",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::cubic_in",
+          "file": "src/lib.rs",
+          "line": 41,
+          "public": true,
+          "body": "85af9c3783286172671e38aae302c596e3ab29c08b9f9c5a74b8b581f5db649f",
+          "excluded": "no branch or call"
+        },
+        {
+          "symbol": "easings::cubic_out",
+          "file": "src/lib.rs",
+          "line": 47,
+          "public": true,
+          "body": "a983d009ad6347a65b7ecb15d8be696b8899cc6815d3e405c2a1d383e036b165",
+          "excluded": "no branch or call"
+        },
+        {
+          "symbol": "easings::cubic_in_out",
+          "file": "src/lib.rs",
+          "line": 58,
+          "public": true,
+          "body": "01f978654c8d34e5eaf0c2594076ee1d76e3eb7d710d495f85770d990fce4f7b",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::quartic_in",
+          "file": "src/lib.rs",
+          "line": 69,
+          "public": true,
+          "body": "e82902e9a5390853ad7d4e8fd1821bc49b751c0e51ad225e4591cff42803a50f",
+          "excluded": "no branch or call"
+        },
+        {
+          "symbol": "easings::quartic_out",
+          "file": "src/lib.rs",
+          "line": 75,
+          "public": true,
+          "body": "5204c1139f5a8ac8a0cd002d8ecb65a0e6ac54e3f4e2c2e68bc1688ea2a9ef47",
+          "excluded": "no branch or call"
+        },
+        {
+          "symbol": "easings::quartic_in_out",
+          "file": "src/lib.rs",
+          "line": 86,
+          "public": true,
+          "body": "b81fa2f97b35e140daa0f51f18f7a9f2fd57bb38861822bab7bac2a38d510ad4",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::quintic_in",
+          "file": "src/lib.rs",
+          "line": 97,
+          "public": true,
+          "body": "5e68a233131dd852c84a77688326f54a01501ce9f3525eef76a5dbdc2f0db87d",
+          "excluded": "no branch or call"
+        },
+        {
+          "symbol": "easings::quintic_out",
+          "file": "src/lib.rs",
+          "line": 103,
+          "public": true,
+          "body": "2d7b4119405764fa1b1dbf1ba1e3f245abca541c7747a7b71ec4c5953b349841",
+          "excluded": "no branch or call"
+        },
+        {
+          "symbol": "easings::quintic_in_out",
+          "file": "src/lib.rs",
+          "line": 114,
+          "public": true,
+          "body": "1e712c4a4aef373c5d2fca2c2963e1161d1312c8dc7e2dfadde3fb6368fce960",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::sin_in",
+          "file": "src/lib.rs",
+          "line": 125,
+          "public": true,
+          "body": "5474db66ea50660ef4973cbcd65a24664924f0ceeba86426f140c7b99bdd383e",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::sin_out",
+          "file": "src/lib.rs",
+          "line": 131,
+          "public": true,
+          "body": "7f28b0f7415c2209fdd11a070db8e5f2ec8766707e0d3ecdd2b3eeb48b0df9c3",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::sin_in_out",
+          "file": "src/lib.rs",
+          "line": 137,
+          "public": true,
+          "body": "24a90e04ef57ab02a67bb680518995b053998bac79f877fd961ba81628271f56",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::circular_in",
+          "file": "src/lib.rs",
+          "line": 143,
+          "public": true,
+          "body": "33bcab3ed2b0041a7c677ca80de0ed6ca274ab89a4bd81b8140b509d9c1f5b60",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::circular_out",
+          "file": "src/lib.rs",
+          "line": 149,
+          "public": true,
+          "body": "1fa46459b055146d15e9d4c19dc8bc7cdd5009b394340f0862acd566fa09ae0b",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::circular_in_out",
+          "file": "src/lib.rs",
+          "line": 159,
+          "public": true,
+          "body": "679143d20ffe773fd4383c1fad22a2172cafe6eca75804ef252852030ff5fb29",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::exponential_in",
+          "file": "src/lib.rs",
+          "line": 171,
+          "public": true,
+          "body": "a765ebc5bfb49d0ce6cbc9a07ec92b011adec44ecc554b4e3aaa7238a246865d",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::exponential_out",
+          "file": "src/lib.rs",
+          "line": 183,
+          "public": true,
+          "body": "ae3810d88093a20d23ffc2b3c71b64218eb4d32c6fd6a576cebb066a217a226e",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::exponential_in_out",
+          "file": "src/lib.rs",
+          "line": 199,
+          "public": true,
+          "body": "8754d62fbf084624d2a80b00d2fda6e50c37593164df52e83f8e5117df4c49f0",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::elastic_in",
+          "file": "src/lib.rs",
+          "line": 211,
+          "public": true,
+          "body": "22badc3ec9e9b1b2112aeacb810d60db8475b05ec036b902054bdd9f5050b0e1",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::elastic_out",
+          "file": "src/lib.rs",
+          "line": 217,
+          "public": true,
+          "body": "f21b4ebae5f009ebb94b94e3b639dd55d889ae4fe07f91d42077621aeca70d0a",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::elastic_in_out",
+          "file": "src/lib.rs",
+          "line": 227,
+          "public": true,
+          "body": "c20503389a327ae60384ba27c478528c7b681ba5d6c9484eac3a2ba1dc7a8eb7",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::back_in",
+          "file": "src/lib.rs",
+          "line": 237,
+          "public": true,
+          "body": "4945ccec23953c672c3a1bc43a82ddb6d34ead419b17fea673b056ca1890d184",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::back_out",
+          "file": "src/lib.rs",
+          "line": 243,
+          "public": true,
+          "body": "fa0680c6597392f9159702b646b07d5bbbfaef29ba1fd228c5bcf9fa2870d840",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::back_in_out",
+          "file": "src/lib.rs",
+          "line": 254,
+          "public": true,
+          "body": "6c4a40029f6a95dff56481ccb45172cfb90481c85c89810998f2a437524b7530",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::bounce_in",
+          "file": "src/lib.rs",
+          "line": 267,
+          "public": true,
+          "body": "0465d21ff79f89326cfb5057af3d81dd53d7d50d7fe22d314a5e33c2eabec4ca",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::bounce_out",
+          "file": "src/lib.rs",
+          "line": 273,
+          "public": true,
+          "body": "538cbbaba1fef4c28644f01bb266c3872ac09a9f93d8a3924149a413f23689d6",
+          "excluded": null
+        },
+        {
+          "symbol": "easings::bounce_in_out",
+          "file": "src/lib.rs",
+          "line": 297,
+          "public": true,
+          "body": "56d9bc84ff022306f83346966e1e5e7c347df4fa6d57779ade8c3f2048d6ee9a",
+          "excluded": null
+        }
+      ]
+    },
+    "simple-bezier-easing-0.1.1": {
+      "revision": "d84f82519fca5840dc3f58d97bcb47fda712ec78",
+      "repository": "https://github.com/0xJWLabs/simple-bezier-easing",
+      "license": "MIT",
+      "edition": "2021",
+      "archive": "29f783d6e697cb9df4af34e64d6bc72e859d84a8b4a7b9024a9500ef9e364379",
+      "manifest": "1ace93840c71303efa061fc2068f8fb258df25c0ad184e68f570480c1df27bcc",
+      "features": [],
+      "lib": "simple_bezier_easing",
+      "integration": [],
+      "reason": "point values, iterative search and error paths",
+      "lock_origin": "offline",
+      "pristine_lock": "b62f20da7ef273b3711b303a4089d29a2925f2ed044ea0df994f3f692a34b9e4",
+      "marked_lock": "d3a6bc702206edd54679ab35f4bd7202a070e1c10a1c963f132263e3c0869734",
+      "candidates": [
+        {
+          "symbol": "simple_bezier_easing::de_casteljau",
+          "file": "src/lib.rs",
+          "line": 109,
+          "public": false,
+          "body": "1c3df95fae5258cd359629c55323dfe53bdb0f2421a12039d9ee25ba5bc7b818",
+          "excluded": null
+        },
+        {
+          "symbol": "simple_bezier_easing::get_t_for_x",
+          "file": "src/lib.rs",
+          "line": 148,
+          "public": false,
+          "body": "a0f8363df17c49eeb6baa1d8d70f45d1ce7a1ca16ccee9c9232d23250fd7115c",
+          "excluded": null
+        },
+        {
+          "symbol": "simple_bezier_easing::bezier",
+          "file": "src/lib.rs",
+          "line": 219,
+          "public": true,
+          "body": "d4c1c8061e5043a644fc02075f93f8549114d7b32d6b6c55cb6e33b934be723d",
+          "excluded": null
+        }
+      ]
+    }
+  }
+}
