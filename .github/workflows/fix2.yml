@@ -1,0 +1,72 @@
+name: RC-Fix2 public observer smoke
+on:
+  push:
+    branches: [dev/v0.6-rc-fix2]
+permissions:
+  contents: read
+jobs:
+  observer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      RUSTUP_TOOLCHAIN: '1.101.0'
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      CARGO_TERM_COLOR: never
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify frozen inputs and extract only the pinned public replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=6e11cb28d346e5e685f0d5d78a7c9ed97e05e9cc
+          git diff --exit-code "$base" HEAD -- . ':!.github/workflows/' ':!docs/v0.6/baseline.py'
+          git show 8f7064c35a85984d9ea55c41a06dd4727722a6c6:.github/workflows/v06/common/public97.py > public97.py
+          echo '53f14a6beb3fc246fddc9e1f8b70d75fa13dbad7382eb170fc8e8b691e070ad0  public97.py' | sha256sum -c -
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          rustc -Vv
+          cargo -V
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path examples/starter/Cargo.toml
+          cargo build --frozen -p cargo-core
+      - name: Compare easings link paths and replay only eight pinned public projects
+        shell: pwsh
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cli = 'target/debug/cargo-core'
+          if ($IsWindows) {
+            $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+            $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (-not $vs) { throw 'MSVC installation missing' }
+            Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+            Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
+            $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
+            $env:PATH = "$bin;" + $env:PATH
+            if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
+            $cli += '.exe'
+          }
+          & $env:PY -Bu .github/workflows/fix2.py evidence $cli
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $env:PY -Bu public97.py --archives archives --binary $cli --out replay
+          if ($LASTEXITCODE) {
+            Get-ChildItem replay -Recurse -Filter *.err | Where-Object Length | Select-Object -Last 4 | Get-Content -Tail 30
+            exit 1
+          }
+          Copy-Item replay/result.json evidence/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: observer-${{ runner.os }}
+          path: evidence/*.json
+          if-no-files-found: warn
+          retention-days: 14
