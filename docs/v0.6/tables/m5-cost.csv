@@ -1,0 +1,9 @@
+project,pair,order,side,rules,ms,local_instances,executed,visited,invalidated,adapter_builds,attempts,cargo_checks,preview_rows,preview_pool_creations
+concrete,1,BA,B,v0.6,375.449834,0,meter_u8::next_slot,meter_u8::advance|meter_u8::next_slot,meter_u8::advance|meter_u8::next_slot,0,0,0,0,0
+concrete,1,BA,A,v0.5,557.092500,0,meter_u8::next_slot,meter_u8::advance|meter_u8::next_slot,meter_u8::advance|meter_u8::next_slot,0,0,0,0,0
+concrete,2,AB,A,v0.5,395.495542,0,meter_u8::next_slot,meter_u8::advance|meter_u8::next_slot,meter_u8::advance|meter_u8::next_slot,0,0,0,0,0
+concrete,2,AB,B,v0.6,374.076041,0,meter_u8::next_slot,meter_u8::advance|meter_u8::next_slot,meter_u8::advance|meter_u8::next_slot,0,0,0,0,0
+starter,1,AB,A,v0.5,385.646750,0,meter::spend,meter::spend,meter::spend,0,0,0,0,0
+starter,1,AB,B,v0.6,377.374708,0,meter::spend,meter::spend,meter::spend,0,0,0,0,0
+starter,2,BA,B,v0.6,374.128041,0,meter::spend,meter::spend,meter::spend,0,0,0,0,0
+starter,2,BA,A,v0.5,376.045625,0,meter::spend,meter::spend,meter::spend,0,0,0,0,0
