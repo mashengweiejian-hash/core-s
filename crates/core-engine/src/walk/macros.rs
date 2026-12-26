@@ -17,6 +17,11 @@ impl Machine<'_> {
         if !m.path.is_ident("vec") || self.program.is_core_only(&f.module) {
             return unknown(at, "MACRO_BINDING");
         }
+        // An empty vec! has no operands. Keep its zero length and capacity
+        // until the receiving field or explicit declaration supplies T.
+        if self.program.rules == Rules::V06 && m.tokens.is_empty() {
+            return self.sequence_ctor("Vec", None, "new", vec![], at);
+        }
         let tokens = &m.tokens;
         let parsed = syn::parse2::<Expr>(quote::quote!([#tokens]));
         let (count, storage) = match parsed {

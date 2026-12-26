@@ -282,6 +282,12 @@ fn sequence_state_survives_only_valid_writes() {
     };
     probe("trait Sink{fn push(&mut self,x:u8);} struct Holder{v:Vec<u8>} impl Sink for Holder{fn push(&mut self,x:u8){if self.v.len()<self.v.capacity(){self.v.push(x)}}} @ fn run(h:&mut Holder){h.push(1)}",0,"");
     probe("@ fn run(dst:&mut [u64],src:&[u64]){if src.len()>1152921504606846975usize {dst.copy_from_slice(src)}}",0,"");
+    probe("use std::ffi::OsString; struct Options { args: Vec<OsString> } @ fn run(){let options=Options{args:vec![]}; if !options.args.is_empty(){panic!()}}",0,"");
+    probe(
+        "struct Buffer {bytes: Vec<u8>} @ fn run(){let mut b=Buffer{bytes:vec![]};b.bytes.push(1)}",
+        1,
+        "CAPACITY_GROWTH",
+    );
     probe("@ fn run(rows:&mut Vec<Vec<u8>>){if !rows.is_empty(){let inner=&mut rows[0];let _=&inner[..1];}}",2,"NESTED_RANGE");
     probe("@ fn run(v:&mut Vec<u32>,x:u32){ if v.len()==v.capacity(){return} v.push(x);if v.pop().unwrap()!=x{panic!()} }",0,"");
     probe(

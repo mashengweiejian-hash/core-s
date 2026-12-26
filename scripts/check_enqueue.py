@@ -59,6 +59,19 @@ def main(temp):
                 assert issue['path'] == ['meter::enqueue', 'meter::emit']
         print(name, result['status'], rc, flush=True)
 
+    # Exercise field-directed typing through a real macro and Cargo binding.
+    with src.open('ab') as out:
+        out.write(b"""
+#[core_contracts::contract(no_alloc, no_panic)]
+pub fn empty_buffer() {
+    let mut dst = Buffer { bytes: vec![] };
+    if enqueue(&mut dst, 7) { panic!() }
+}
+""")
+    extra = invoke('check', rc=0)
+    assert extra['coverage']['roots'] == 2 and extra['status'] == 'PASS'
+    src.write_bytes((F / 'enqueue/input.rs').read_bytes())
+
     for index, rc in [(1, 1), (2, 0)]:
         prior = files(repo)
         doc = invoke('diff', '--base', commits[0], '--head', commits[index], rc=rc)
