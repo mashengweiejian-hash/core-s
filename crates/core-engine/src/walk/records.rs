@@ -68,9 +68,7 @@ impl Machine<'_> {
                 };
                 match kind {
                     Field::Scalar(ty)
-                        if spelling == ty && (ty == "bool" || Num::named(ty, "leaf").is_some()) =>
-                    {
-                        ()
+                        if spelling == ty && (ty == "bool" || Num::named(ty, "leaf").is_some()) => {
                     }
                     Field::Local(child)
                         if syn::parse_str(spelling)

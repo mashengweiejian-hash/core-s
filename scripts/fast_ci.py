@@ -54,11 +54,11 @@ def select(files, packages):
             touched.add(parts[1])
         elif path in ("scripts/ci.py", "scripts/fast_ci.py", "scripts/e2e.py") or path.startswith(".github/workflows/"):
             jobs.update(("fmt", "sdk", "rules", "contracts", "rust"))
-        elif path == "scripts/check_enqueue.py":
+        elif path in ("scripts/check_enqueue.py", "scripts/check_m5_diff.py"):
             jobs.add("diff")
         elif path == "scripts/check_rules.py":
             jobs.add("rules")
-        elif path == "scripts/check_sdk.py" or path.startswith("skills/"):
+        elif path in ("scripts/check_sdk.py", "scripts/check_m5_protocol.py") or path.startswith("skills/"):
             jobs.add("sdk")
         else:
             broad = True
@@ -100,6 +100,8 @@ def check_selection(packages):
         ("crates/core-spec/src/lib.rs", {"fmt", "rust", "contracts", "rules", "sdk"}, set(packages)),
         ("scripts/check_rules.py", {"rules"}, set()),
         ("scripts/check_enqueue.py", {"diff"}, set()),
+        ("scripts/check_m5_diff.py", {"diff"}, set()),
+        ("scripts/check_m5_protocol.py", {"sdk"}, set()),
     ]:
         jobs, selected = select([changed_path], packages)
         if set(jobs) != want or set(selected) != dependents:
@@ -201,6 +203,9 @@ def run(task):
     call(sys.executable, "-Bu", f"scripts/check_{task}.py")
     if task == "diff":
         call(sys.executable, "-Bu", "scripts/check_enqueue.py")
+        call(sys.executable, "-Bu", "scripts/check_m5_diff.py", "--demo")
+    if task == "sdk":
+        call(sys.executable, "-Bu", "scripts/check_m5_protocol.py")
 
 
 if __name__ == "__main__":

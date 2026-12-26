@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Offline v0.6 public pilot replay (Python 3.12+, Git, Rust and cached SDK).
+
+Run python3 -Bu scripts/v06/reproduce.py --binary target/debug/cargo-core
+    --archives DIR [--archives DIR ...]
+Only the eight pinned .crate files are selected. Builds, upstream tests,
+annotations, local receipts and the two Git revisions live in a temporary tree.
+"""
+import argparse
+from collections import Counter
+import csv
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+DOC = Path(__file__).resolve().parents[2] / "docs/v0.6"
+sys.path.insert(0, str(DOC))
+import baseline as m0
+from v05 import public as pkg
+from v05.public import require, sha
+from check_diff import files
+
+RULE = "v0.6"
+SCHEMA = "core.agent.v3"
+BEZIER = "simple-bezier-easing-0.1.1"
+GET, CAST, CURVE = ("simple_bezier_easing::" + s for s in ("get_t_for_x", "de_casteljau", "bezier"))
+PINS = {
+    "pilots.json": "5b3be0814211ebc38ab0142e92abfe1c4e51fce432c5882adcee3cf47b42619c",
+    "tables/m41-roots.csv": "d10bc843b3b432f7f02f0009849dd3e13464fcf38d73512a903f9f74d8691a0f",
+    "tables/m41-pkg.csv": "bf45f73759e8b66e5a9264b53cb96d3996703e6571b340a163159234a914c6d3",
+    "tables/m41-projects.csv": "70e1eae66ac1fd9969e0e0135b184473f1f97ed31343884bbe81523df6aef404",
+}
+
+
+def table(name):
+    with (DOC / "tables" / f"m41-{name}.csv").open(encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def archives(directories, projects):
+    expected = {name: meta["archive"] for name, meta in projects.items()}
+    expected[pkg.ARCHIVE] = pkg.SHA
+    pending = {name + ".crate" for name in expected}
+    found = {}
+    for root in directories:
+        require(root.is_dir(), "invalid --archives directory")
+        for folder, _, names in os.walk(root):
+            for filename in pending.intersection(names):
+                path = Path(folder) / filename
+                if path.is_file() and not path.is_symlink() and sha(path) == expected[path.stem]:
+                    found[path.stem] = path
+                    pending.remove(filename)
+            if not pending:
+                return found
+    raise ValueError("missing or mismatched pinned archives: " + ", ".join(sorted(pending)))
+
+
+def package(base, env, folder, archive):
+    """Apply the existing public four-root patch without running the v0.4 oracle."""
+    folder.mkdir()
+    app = pkg.unpack(archive, pkg.ARCHIVE, pkg.SHA, base)
+    require(json.loads((app / ".cargo_vcs_info.json").read_bytes())["git"]["sha1"] == pkg.REV,
+            "pkg-config upstream revision")
+    source = Path("src/lib.rs")
+    before = m0.inputs(app)
+    names = tuple(x.decode() for x in re.findall(rb"^pub fn (\w+)\(", before[source], re.M))
+    require(names == pkg.ROOTS, "pkg-config selection")
+    meta = dict(lib="pkg_config", integration=[])
+    tests = m0.native(app, env, folder, "native", meta)
+    require(m0.inputs(app) == before, "pkg-config native input drift")
+    m0.execute(["git", "-c", "core.autocrlf=false", "apply", "--no-index", "--unidiff-zero",
+                pkg.HERE / "pkg-config.patch"], app, env, folder / "patch")
+    marked = m0.inputs(app)
+    require({k for k in before.keys() | marked.keys() if before.get(k) != marked.get(k)}
+            == {source, Path("Cargo.toml"), Path("Cargo.lock")}
+            and marked[source].count(pkg.ATTR) == 4
+            and marked[source].replace(pkg.ATTR, b"") == before[source], "pkg-config source drift")
+    require(m0.native(app, env, folder, "marked", meta) == tests and m0.inputs(app) == marked,
+            "pkg-config annotated tests")
+    return app, {"pkg_config::" + s for s in names}, tests, marked
+
+
+def position(marked, span):
+    if not span:
+        return ""
+    path, start = span["file"], span["start"]
+    data = marked[Path(path)]
+    require(0 <= start <= span["end"] <= len(data), "invalid diagnostic span")
+    prefix = data[:start].replace(pkg.ATTR, b"")
+    return "{}:{}:{}".format(path, 1 + prefix.count(b"\n"), len(prefix) - prefix.rfind(b"\n"))
+
+
+def compare(doc, marked, expected, totals, native):
+    """Compare each public symbol and the frozen first-cause projection in wire order."""
+    roots, c = doc["roots"], doc["coverage"]
+    rc = 1 if c["F"] else 2 if c["U"] else 0
+    require(doc["rules"] == RULE and doc["waived"] is False and doc["strict_exit_code"] == rc
+            and doc["status"] == doc["workspace_status"] == ("PASS", "REJECT", "UNKNOWN")[rc],
+            "strict receipt")
+    require(set(roots) == set(expected) and native == int(totals["native"])
+            and all(c[k] == int(totals[k]) for k in "R V F T U support skipped generated".split()),
+            "M4.1 inventory or native test drift")
+    issues = [x for x in doc["diagnostics"] if x["severity"] != "warning"]
+    require(all(x["symbol"] in roots for x in issues), "unattributed issue")
+    for key, root in roots.items():
+        want = expected[key]
+        require(root["declared"] == dict(no_panic=True, no_alloc=False, must_consume=[], pending_l2=[])
+                and root["id"] == key, f"{key}: declaration")
+        ev = root["evidence"]
+        got = dict(evidence=ev, code="PASS", first="-", secondary="", at="", path="")
+        ds = [x for x in issues if x["symbol"] == key]
+        if ev == "verified":
+            require(not ds, f"{key}: diagnostics on verified root")
+        else:
+            severity = {"violation": "error", "unknown": "unknown"}[ev]
+            d = next((x for x in ds if x["severity"] == severity), None)
+            require(d is not None, f"{key}: missing primary diagnostic")
+            separator = " " if "symbol" in want else "|"
+            got.update(code=d["code"], first=d["reason"], at=position(marked, d["span"]),
+                       path="|".join(d["path"]),
+                       secondary=separator.join(x["reason"] for x in ds if x is not d))
+        if "symbol" in want:
+            got.update(calls="|".join(root["calls"]), unresolved="|".join(root["unresolved"]))
+        for field, value in got.items():
+            require(value == want[field + "_m41"], f"{key}: M4.1 {field} drift")
+
+
+def lookups(app, env, folder, doc):
+    # A lookup can be FOUND while the workspace is still UNKNOWN.
+    roots = doc["roots"]
+    require(roots[GET]["calls"] == [CAST] and not roots[GET]["unresolved"]
+            and roots[GET]["opaque"] is False and roots[GET]["evidence"] == "verified"
+            and roots[CAST]["evidence"] == "verified" and roots[CURVE]["evidence"] == "unknown",
+            "enum constructor or independent UNKNOWN drift")
+    for command, key in (("query", GET), ("impact", GET), ("impact", CAST)):
+        args = ["cargo", "core", command, key, "--snapshot", doc["snapshot"], "--rules", RULE,
+                "--schema", SCHEMA, "--json"]
+        out = json.loads(m0.execute(args, app, env, folder / (command + "-" + key.split("::")[-1])))
+        require(out["command"] == command and out["schema"] == SCHEMA and out["rules"] == RULE
+                and out["strict_exit_code"] == out["effective_exit_code"] == 0
+                and out["snapshot"] == doc["snapshot"] and out["status"] == "FOUND"
+                and out["roots"] == roots and out["workspace_status"] == "UNKNOWN", command)
+        result = out["result"]
+        require(result["id"] == key, "lookup id")
+        if command == "query":
+            require(result == roots[key], "query evidence")
+        else:
+            callers = [CURVE] if key == GET else [CURVE, GET]
+            affected = sorted([key, *callers])
+            require(result["direct"] == callers and result["dependent_roots"] == affected
+                    and result["recheck"] == affected
+                    and result["roots"] == {s: roots[s] for s in affected}, "reverse edges")
+
+
+def revisions(app, env, folder, doc):
+    # Preserve the same SDK path and every marked source byte in the first revision.
+    repo = app.parent / "demo"
+    work = repo / "app"
+    shutil.copytree(app, work)
+    shutil.copytree(app.parent / "crates", repo / "crates")
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-c", "core.autocrlf=false", "-c", "user.name=Fixture",
+             "-c", "user.email=fixture@example.invalid", *args],
+            cwd=repo, env=env, text=True, timeout=30).strip()
+
+    git("init", "-q")
+    git("add", "-f", "app", "crates")
+    git("commit", "-qm", "marked public archive")
+    base = git("rev-parse", "HEAD")
+    with (work / "src/lib.rs").open("ab") as f:
+        f.write(b"\n// comment only\n")
+    git("commit", "-qam", "comment only")
+    head = git("rev-parse", "HEAD")
+    require(git("diff", "--name-only", base, head) == "app/src/lib.rs", "Git inputs")
+    before = files(repo)
+    args = ["cargo", "core", "diff", "--base", base, "--head", head, "--rules", RULE, "--json"]
+    diff = json.loads(m0.execute(args, work, env, folder / "diff", (2,)))
+    require(before == files(repo), "Git tree or index changed")
+    require(diff["schema"] == "core.diff.v1" and diff["rules"] == RULE
+            and diff["status"] == "INCOMPARABLE" and diff["exit_code"] == 2
+            and diff["includes_uncommitted"] is False and diff["graph_complete"] is False
+            and diff["incomplete"] == ["INCOMPLETE_EVIDENCE", "INCOMPLETE_GRAPH"],
+            "incomplete Git view must stay explicit")
+    for side, commit in (("base", base), ("head", head)):
+        meta = diff[side]
+        require(meta["commit"] == commit and meta["tools"]["rules"] == RULE
+                and meta["coverage"] == doc["coverage"] and meta["graph_complete"] is False
+                and meta["diagnostics"] == [dict(symbol=CURVE, code="UNKNOWN",
+                                                  reason="UNSUPPORTED_EXPRESSION", path=[CURVE])],
+                f"{side}: independent UNKNOWN")
+    callers = {CAST: [CURVE, GET], GET: [CURVE], CURVE: []}
+    require(len(diff["records"]) == 3 and {r["before"]["symbol"] for r in diff["records"]}
+            == set(callers), "Git root inventory")
+    for row in diff["records"]:
+        key = row["before"]["symbol"]
+        require(row["match"] == "exact" and all(row[k] == [] for k in ("review", "regressions", "additions")),
+                f"{key}: spurious change")
+        for revision, side in (("before", "base"), ("after", "head")):
+            item = row[revision]
+            require(item["symbol"] == key and item["evidence"] == doc["roots"][key]["evidence"]
+                    and item["behavior"]["executed"] is False, f"{side}: Git proof")
+            require([(x["symbol"], x[side]) for x in row["impact"]]
+                    == [(s, [s, key]) for s in callers[key]], f"{side}: Git witness")
+    print("get_t_for_x: verified, opaque=false, direct de_casteljau edge; query/impact agree; "
+          "comment-only Git diff: no regression, INCOMPARABLE (bezier UNKNOWN, incomplete graph)")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--archives", type=Path, required=True, action="append")
+    args = parser.parse_args()
+    binary = args.binary.resolve(strict=True)
+    identity = sha(binary)
+    for name, digest in PINS.items():
+        require(sha(DOC / name) == digest, f"{name}: baseline changed")
+    catalog = json.loads((DOC / "pilots.json").read_bytes())
+    policy = dict(catalog["policy"], rules=RULE)
+    packages = archives(args.archives, catalog["projects"])
+    totals = {r["archive"]: r for r in table("projects")}
+    extension, old = table("roots"), table("pkg")
+    require(set(totals) == set(packages) and len(extension) == 93 and len(old) == 4, "cohort")
+    counts = Counter()
+    with tempfile.TemporaryDirectory(prefix="public-") as tmp:
+        base = Path(tmp).resolve()
+        env = {k: v for k, v in m0.prepare(base, binary).items() if not k.startswith("GIT_")}
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                   GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
+        for name, total in totals.items():
+            folder = base / ("logs-" + name)
+            print(name, flush=True)
+            if name == pkg.ARCHIVE:
+                expected = {r["symbol"]: r for r in old}
+                inputs = package(base, env, folder, packages[name])
+            else:
+                expected = {r["id"]: r for r in extension if r["project"] == name}
+                inputs = m0.project(base, env, folder, packages[name], name,
+                                    catalog["projects"][name], policy)
+            app, roots, tests, marked = inputs
+            row = m0.evidence(app, env, folder, roots, policy)
+            doc = json.loads((folder / "check.out").read_bytes())
+            compare(doc, marked, expected, total, tests["native"])
+            if name == BEZIER:
+                lookups(app, env, folder, doc)
+                revisions(app, env, folder, doc)
+            require(m0.inputs(app) == marked, f"{name}: modified input")
+            counts.update(row["roots"].values())
+            print(" ".join(f"{k}={row['coverage'][k]}" for k in ("R", "V", "F", "U")), flush=True)
+    require(sha(binary) == identity and counts == dict(verified=34, violation=8, unknown=55),
+            "candidate or verdict totals changed")
+    print("v0.6: 97 public roots match M4.1 (93 extension + 4 pkg-config), "
+          "34 verified / 8 violations / 55 unknown")
+
+
+if __name__ == "__main__":
+    main()
