@@ -41,13 +41,14 @@ def select(files, packages):
     broad = not files
     for path in files or []:
         parts = path.split("/")
-        if path.startswith("docs/v0.5/capabilities."):
+        if path.startswith(("docs/v0.5/capabilities.", "docs/v0.6/capabilities.")):
             jobs.add("contracts")
         elif path.startswith("scripts/v05/"):
             jobs.add("pilot")
         elif path.endswith(".md") or path.startswith("docs/"):
             continue
-        elif path.startswith(("crates/core-engine/tests/fixtures/", "crates/core-engine/tests/contracts.rs")):
+        elif path.startswith(("crates/core-engine/tests/fixtures/", "crates/core-engine/tests/bindings/",
+                              "crates/core-engine/tests/contracts.rs")):
             jobs.update(("fmt", "contracts"))
         elif parts[0] == "crates" and len(parts) >= 3 and parts[1] in packages:
             touched.add(parts[1])
@@ -89,6 +90,7 @@ def check_selection(packages):
     # Fail closed if the expected reverse edges or fixture-only path disappear.
     for changed_path, want, dependents in [
         ("docs/build.md", set(), set()),
+        ("docs/v0.6/capabilities.json", {"contracts"}, set()),
         ("scripts/v05/pkg-config.patch", {"pilot"}, set()),
         ("crates/core-engine/tests/fixtures/panic/dead/input.rs", {"fmt", "contracts"}, set()),
         ("crates/core-engine/src/rules.rs", {"fmt", "rust", "contracts", "rules", "sdk"},
@@ -133,15 +135,16 @@ def plan():
 def matrix():
     def evaluate():
         call("cargo", "test", "--locked", "-p", "core-engine", "--test", "contracts")
-        return {name: (ROOT / "target/capabilities" / name).read_bytes()
+        return {(version, name): (ROOT / "target/capabilities" / subdir / name).read_bytes()
+                for version, subdir in (("v0.5", "."), ("v0.6", "v0.6"))
                 for name in ("capabilities.md", "capabilities.json")}
 
     first, second = evaluate(), evaluate()
     if first != second:
         raise ValueError("non-deterministic capability matrix")
-    for name, data in second.items():
-        if data != (ROOT / "docs/v0.5" / name).read_bytes():
-            raise ValueError(f"{name} out of date. Review the matrix under target/capabilities.")
+    for (version, name), data in second.items():
+        if data != (ROOT / "docs" / version / name).read_bytes():
+            raise ValueError(f"{version}/{name} out of date. Review the matrix under target/capabilities.")
     print("Both matrices are byte-identical across runs and match the public copies.")
 
 

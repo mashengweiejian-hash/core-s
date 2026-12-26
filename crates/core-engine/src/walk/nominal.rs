@@ -54,8 +54,14 @@ impl Machine<'_> {
             return unknown(m.span(), "UNMODELED_METHOD");
         };
         if !self.program.local.methods.contains_key(&target)
-            || method.module != f.module
+            || method.module != f.module && self.program.rules != Rules::V06
             || method.body.sig.receiver().is_none()
+        {
+            return unknown(m.span(), "METHOD_BINDING");
+        }
+        if self.program.rules == Rules::V06
+            && (matches!(receiver, Val::Record(_)) || target.starts_with('<'))
+            && crate::dispatch::signature(&method.body.sig).is_none()
         {
             return unknown(m.span(), "METHOD_BINDING");
         }

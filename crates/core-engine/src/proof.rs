@@ -3,11 +3,22 @@
 use super::{symbols::Node, *};
 use serde::{Deserialize, Serialize};
 
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Instance {
+    pub rules: String,
+    pub definition: String,
+    pub ty: String,
+    pub bound: String,
+}
+
 #[derive(Default, Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Evidence {
     #[serde(skip)]
     pub sites: BTreeMap<String, Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub instances: BTreeMap<String, Instance>,
     pub visited: BTreeSet<String>,
     pub edges: BTreeSet<(String, String)>,
     pub terminals: BTreeMap<String, BTreeSet<String>>,
@@ -238,12 +249,30 @@ fn summaries(nodes: BTreeMap<String, Node>, ledger: &Ledger) -> Value {
         let mut s = node.summary;
         let mut calls = node.calls;
         let mut contexts = BTreeSet::new();
+        let mut instanced = BTreeMap::new();
         for (root, ev) in &ledger.roots {
+            for (name, inst) in ev
+                .instances
+                .iter()
+                .filter(|(_, inst)| inst.definition == id)
+            {
+                let entry = instanced
+                    .entry(name)
+                    .or_insert_with(|| (inst, BTreeSet::new(), BTreeMap::new()));
+                for (from, to) in &ev.edges {
+                    if from == name {
+                        entry.1.insert(to);
+                    }
+                }
+                for seen in &ev.visited {
+                    entry.2.insert(seen, ledger.inputs.get(seen));
+                }
+            }
             if ev.visited.contains(&id) {
                 contexts.insert(root);
             }
             for (from, to) in &ev.edges {
-                if *from == id {
+                if *from == id && !ev.instances.contains_key(to) {
                     calls.insert(to.clone());
                 }
             }
@@ -258,6 +287,12 @@ fn summaries(nodes: BTreeMap<String, Node>, ledger: &Ledger) -> Value {
         };
         s["evidence"] = json!(status);
         s["contexts"] = json!(contexts);
+        for (name, (inst, targets, deps)) in instanced {
+            let dependencies = digest(json!(deps).to_string());
+            let key = digest(json!([1, inst, targets, dependencies]).to_string());
+            s["instances"][name] = json!({"definition":id,"ty":inst.ty,"bound":inst.bound,
+                "calls":targets,"key":key,"version":1,"rules":inst.rules,"dependencies":dependencies});
+        }
         s["calls"] = json!(calls);
         s["opaque"] = json!(node.opaque);
         s["relay"] = json!(node.forward);

@@ -94,6 +94,7 @@ impl Index {
                 Item::Type(t) if local => (&t.attrs, Some(&t.ident)),
                 Item::Struct(s) => (&s.attrs, Some(&s.ident)),
                 Item::Enum(e) => (&e.attrs, Some(&e.ident)),
+                Item::Trait(t) if self.rules == Rules::V06 => (&t.attrs, Some(&t.ident)),
                 Item::Impl(i) => (&i.attrs, None),
                 Item::Use(u) => (&u.attrs, None),
                 _ => {
@@ -129,6 +130,9 @@ impl Index {
             }
             if local {
                 self.classify_item(module, file, &item, id, r);
+                if self.rules == Rules::V06 {
+                    self.exports.declare(module, &item);
+                }
             }
             let mut entry = None;
             let mut contract = None;
@@ -296,7 +300,7 @@ impl Index {
                             block(r, "NO_STD_PATH");
                             continue;
                         }
-                        if reexport {
+                        if reexport && self.rules != Rules::V06 {
                             if parts.len() < 2
                                 || matches!(base, Some("core" | "std"))
                                 || self.units[krate].deps.contains_key(&parts[0])
@@ -338,8 +342,17 @@ impl Index {
                                 block(r, "SHADOWED_IMPORT");
                             }
                         } else if reexport {
-                            // Reserve the alias, but do not follow it as a proved binding.
-                            scope.aliases.remove(&alias);
+                            // Delay binding until all Cargo units and visibilities are known.
+                            let parts = scope.aliases.remove(&alias).unwrap();
+                            if self.rules == Rules::V06 {
+                                self.exports.register(
+                                    module,
+                                    &alias,
+                                    &u.vis,
+                                    parts,
+                                    location(file, span),
+                                );
+                            }
                             scope.locals.insert(alias);
                         } else if grouped {
                             self.leaves
@@ -479,6 +492,13 @@ impl Index {
                     }) {
                         block(r, "ENUM_OUTSIDE_SUBSET");
                     }
+                }
+                Item::Trait(t) => {
+                    self.layout
+                        .push((module.into(), t.to_token_stream().to_string()));
+                    self.dispatch
+                        .traits
+                        .insert(format!("{module}::{}", t.ident), t);
                 }
                 Item::Impl(i) => self.impls.push((module.into(), file.into(), i)),
                 _ => unreachable!(),

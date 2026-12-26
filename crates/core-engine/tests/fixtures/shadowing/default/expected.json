@@ -1,0 +1,15 @@
+{
+  "id": "shadowing/default",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "TRAIT_DEFAULT",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

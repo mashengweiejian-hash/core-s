@@ -1,0 +1,16 @@
+{
+  "id": "concrete/recursive",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "GENERIC_RECURSION",
+      "path_prefix": [
+        "sample::run",
+        "sample::emit::<sample::Buffer>"
+      ]
+    }
+  ]
+}

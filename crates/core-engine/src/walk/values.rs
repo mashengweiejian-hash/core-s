@@ -322,6 +322,15 @@ impl Machine<'_> {
             }
         }
         let receiver = self.eval(f, &m.receiver)?;
+        if self.program.rules == Rules::V06 {
+            if let Some(id) = self
+                .receiver_type(&receiver)
+                .filter(|id| self.program.local.plain.contains(*id))
+            {
+                let target = self.dispatch_method(f, m, id)?;
+                return self.inherent(f, m, target, receiver);
+            }
+        }
         if let Val::Plain(id, _) = &receiver {
             return self.inherent(f, m, format!("{id}::{}", m.method), receiver);
         }

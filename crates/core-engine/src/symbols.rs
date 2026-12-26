@@ -146,6 +146,23 @@ impl Index {
         } else {
             digest(json!(layouts).to_string())
         };
+        // A dot call has no trait path in its AST. Even an otherwise empty
+        // module can change its target by replacing a single import.
+        let types = if self.rules == Rules::V06 {
+            let scopes: Vec<_> = self
+                .scopes
+                .iter()
+                .map(|(m, s)| (m, &s.locals, &s.aliases))
+                .collect();
+            let packages: Vec<_> = self
+                .units
+                .iter()
+                .map(|(k, u)| (k, &u.deps, &u.features))
+                .collect();
+            digest(json!([types, scopes, packages]).to_string())
+        } else {
+            types
+        };
         let mut nodes = BTreeMap::new();
         let defs = self.functions.iter().map(|(id, f)| (id.clone(), f)).chain(
             self.drops

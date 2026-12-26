@@ -3,7 +3,7 @@
 use super::*;
 use syn::{ExprField, Member};
 #[derive(Clone, Default, PartialEq)]
-pub(super) struct Record(BTreeMap<String, (String, Val)>, String);
+pub(super) struct Record(BTreeMap<String, (String, Val)>, String, String);
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Place {
@@ -44,7 +44,7 @@ impl Machine<'_> {
         if self.program.rules.supports_v3() {
             if let Some(ty) = t.path.get_ident().map(ToString::to_string) {
                 if let Some(n) = Num::named(&ty, key) {
-                    let mut record = Record(BTreeMap::new(), key.to_owned());
+                    let mut record = Record(BTreeMap::new(), key.to_owned(), ty.clone());
                     record.0.insert(String::new(), (ty, Val::Int(n)));
                     return Ok(self.register(record));
                 }
@@ -54,12 +54,26 @@ impl Machine<'_> {
             .program
             .resolve(&f.module, &t.path)
             .map_err(|_| Signal::Stop("UNKNOWN", "UNSUPPORTED_SIGNATURE", ty.span()))?;
+        if self.program.rules == Rules::V06
+            && self.program.local.plain.contains(&target)
+            && !self.program.records.contains_key(&target)
+            && !self.program.enums.contains_key(&target)
+        {
+            return Ok(self.register(Record(BTreeMap::new(), key.into(), target)));
+        }
         if !self.program.records.contains_key(&target) {
             return unknown(ty.span(), "UNSUPPORTED_SIGNATURE");
         }
-        let mut record = Record(BTreeMap::new(), key.to_owned());
+        let mut record = Record(BTreeMap::new(), key.to_owned(), target.clone());
         self.layout(&target, key, "", &mut record, ty.span())?;
         Ok(self.register(record))
+    }
+    pub(super) fn receiver_type<'a>(&'a self, value: &'a Val) -> Option<&'a str> {
+        match value {
+            Val::Record(p) if p.path.is_empty() => Some(&self.s.records[p.root].2),
+            Val::Plain(id, _) => Some(id),
+            _ => None,
+        }
     }
     fn register(&mut self, record: Record) -> Val {
         let root = self.s.records.len();
@@ -98,7 +112,30 @@ impl Machine<'_> {
             _ => None,
         }
     }
-    pub(super) fn borrow_mut(&self, expr: &Expr) -> Run {
+    pub(super) fn borrow_mut(&mut self, expr: &Expr) -> Run {
+        // Promote a local scalar layout on its first explicit mutable
+        // borrow. Both the caller and the callee retain the same place.
+        if self.program.rules == Rules::V06 {
+            if let Expr::Path(p) = expr {
+                if let Some(slot) = p.path.get_ident().and_then(|i| self.local(&i.to_string())) {
+                    if let Val::Plain(ty, data) = &self.s.locals[slot].1 {
+                        let mut fields = BTreeMap::new();
+                        for (field, v) in data {
+                            let Some(width) =
+                                self.program.records.get(ty).and_then(|m| m.get(field))
+                            else {
+                                return unknown(expr.span(), "NOMINAL_FIELD");
+                            };
+                            fields.insert(field.clone(), (width.clone(), v.clone()));
+                        }
+                        let key = format!("local#{}", self.s.records.len());
+                        let value = self.register(Record(fields, key, ty.clone()));
+                        self.s.locals[slot].1 = value.clone();
+                        return Ok(value);
+                    }
+                }
+            }
+        }
         if self.program.rules.supports_v3() {
             if let Some((root, path)) = self.location_of(expr) {
                 return Ok(Val::Record(Place { root, path }));

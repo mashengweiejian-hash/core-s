@@ -7,6 +7,7 @@ mod calls;
 mod external;
 mod macros;
 mod nominal;
+mod specialize;
 mod text;
 pub(super) use calls::plain_sum;
 mod control;
@@ -94,6 +95,7 @@ struct Frame {
     projected: bool,
     approximate: bool,
     partial: Vec<PartialIssue>,
+    instances: BTreeMap<String, proof::Instance>,
     checked: BTreeSet<String>,
     sites: BTreeMap<String, Value>,
     callers: Vec<Value>,
@@ -143,6 +145,12 @@ impl Index {
                 unknown(f.body.sig.span(), "PATH_LIMIT")
             } else {
                 m.invoke(root, f, None)
+            };
+            evidence.instances.append(&mut m.s.instances);
+            let result = if evidence.instances.len() > 32 {
+                unknown(f.body.sig.span(), "GENERIC_INSTANCE_LIMIT")
+            } else {
+                result
             };
             evidence.visited.append(&mut m.s.checked);
             evidence.sites.append(&mut m.s.sites);

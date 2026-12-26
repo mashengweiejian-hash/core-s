@@ -9,6 +9,7 @@ pub use boundary::boundary_signature;
 mod constants;
 pub use constants::text_inputs;
 mod declarations;
+mod dispatch;
 mod imports;
 mod index;
 mod inventory;
@@ -108,6 +109,8 @@ struct Scope {
 }
 #[derive(Default)]
 struct Index {
+    exports: imports::Exports,
+    dispatch: dispatch::Dispatch,
     local: local::Local,
     mixed: Option<Value>,
     generated: BTreeSet<String>,

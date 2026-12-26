@@ -34,7 +34,7 @@ impl Index {
         id: Option<&syn::Ident>,
         r: &mut Report,
     ) {
-        let inspected = audit::inspect(item);
+        let inspected = audit::inspect(item, self.rules == Rules::V06);
         if inspected.unsafe_inventory {
             r.issue(
                 "UNKNOWN",
@@ -70,6 +70,14 @@ impl Index {
         if t.qself.is_some() || i.unsafety.is_some() || i.defaultness.is_some() {
             return false;
         }
+        if self.rules == Rules::V06
+            && i.generics
+                .type_params()
+                .any(|param| t.path.is_ident(&param.ident))
+        {
+            // A blanket receiver can shadow a concrete item with the same spelling.
+            return false;
+        }
         let mut p = t.path.clone();
         p.segments.last_mut().unwrap().arguments = PathArguments::None;
         let Ok(id) = self.resolve(module, &p) else {
@@ -77,6 +85,13 @@ impl Index {
         };
         if !self.local.types.contains(&id) || self.resources.contains_key(&id) {
             return false;
+        }
+        if self.rules == Rules::V06 && i.trait_.is_some() && !self.local.traits.contains_key(&id) {
+            if self.local.plain.contains(&id) && self.register_impl(&id, module, file, i) {
+                return true;
+            }
+            self.skip_members(&id, module, i);
+            return true;
         }
         if self.local.plain.contains(&id)
             && i.trait_.is_none()
@@ -103,15 +118,7 @@ impl Index {
             }
             return true;
         }
-        let mut n = self.local.skipped.len();
-        for member in &i.items {
-            if let syn::ImplItem::Fn(f) = member {
-                self.local
-                    .skipped
-                    .insert(format!("{id}::<impl:{n}>::{}", f.sig.ident));
-                n += 1;
-            }
-        }
+        self.skip_members(&id, module, i);
         let reason = self
             .local
             .traits
@@ -121,6 +128,28 @@ impl Index {
             .unwrap_or("UNMODELED_TYPE_OR_DROP");
         self.hide_type(id, reason);
         true
+    }
+    fn skip_members(&mut self, id: &str, module: &str, i: &syn::ItemImpl) {
+        let mut n = self.local.skipped.len();
+        for member in &i.items {
+            if let syn::ImplItem::Fn(f) = member {
+                if self.rules == Rules::V06
+                    && i.trait_
+                        .as_ref()
+                        .and_then(|(_, path, _)| self.trait_spelling(module, path))
+                        .is_some_and(|tr| {
+                            self.functions
+                                .contains_key(&format!("<{id} as {tr}>::{}", f.sig.ident))
+                        })
+                {
+                    continue;
+                }
+                self.local
+                    .skipped
+                    .insert(format!("{id}::<impl:{n}>::{}", f.sig.ident));
+                n += 1;
+            }
+        }
     }
     pub(super) fn local_guard(&self, f: &Function) -> Option<&'static str> {
         let mut v = Uses {

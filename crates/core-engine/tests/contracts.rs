@@ -18,6 +18,7 @@ const GROUPS: [&str; 7] = [
     "propagation",
     "resource",
 ];
+const BINDINGS: [&str; 4] = ["concrete", "qualified", "shadowing", "impl-set"];
 const LINKS: &str = "../../crates/core-engine/tests/fixtures";
 
 #[derive(Deserialize)]
@@ -37,7 +38,9 @@ struct Expected {
     id: String,
     root: String,
     #[serde(default, rename = "v0.5")]
-    development: Option<Box<Expected>>,
+    v05: Option<Box<Expected>>,
+    #[serde(default, rename = "v0.6")]
+    v06: Option<Box<Expected>>,
     status: String,
     exit: u8,
     #[serde(default)]
@@ -83,7 +86,7 @@ fn directories(dir: &Path) -> Vec<String> {
 impl Suite {
     fn read(dir: &Path) -> Self {
         let mut suite: Self = load(&dir.join("manifest.json"));
-        assert_eq!(suite.rules, ["v0.4", "v0.5"]);
+        assert_eq!(suite.rules, ["v0.4", "v0.5", "v0.6"]);
         suite.cases.sort();
         for pair in suite.cases.windows(2) {
             assert_ne!(pair[0], pair[1], "duplicate ID: {}", pair[0]);
@@ -157,27 +160,45 @@ fn matches(want: &Expected, analysis: &Analysis, exit: u8, doc: &Value) -> bool 
 fn run(dir: &Path) -> Value {
     let suite = Suite::read(dir);
     let mut rows = Vec::new();
+    let mut inherited = 0;
     let mut coverage = BTreeSet::new();
     for id in &suite.cases {
         let case = dir.join(id);
         let want: Expected = load(&case.join("expected.json"));
         assert_eq!(&want.id, id, "wrong expected.json in {id}");
         let (group, _) = id.split_once('/').unwrap();
-        if let Some(v) = &want.development {
+        let legacy = GROUPS.contains(&group);
+        assert!(
+            legacy || BINDINGS.contains(&group),
+            "unknown fixture group {group}"
+        );
+        inherited += usize::from(legacy);
+        for v in [&want.v05, &want.v06].into_iter().flatten() {
+            assert!(legacy && v.v05.is_none() && v.v06.is_none());
             assert_eq!(&v.id, id);
-            assert!(v.development.is_none());
         }
+        let v05 = want.v05.as_deref().unwrap_or(&want);
         for version in &suite.rules {
-            let want = if version == "v0.5" {
-                want.development.as_deref().unwrap_or(&want)
-            } else {
-                &want
+            let want = match version.as_str() {
+                "v0.6" => want.v06.as_deref().unwrap_or(v05),
+                _ if !legacy => continue,
+                "v0.5" => v05,
+                _ => &want,
             };
-            coverage.insert((group, want.status.clone()));
+            if !legacy || version != "v0.6" {
+                coverage.insert((group, want.status.clone()));
+            }
             let rules = Rules::parse(version).unwrap();
             assert_eq!(rules.name(), version);
             let (analysis, exit, doc) = suite.evaluate(&case, rules, &Value::Null);
-            let ok = matches(want, &analysis, exit, &doc);
+            let ok = matches(want, &analysis, exit, &doc)
+                && (legacy
+                    || doc["diagnostics"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .zip(&want.diagnostics)
+                        .all(|(actual, expected)| actual["path"] == json!(expected.path_prefix)));
             if !ok {
                 eprintln!("{id} {version}: expected {want:?}, got exit={exit} {doc}");
             }
@@ -192,7 +213,7 @@ fn run(dir: &Path) -> Value {
             }));
         }
     }
-    for group in GROUPS {
+    for group in GROUPS.into_iter().chain(BINDINGS) {
         for status in ["PASS", "REJECT", "UNKNOWN"] {
             assert!(
                 coverage.contains(&(group, status.into())),
@@ -200,7 +221,8 @@ fn run(dir: &Path) -> Value {
             );
         }
     }
-    let scheduled = suite.cases.len() * suite.rules.len();
+    assert_eq!(inherited, 36);
+    let scheduled = inherited * 2 + suite.cases.len();
     assert_eq!(rows.len(), scheduled, "skipped case");
     let failed = rows.iter().filter(|r| r["matched"] != true).count();
     json!({"level":"engine L1", "manifest": format!("{LINKS}/manifest.json"),
@@ -248,25 +270,41 @@ fn assert_complete(data: &Value) {
     assert_eq!(data["failed"], 0, "diagnostic or verdict mismatch");
 }
 
+fn write_matrix(out: &Path, data: &Value) {
+    fs::write(out.join("capabilities.md"), markdown(data)).unwrap();
+    fs::write(
+        out.join("capabilities.json"),
+        format!("{}\n", serde_json::to_string_pretty(data).unwrap()),
+    )
+    .unwrap();
+}
+
 #[test]
 fn public_contracts() {
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/capabilities");
-    fs::create_dir_all(&out).unwrap();
+    let dev = out.join("v0.6");
+    fs::create_dir_all(&dev).unwrap();
     // A malformed manifest must not leave a previous success on display.
-    for file in ["capabilities.md", "capabilities.json"] {
-        let path = out.join(file);
-        if path.is_file() {
-            fs::remove_file(path).unwrap();
+    for dir in [&out, &dev] {
+        for file in ["capabilities.md", "capabilities.json"] {
+            let path = dir.join(file);
+            if path.is_file() {
+                fs::remove_file(path).unwrap();
+            }
         }
     }
-    let data = run(&fixtures());
-    fs::write(out.join("capabilities.md"), markdown(&data)).unwrap();
-    fs::write(
-        out.join("capabilities.json"),
-        format!("{}\n", serde_json::to_string_pretty(&data).unwrap()),
-    )
-    .unwrap();
+    let mut data = run(&fixtures());
+    write_matrix(&dev, &data);
     assert_complete(&data);
+    // Derive the historical projection from the same execution, without re-running L1.
+    data["rows"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|row| row["rules"] != "v0.6");
+    assert_eq!(data["rows"].as_array().unwrap().len(), 72);
+    data["cases"] = json!(36);
+    data["evaluations"] = json!(72);
+    write_matrix(&out, &data);
 }
 
 #[test]
@@ -349,17 +387,5 @@ fn wrong_diagnostic_fails() {
     assert_complete(&run(&dir.0));
 }
 
-// The released matrix remains the two-rule artifact. Independently guard
-// inherited behavior on the original inputs without adding duplicate rows.
-#[test]
-fn development_honors_reviewed_v05_contracts() {
-    let dir = fixtures();
-    let suite = Suite::read(&dir);
-    for id in &suite.cases {
-        let case = dir.join(id);
-        let original: Expected = load(&case.join("expected.json"));
-        let want = original.development.as_deref().unwrap_or(&original);
-        let (analysis, exit, doc) = suite.evaluate(&case, Rules::V06, &Value::Null);
-        assert!(matches(want, &analysis, exit, &doc), "{id}: {doc}");
-    }
-}
+#[path = "bindings/cases.rs"]
+mod bindings;

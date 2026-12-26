@@ -55,7 +55,10 @@ impl Machine<'_> {
         match ty {
             Type::Tuple(t) if t.elems.is_empty() => return Ok(Val::Unit),
             Type::Reference(r) if r.mutability.is_some() => {
-                return self.record_input(f, &r.elem, key)
+                if self.program.rules == Rules::V06 && matches!(&*r.elem, Type::TraitObject(_)) {
+                    return unknown(ty.span(), "UNSUPPORTED_SIGNATURE");
+                }
+                return self.record_input(f, &r.elem, key);
             }
             Type::Reference(r) if r.mutability.is_none() => {
                 if self.program.rules.supports_v5()
@@ -143,8 +146,10 @@ impl Machine<'_> {
         let at = sig.ident.span();
         let mut guard = BodyGuard::default();
         guard.visit_block(&f.body.block);
+        let instance = self.s.instances.get(id);
+        let def = instance.map_or(id, |i| i.definition.as_str());
         if self.program.mixed.is_some() {
-            self.s.checked.insert(id.into());
+            self.s.checked.insert(def.into());
         }
         if self.program.rules.supports_v5() {
             if let Some(reason) = self.program.local_guard(f) {
@@ -164,9 +169,17 @@ impl Machine<'_> {
         if self.s.stack.iter().any(|s| s == id) {
             return unknown(at, "RECURSION");
         }
-        self.s.checked.insert(id.into());
+        self.s.checked.insert(def.into());
         if let Some(parent) = self.s.stack.last() {
-            self.s.edges.insert((parent.clone(), id.into()));
+            let from = self
+                .s
+                .instances
+                .get(parent)
+                .map_or(parent, |i| &i.definition);
+            self.s.edges.insert((from.clone(), def.into()));
+            if instance.is_some() || from != parent {
+                self.s.edges.insert((parent.clone(), id.into()));
+            }
         }
         self.s.depth = self.s.depth.max(self.s.stack.len() + 1);
         let root = self.s.stack.is_empty();
@@ -177,7 +190,7 @@ impl Machine<'_> {
             || sig.asyncness.is_some()
             || sig.abi.is_some()
             || sig.variadic.is_some()
-            || !sig.generics.params.is_empty()
+            || (!sig.generics.params.is_empty() && instance.is_none())
             || sig.generics.where_clause.is_some()
             || sig.constness.is_some()
         {
@@ -196,13 +209,18 @@ impl Machine<'_> {
                 }
                 FnArg::Receiver(r)
                     if self.program.local.methods.contains_key(id)
-                        && r.mutability.is_none()
+                        && (r.mutability.is_none()
+                            || (self.program.rules == Rules::V06 && r.reference.is_some()))
                         && r.colon_token.is_none() =>
                 {
                     let Some(v) = args.as_ref().and_then(|a| a.first()) else {
                         return unknown(at, "RECEIVER");
                     };
-                    if !matches!(v,Val::Plain(name,_) if name==&self.program.local.methods[id]) {
+                    if !matches!(v,Val::Plain(name,_) if name==&self.program.local.methods[id])
+                        && !(self.program.rules == Rules::V06
+                            && r.reference.is_some()
+                            && self.receiver_type(v) == Some(&self.program.local.methods[id]))
+                    {
                         return unknown(at, "RECEIVER_TYPE");
                     }
                     ("self".to_owned(), v.clone())
@@ -295,7 +313,7 @@ impl Machine<'_> {
         let Expr::Path(p) = c.func.as_ref() else {
             return unknown(c.span(), "INDIRECT_CALL");
         };
-        if p.qself.is_some()
+        if (p.qself.is_some() && self.program.rules != Rules::V06)
             || !p.attrs.is_empty()
             || p.path
                 .get_ident()
@@ -315,6 +333,19 @@ impl Machine<'_> {
                 return unknown(e.span(), "ARGUMENT_TEMPORARY");
             }
             args.push(self.eval(f, e)?);
+        }
+        if p.qself.is_some() {
+            let id = self.qualified(f, p, &args)?;
+            let method = &self.program.functions[&id];
+            Self::check_disjoint(&args, c.span())?;
+            if self.program.mixed.is_some() {
+                self.s.callers.push(location(&f.file, c.span()));
+            }
+            let result = self.invoke(&id, method, Some(args));
+            if self.program.mixed.is_some() {
+                self.s.callers.pop();
+            }
+            return result;
         }
         let constructor = if self.program.rules.supports_v3() {
             match self.program.resolve(&f.module, &p.path).as_deref() {
@@ -360,10 +391,7 @@ impl Machine<'_> {
             self.dispose(args.pop().unwrap(), c.span())?;
             return Ok(Val::Unit);
         }
-        let target = self
-            .program
-            .call_target(&f.module, &p.path)
-            .map_err(|why| Signal::Stop("UNKNOWN", why, c.span()))?;
+        let target = self.direct_target(f, p)?;
         if target == ALLOC {
             self.s.stack.push(target);
             if self.s.no_alloc {
@@ -397,7 +425,11 @@ impl Machine<'_> {
         if self.program.mixed.is_some() {
             self.s.callers.push(location(&f.file, c.span()));
         }
-        let result = self.invoke(&target, g, Some(args));
+        let result = if self.program.rules == Rules::V06 && !g.body.sig.generics.params.is_empty() {
+            self.specialize(&target, g, args, c, f)
+        } else {
+            self.invoke(&target, g, Some(args))
+        };
         if self.program.mixed.is_some() {
             self.s.callers.pop();
         }

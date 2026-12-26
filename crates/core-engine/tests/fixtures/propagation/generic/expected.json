@@ -13,5 +13,12 @@
         "sample::leaf"
       ]
     }
-  ]
+  ],
+  "v0.6": {
+    "id": "propagation/generic",
+    "root": "sample::run",
+    "status": "PASS",
+    "exit": 0,
+    "diagnostics": []
+  }
 }

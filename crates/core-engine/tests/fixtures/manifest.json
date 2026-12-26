@@ -5,7 +5,8 @@
   "dependencies": {},
   "rules": [
     "v0.4",
-    "v0.5"
+    "v0.5",
+    "v0.6"
   ],
   "cases": [
     "allocation/box",
@@ -20,6 +21,9 @@
     "arithmetic/guard",
     "arithmetic/overflow",
     "arithmetic/shift",
+    "concrete/buffer",
+    "concrete/fuse",
+    "concrete/recursive",
     "control/dependent",
     "control/early-return",
     "control/first-gap",
@@ -29,6 +33,10 @@
     "control/last-gap",
     "control/loop",
     "control/wrong-exit",
+    "impl-set/deref",
+    "impl-set/destructor",
+    "impl-set/selected",
+    "impl-set/unrelated",
     "inventory/core-prelude",
     "inventory/lint-violation",
     "inventory/metadata",
@@ -41,8 +49,14 @@
     "propagation/deep-box",
     "propagation/forward",
     "propagation/generic",
+    "qualified/dynamic",
+    "qualified/trait-panic",
+    "qualified/trait-safe",
     "resource/abandon",
     "resource/container",
-    "resource/release"
+    "resource/release",
+    "shadowing/default",
+    "shadowing/inherent-panic",
+    "shadowing/inherent-safe"
   ]
 }

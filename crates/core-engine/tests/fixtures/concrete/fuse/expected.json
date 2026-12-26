@@ -1,0 +1,17 @@
+{
+  "id": "concrete/fuse",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "PANIC",
+      "reason": "EXPLICIT_PANIC",
+      "path_prefix": [
+        "sample::run",
+        "sample::emit::<sample::Fuse>",
+        "<sample::Fuse as sample::Sink>::put"
+      ]
+    }
+  ]
+}

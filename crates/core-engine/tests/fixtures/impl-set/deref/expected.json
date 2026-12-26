@@ -1,0 +1,15 @@
+{
+  "id": "impl-set/deref",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNMODELED_DEREF",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

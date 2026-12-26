@@ -72,6 +72,19 @@ impl Index {
                 continue;
             }
             if let Some((_, tr, _)) = &i.trait_ {
+                if self.rules == Rules::V06 {
+                    // An alias for Drop or Deref is just as significant as a bare spelling.
+                    let spelling = self.trait_spelling(module, tr);
+                    let reason = match spelling.as_deref().and_then(|p| p.rsplit("::").next()) {
+                        Some("Drop") => "CUSTOM_DROP",
+                        Some("Deref" | "DerefMut") => "UNMODELED_DEREF",
+                        None => "UNMODELED_TRAIT_IMPL",
+                        _ => continue,
+                    };
+                    self.local.plain.remove(&id);
+                    self.local.traits.insert(id, reason);
+                    continue;
+                }
                 self.local.plain.remove(&id);
                 if tr.segments.last().is_some_and(|s| s.ident == "Drop") {
                     self.local.traits.insert(id, "CUSTOM_DROP");

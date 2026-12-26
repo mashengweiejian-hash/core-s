@@ -61,6 +61,16 @@ impl Index {
     pub(super) fn resolve_parts(
         &self,
         module: &str,
+        parts: Vec<String>,
+        imported: bool,
+    ) -> Result<String, &'static str> {
+        let name = self.resolve_spelling(module, parts, imported)?;
+        self.exports.follow(module, name)
+    }
+
+    pub(super) fn resolve_spelling(
+        &self,
+        module: &str,
         mut parts: Vec<String>,
         imported: bool,
     ) -> Result<String, &'static str> {
@@ -105,7 +115,7 @@ impl Index {
             parent.into()
         } else if let Some(dep) = deps.get(name) {
             dep.clone()
-        } else if imported {
+        } else if imported && !(self.rules == super::Rules::V06 && scope.locals.contains(name)) {
             return Err("UNSUPPORTED_IMPORT_CHAIN");
         } else if scope.locals.contains(name) {
             i = 0;

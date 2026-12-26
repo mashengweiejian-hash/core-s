@@ -218,13 +218,28 @@ fn opaque_tokens(tokens: proc_macro2::TokenStream) -> bool {
     })
 }
 
-pub(super) fn inspect(item: &syn::Item) -> Inspect {
+pub(super) fn inspect(item: &syn::Item, static_binding: bool) -> Inspect {
     let mut v = Inspect::default();
     match item {
         syn::Item::Fn(f) => {
             v.visit_signature(&f.sig);
             v.function_body = true;
             v.visit_block(&f.block);
+        }
+        syn::Item::Trait(t) if static_binding => {
+            v.visit_generics(&t.generics);
+            for b in &t.supertraits {
+                v.visit_type_param_bound(b);
+            }
+            for m in &t.items {
+                if !matches!(
+                    m,
+                    syn::TraitItem::Fn(_) | syn::TraitItem::Type(_) | syn::TraitItem::Const(_)
+                ) {
+                    v.unsafe_inventory = true;
+                }
+                v.visit_trait_item(m);
+            }
         }
         syn::Item::Impl(i) => {
             v.visit_generics(&i.generics);
@@ -233,7 +248,9 @@ pub(super) fn inspect(item: &syn::Item) -> Inspect {
                 v.visit_path(p)
             }
             for member in &i.items {
-                if !matches!(member, syn::ImplItem::Fn(_) | syn::ImplItem::Const(_)) {
+                if !(matches!(member, syn::ImplItem::Fn(_) | syn::ImplItem::Const(_))
+                    || static_binding && matches!(member, syn::ImplItem::Type(_)))
+                {
                     v.unsafe_inventory = true;
                 }
                 v.visit_impl_item(member);
