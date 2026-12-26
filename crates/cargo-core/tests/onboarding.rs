@@ -433,3 +433,49 @@ fn local_proc_macros_and_toolchain_are_inventory_only() {
         .any(|r| r == "UNAPPROVED_BUILD"));
     assert_eq!(snap(&r.0), before);
 }
+
+#[test]
+fn development_inherits_the_sdk_and_survey_but_not_plan_authority() {
+    let r = repo();
+    let before = snap(&r.1);
+    let stable = r.run("init", &[], 0);
+    assert_eq!(stable, r.run("init", &["--rules", "v0.5"], 0));
+    let dev = r.run("init", &["--rules", "v0.6"], 0);
+    assert_eq!(dev["rules"], "v0.6");
+    assert_eq!(dev["patch"], stable["patch"]);
+    assert_eq!(dev["recommendation"], stable["recommendation"]);
+    let doctor = r.run("doctor", &["--rules", "v0.6"], 0);
+    assert_eq!(doctor["rules"], "v0.6");
+    assert_eq!(doctor["inventory"], stable["inventory"]);
+    let v5 = stable["plan_sha256"].as_str().unwrap();
+    let v6 = dev["plan_sha256"].as_str().unwrap();
+    assert_ne!(v5, v6);
+    for (version, token) in [("v0.5", v6), ("v0.6", v5)] {
+        let stale = r.run(
+            "init",
+            &["--rules", version, "--apply", "--expect", token],
+            2,
+        );
+        assert_eq!(stale["blockers"][0], "STALE_PLAN");
+    }
+    assert_eq!(snap(&r.1), before);
+    let applied = r.run("init", &["--rules", "v0.6", "--apply", "--expect", v6], 0);
+    assert_eq!(applied["status"], "APPLIED");
+    assert_eq!(r.run("init", &["--apply"], 0)["status"], "UNCHANGED");
+}
+
+#[test]
+fn invalid_diff_still_names_the_negotiated_rule() {
+    let r = repo();
+    for rule in ["v0.5", "v0.6"] {
+        let out = r
+            .cli()
+            .args(["diff", "--rules", rule, "--json"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3));
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["rules"], rule);
+        assert_eq!(doc["incomplete"][0], "DIFF_ARGUMENT");
+    }
+}

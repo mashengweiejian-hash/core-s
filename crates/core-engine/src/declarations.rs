@@ -11,7 +11,7 @@ pub(super) struct Resource {
 
 impl Index {
     pub(super) fn validate_declarations(&mut self, r: &mut Report) {
-        if self.rules == Rules::V05 {
+        if self.rules.supports_v5() {
             self.classify_receivers();
             let all = std::mem::take(&mut self.impls);
             self.impls = all

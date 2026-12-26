@@ -274,7 +274,12 @@ fn raw_ledger_requires_the_same_rules() {
     let dir = fixtures();
     let suite = Suite::read(&dir);
     let case = dir.join("propagation/forward");
-    for (a, b) in [(Rules::V04, Rules::V05), (Rules::V05, Rules::V04)] {
+    for (a, b) in [
+        (Rules::V04, Rules::V05),
+        (Rules::V05, Rules::V04),
+        (Rules::V05, Rules::V06),
+        (Rules::V06, Rules::V05),
+    ] {
         let (prior, rc, _) = suite.evaluate(&case, a, &Value::Null);
         assert_eq!(rc, 0);
         let (cold, rc, _) = suite.evaluate(&case, b, &prior.database);
@@ -342,4 +347,19 @@ fn wrong_diagnostic_fails() {
     changed["diagnostics"][0]["code"] = json!("PANIC");
     fs::write(path, changed.to_string()).unwrap();
     assert_complete(&run(&dir.0));
+}
+
+// The released matrix remains the two-rule artifact. Independently guard
+// inherited behavior on the original inputs without adding duplicate rows.
+#[test]
+fn development_honors_reviewed_v05_contracts() {
+    let dir = fixtures();
+    let suite = Suite::read(&dir);
+    for id in &suite.cases {
+        let case = dir.join(id);
+        let original: Expected = load(&case.join("expected.json"));
+        let want = original.development.as_deref().unwrap_or(&original);
+        let (analysis, exit, doc) = suite.evaluate(&case, Rules::V06, &Value::Null);
+        assert!(matches(want, &analysis, exit, &doc), "{id}: {doc}");
+    }
 }

@@ -2,8 +2,12 @@
 use super::*;
 
 pub fn survey_library(root: &Path, unit: Unit) -> Value {
+    survey_library_with_rules(root, unit, Rules::V05)
+}
+
+pub fn survey_library_with_rules(root: &Path, unit: Unit, rules: Rules) -> Value {
     let mut index = Index {
-        rules: Rules::V05,
+        rules,
         mixed: Some(json!({})),
         ..Index::default()
     };

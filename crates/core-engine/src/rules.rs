@@ -7,6 +7,7 @@ pub enum Rules {
     V04,
     #[default]
     V05,
+    V06,
 }
 
 impl Rules {
@@ -17,6 +18,7 @@ impl Rules {
             "v0.3" => Some(Self::V03),
             "v0.4" => Some(Self::V04),
             "v0.5" => Some(Self::V05),
+            "v0.6" => Some(Self::V06),
             _ => None,
         }
     }
@@ -27,6 +29,7 @@ impl Rules {
             Self::V03 => "v0.3",
             Self::V04 => "v0.4",
             Self::V05 => "v0.5",
+            Self::V06 => "v0.6",
         }
     }
     // Resource advice and entry bindings are available from v0.2 onward.
@@ -39,7 +42,12 @@ impl Rules {
     }
 
     pub fn supports_v4(self) -> bool {
-        matches!(self, Self::V04 | Self::V05)
+        matches!(self, Self::V04) || self.supports_v5()
+    }
+
+    /// Shared syntax and capabilities only. Evidence keys must use the exact name.
+    pub fn supports_v5(self) -> bool {
+        matches!(self, Self::V05 | Self::V06)
     }
 }
 
@@ -49,12 +57,28 @@ mod tests {
     #[test]
     fn stable_default_and_explicit_versions() {
         assert_eq!(Rules::default(), Rules::V05);
-        for version in [Rules::V01, Rules::V02, Rules::V03, Rules::V04, Rules::V05] {
+        for version in [
+            Rules::V01,
+            Rules::V02,
+            Rules::V03,
+            Rules::V04,
+            Rules::V05,
+            Rules::V06,
+        ] {
             assert_eq!(Rules::parse(version.name()), Some(version));
         }
         assert_eq!(Rules::parse("latest"), None);
-        assert_eq!(Rules::parse("v0.6"), None);
-        assert!(Rules::V05.supports_v2() && Rules::V05.supports_v3() && Rules::V05.supports_v4());
+        assert_eq!(Rules::parse("v0.7"), None);
+        assert_ne!(Rules::V05.name(), Rules::V06.name());
+        for rules in [Rules::V05, Rules::V06] {
+            assert!(
+                rules.supports_v2()
+                    && rules.supports_v3()
+                    && rules.supports_v4()
+                    && rules.supports_v5()
+            );
+        }
+        assert!(!Rules::V04.supports_v5());
         assert!(!Rules::V03.supports_v4());
     }
 }

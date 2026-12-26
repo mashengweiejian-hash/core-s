@@ -459,14 +459,16 @@ def bind_l2(j, args, current, modern):
             require(l2['scope'] == 'generated_sequences')
 
 
-def receipt(p, args, schema):
+def receipt(p, args, schema, requested_rules=None):
     # Bind the private response before projection discards request identifiers.
     j = decode(p.stdout)
     cmd, state = args[0], j['status']
     modern = schema == 'core.agent.v3'
     require(j['command'] == cmd and j['schema'] == schema)
-    # Rules are selected on the child argv and hashed into the snapshot.
-    # No current wire schema has a free-standing rules override.
+    # The explicit v0.6 / v3 pairing echoes its identity. Legacy receipts
+    # have no such field and must never accept one, even on failure.
+    if requested_rules is not None:
+        require(modern and requested_rules == 'v0.6' and j.pop('rules') == requested_rules)
     require(not {'rules', 'selection', 'target', 'seed', 'mode', 'symbol', 'ce_id'} & j.keys())
     require(type(p.returncode) is int and p.returncode in (0, 1, 2, 3))
     if not modern:
@@ -504,6 +506,11 @@ def run_v3(argv):
     rules=policy(source,True)
     cmd,*tail=argv
     require(cmd in COMMANDS)
+    # Keep the historical v3 pin unless the caller opts in on this invocation.
+    requested = None
+    if tail[-2:] == ['--rules', 'v0.6']:
+        requested = tail[-1]
+        tail = tail[:-2]
     args=[cmd]
     if cmd!='check':
         name=tail.pop(0)
@@ -525,10 +532,13 @@ def run_v3(argv):
     if tail:
         require(len(tail)==2 and tail[0]=='--snapshot' and valid(SNAPSHOT,tail[1]))
         args+=tail
-    p=subprocess.run(['cargo','core',*args,'--rules','v0.4','--schema','core.agent.v3','--json'],
+    p=subprocess.run(['cargo','core',*args,'--rules',requested or 'v0.4','--schema','core.agent.v3','--json'],
                      stdin=subprocess.DEVNULL,capture_output=True,timeout=300,env=dict(os.environ,CARGO_NET_OFFLINE='true'))
-    j=receipt(p, args, 'core.agent.v3')
-    return p.returncode,public_v3(j,rules,p.returncode)
+    j = receipt(p, args, 'core.agent.v3', requested)
+    view = public_v3(j, rules, p.returncode)
+    if requested is not None:
+        view['rules'] = requested
+    return p.returncode, view
 
 
 DIFF_REASONS = {
@@ -542,12 +552,12 @@ DIFF_REASONS = {
 }
 
 
-def diff_projection(doc, ids, rules, code):
+def diff_projection(doc, ids, rules, code, requested):
     """Only approved, visible symbols and fixed labels cross this boundary."""
     states = ('NO_REGRESSION', 'REGRESSION', 'INCOMPARABLE', 'ERROR')
     require(code in range(4) and type(doc['exit_code']) is int and doc['exit_code'] == code)
     require(doc['command'] == 'diff' and doc['schema'] == 'core.diff.v1' and
-            doc['rules'] == 'v0.5' and doc['includes_uncommitted'] is False and doc['status'] == states[code])
+            doc['rules'] == requested and doc['includes_uncommitted'] is False and doc['status'] == states[code])
     require([doc[key]['commit'] for key in ('base', 'head')] == ids)
     require(type(doc['records']) is list and type(doc['incomplete']) is list)
     if code in (0, 1):
@@ -569,14 +579,15 @@ def diff_projection(doc, ids, rules, code):
                 lines.update((name, key, value) for value in r[key])
     require((code == 1) == loss)
     return dict(schema='core.diff.v1', view='public', command='diff', status=states[code],
-                rules='v0.5', exit_code=code, includes_uncommitted=False, l2_executed=False,
+                rules=requested, exit_code=code, includes_uncommitted=False, l2_executed=False,
                 changes=[dict(symbol=name, layer=key, reason=value) for name,key,value in sorted(lines)])
 
 
 def run_diff(argv):
     require(os.environ.get('CORE_AGENT_SCHEMA') == 'core.diff.v1')
     args = argv[1:]
-    require(len(args) in (4, 6) and args[0]=='--base' and args[-2:]==['--rules','v0.5'])
+    require(len(args) in (4, 6) and args[0]=='--base' and args[-2]=='--rules')
+    require(args[-1] in ('v0.5', 'v0.6'))
     require(len(args)==4 or args[2]=='--head')
     path = Path(os.environ['CORE_PUBLIC_POLICY'])
     root = Path(subprocess.check_output(['git','rev-parse','--show-toplevel'], text=True,
@@ -594,7 +605,7 @@ def run_diff(argv):
         ids.append(oid)
     p = subprocess.run(['cargo','core',*argv,'--json'], stdin=subprocess.DEVNULL,
                        capture_output=True, env=env, timeout=300)
-    return p.returncode, diff_projection(decode(p.stdout), ids, rules, p.returncode)
+    return p.returncode, diff_projection(decode(p.stdout), ids, rules, p.returncode, args[-1])
 
 
 def run(argv):

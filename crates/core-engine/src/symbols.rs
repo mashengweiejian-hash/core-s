@@ -133,7 +133,7 @@ impl Index {
             .iter()
             .map(|(m, t)| (m, t, &self.scopes[m].aliases))
             .collect();
-        let types = if self.rules == Rules::V05 {
+        let types = if self.rules.supports_v5() {
             digest(
                 json!([
                     layouts,

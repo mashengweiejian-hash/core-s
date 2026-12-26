@@ -194,7 +194,7 @@ impl Options {
             }
         }
         if o.command == "diff" {
-            if o.base.is_none() || o.rules != core_engine::Rules::V05 || json && o.pr {
+            if o.base.is_none() || !o.rules.supports_v5() || json && o.pr {
                 return Err(Fault("DIFF_ARGUMENT"));
             }
             o.json = json;
@@ -204,7 +204,7 @@ impl Options {
             return Ok(o);
         }
         if o.onboarding() {
-            if o.rules != core_engine::Rules::V05 || o.agent_v2 {
+            if !o.rules.supports_v5() || o.agent_v2 {
                 return Err(Fault("AGENT_VERSION"));
             }
             if o.expect.is_some() && !o.apply {

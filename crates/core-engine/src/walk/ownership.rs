@@ -24,7 +24,7 @@ impl Machine<'_> {
         Val::Own(id)
     }
     pub(super) fn construct(&mut self, f: &Function, s: &ExprStruct) -> Run {
-        let target = if self.program.rules == Rules::V05 && s.path.is_ident("Self") {
+        let target = if self.program.rules.supports_v5() && s.path.is_ident("Self") {
             self.s
                 .stack
                 .last()
@@ -128,7 +128,7 @@ impl Machine<'_> {
             }
         }
         let value = self.eval(f, &a.right)?;
-        if self.program.rules == Rules::V05 {
+        if self.program.rules.supports_v5() {
             if let Expr::Index(i) = a.left.as_ref() {
                 return self.store_byte(f, i, value);
             }

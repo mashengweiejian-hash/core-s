@@ -20,7 +20,7 @@ mod source;
 mod survey;
 pub use rules::Rules;
 pub use source::source_path;
-pub use survey::survey_library;
+pub use survey::{survey_library, survey_library_with_rules};
 mod symbols;
 mod walk;
 pub use proof::Analysis;
@@ -180,7 +180,7 @@ pub fn check_with_operations(
         rules,
         ..Index::default()
     };
-    let diff = matches!(advice, Some(Advice::Diff(_))) && rules == Rules::V05;
+    let diff = matches!(advice, Some(Advice::Diff(_))) && rules.supports_v5();
     let advice = match advice {
         Some(Advice::Mixed(rows, inner)) if rules.supports_v4() => {
             index.mixed = Some(rows);
@@ -239,7 +239,7 @@ pub fn check_with_operations(
             }
         }
     }
-    if index.mixed.is_some() || rules == Rules::V05 {
+    if index.mixed.is_some() || rules.supports_v5() {
         index.check_inventory(report);
     }
     if report.roots == 0 && !diff {

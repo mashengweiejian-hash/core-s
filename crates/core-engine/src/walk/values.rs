@@ -85,14 +85,14 @@ impl Machine<'_> {
         self.tick(e.span())?;
         match e {
             Expr::Path(p) => self.read(f, p),
-            Expr::Repeat(r) if self.program.rules == Rules::V05 => self.byte_repeat(f, r),
-            Expr::Reference(r) if self.program.rules == Rules::V05 && r.mutability.is_none() => {
+            Expr::Repeat(r) if self.program.rules.supports_v5() => self.byte_repeat(f, r),
+            Expr::Reference(r) if self.program.rules.supports_v5() && r.mutability.is_none() => {
                 self.borrow_view(f, &r.expr)
             }
             Expr::Tuple(t) if t.elems.is_empty() => Ok(Val::Unit),
             Expr::Lit(l) => match &l.lit {
-                Lit::Str(s) if self.program.rules == Rules::V05 => Ok(Val::Text(Some(s.value()))),
-                Lit::ByteStr(s) if self.program.rules == Rules::V05 => {
+                Lit::Str(s) if self.program.rules.supports_v5() => Ok(Val::Text(Some(s.value()))),
+                Lit::ByteStr(s) if self.program.rules.supports_v5() => {
                     Ok(Val::Bytes(s.value().len()))
                 }
                 Lit::Bool(b) => Ok(Val::Bool(b.value)),
@@ -200,7 +200,7 @@ impl Machine<'_> {
             }
             Expr::Binary(b) => self.binary(f, b),
             Expr::Index(i) => {
-                if self.program.rules == Rules::V05 && matches!(&*i.index, Expr::Range(_)) {
+                if self.program.rules.supports_v5() && matches!(&*i.index, Expr::Range(_)) {
                     return self.subview(f, i);
                 }
                 let seq = self.eval(f, &i.expr)?;
@@ -226,7 +226,7 @@ impl Machine<'_> {
                 }
             }
             Expr::MethodCall(m) => self.method(f, m, used),
-            Expr::Macro(m) if self.program.rules == Rules::V05 => self.macro_value(f, &m.mac),
+            Expr::Macro(m) if self.program.rules.supports_v5() => self.macro_value(f, &m.mac),
             Expr::Macro(m)
                 if (m.mac.path.is_ident("panic") && m.mac.tokens.is_empty())
                     || self.window_panic(&m.mac) =>
@@ -251,7 +251,7 @@ impl Machine<'_> {
             return self.window_eq(key, ty, b);
         }
         let rhs = self.eval(f, &b.right)?;
-        if self.program.rules == Rules::V05 && matches!(b.op, BinOp::Eq(_) | BinOp::Ne(_)) {
+        if self.program.rules.supports_v5() && matches!(b.op, BinOp::Eq(_) | BinOp::Ne(_)) {
             let equal = match (&a, &rhs) {
                 (Val::Text(Some(x)), Val::Text(Some(y))) => Some(x == y),
                 (Val::Text(_), Val::Text(_)) => Some(self.uncertain("str-eq")?),
@@ -272,7 +272,7 @@ impl Machine<'_> {
             },
             (Val::Int(l), Val::Int(r)) => match b.op {
                 BinOp::Eq(_) | BinOp::Ne(_)
-                    if self.program.rules == Rules::V05
+                    if self.program.rules.supports_v5()
                         && (l.abstract_interval() || r.abstract_interval()) =>
                 {
                     // A full-width result (e.g. bitwise OR) has no difference
@@ -307,7 +307,7 @@ impl Machine<'_> {
         if self.program.rules.supports_v3() {
             match name.as_str() {
                 "any"
-                    if self.program.rules == Rules::V05
+                    if self.program.rules.supports_v5()
                         && !matches!(&*m.receiver,Expr::MethodCall(w) if w.method=="windows") =>
                 {
                     return self.text_any(f, m)
@@ -326,7 +326,7 @@ impl Machine<'_> {
             return self.inherent(f, m, format!("{id}::{}", m.method), receiver);
         }
         let at = m.span();
-        if self.program.rules == Rules::V05 {
+        if self.program.rules.supports_v5() {
             if matches!(receiver, Val::Int(_))
                 && m.args.is_empty()
                 && matches!(name.as_str(), "reverse_bits" | "swap_bytes")

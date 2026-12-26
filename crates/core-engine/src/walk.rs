@@ -121,7 +121,7 @@ impl Index {
         let mut evidence = proof::Evidence::default();
         let mut todo = vec![Vec::new()];
         let mut work = 0;
-        let multi = self.rules == Rules::V05;
+        let multi = self.rules.supports_v5();
         let begin = report.diagnostics.len();
         let mut first_unknown = None;
         let mut nested = false;

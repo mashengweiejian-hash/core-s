@@ -101,11 +101,11 @@ fn execute(o: &Options, doc: &mut Value) -> Result<u8> {
     Ok(rc)
 }
 const STATUS: [&str; 4] = ["NO_REGRESSION", "REGRESSION", "INCOMPARABLE", "ERROR"];
-fn output(mut doc: Value, rc: u8, json: bool, pr: bool) -> ExitCode {
+fn output(mut doc: Value, rc: u8, json: bool, pr: bool, rules: core_engine::Rules) -> ExitCode {
     doc["status"] = json!(STATUS[rc as usize]);
     doc["schema"] = json!("core.diff.v1");
     doc["command"] = json!("diff");
-    doc["rules"] = json!("v0.5");
+    doc["rules"] = json!(rules.name());
     doc["exit_code"] = json!(rc);
     doc["includes_uncommitted"] = json!(false);
     if json {
@@ -131,8 +131,9 @@ fn strings(v: &Value) -> String {
 }
 fn terminal(doc: &Value) {
     println!(
-        "Core S | {} | v0.5 | committed files only (uncommitted changes excluded)",
-        doc["status"].as_str().unwrap_or("ERROR")
+        "Core S | {} | {} | committed files only (uncommitted changes excluded)",
+        doc["status"].as_str().unwrap_or("ERROR"),
+        doc["rules"].as_str().unwrap_or("unknown")
     );
     for side in ["base", "head"] {
         let r = &doc[side];
@@ -224,14 +225,22 @@ pub(super) fn run(o: Options) -> ExitCode {
         doc["incomplete"] = json!([why]);
         rc
     });
-    output(doc, rc, o.json, o.pr)
+    output(doc, rc, o.json, o.pr, o.rules)
 }
 pub(super) fn invalid(args: &[String]) -> ExitCode {
+    let mut selected = args.windows(2).filter(|p| p[0] == "--rules");
+    let rules = match (selected.next(), selected.next()) {
+        (Some(pair), None) => core_engine::Rules::parse(&pair[1])
+            .filter(|r| r.supports_v5())
+            .unwrap_or_default(),
+        _ => core_engine::Rules::default(),
+    };
     output(
         json!({"incomplete":["DIFF_ARGUMENT"],"records":[],"graph_complete":false}),
         3,
         args.iter().any(|s| s == "--json"),
         false,
+        rules,
     )
 }
 

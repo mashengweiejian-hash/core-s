@@ -84,6 +84,10 @@ pub fn finish(job: Session, o: &Options) -> ExitCode {
     let db = &job.analysis.database;
     let (mut code, mut body) = job.report.finish(&job.id);
     body["schema"] = json!("core.agent.v3");
+    // An explicit development request must be distinguishable from a v0.5 receipt.
+    if o.rules == core_engine::Rules::V06 {
+        body["rules"] = json!(o.rules.name());
+    }
     body["command"] = json!(o.command);
     let available = db["inventory"]["coverage"]["complete"] == true && !job.stale && code != 3;
     let mut roots = Roots::new();

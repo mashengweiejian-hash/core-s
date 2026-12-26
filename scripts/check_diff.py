@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -58,10 +59,10 @@ def main(temp):
         assert p.returncode == rc, (rc, p.returncode, p.stdout[-480:], p.stderr[-160:])
         return p.stdout
 
-    def diff(base, head, rc, cwd=app):
-        wire = invoke(["diff", "--base", base, "--head", head, "--rules", "v0.5", "--json"], rc, cwd)
+    def diff(base, head, rc, cwd=app, *, version="v0.5"):
+        wire = invoke(["diff", "--base", base, "--head", head, "--rules", version, "--json"], rc, cwd)
         d = json.loads(wire)
-        assert d["schema"] == "core.diff.v1" and d["exit_code"] == rc and not d["includes_uncommitted"]
+        assert d["rules"] == version and d["schema"] == "core.diff.v1" and d["exit_code"] == rc and not d["includes_uncommitted"]
         assert d["base"]["commit"] == base and d["head"]["commit"] == head
         print("revisions", base, head, "exit", rc, d["incomplete"], flush=True)
         return d
@@ -86,19 +87,32 @@ def main(temp):
         print(invoke(["diff", "--base", before], 1).decode())
         return
 
-    def views():
-        args = ["diff", "--base", before, "--rules", "v0.5"]
+    dev = diff(before, after, 1, version="v0.6")
+    project = runpy.run_path(str(BROKER))["diff_projection"]
+    for raw, version in ((doc, "v0.6"), (dev, "v0.5")):
+        assert rows(raw)[S]["regressions"] == ["NO_ALLOC_REMOVED"]
+        assert all(raw[side]["snapshot"] != (doc if raw is dev else dev)[side]["snapshot"]
+                   for side in ("base", "head"))
+        try:
+            project(raw, [before, after], {"symbols": {S}}, 1, version)
+        except ValueError:
+            continue
+        raise AssertionError("cross-rule diff receipt accepted")
+
+    def views(version):
+        args = ["diff", "--base", before, "--rules", version]
         pr = invoke([*args, "--pr"], 1)
         public = invoke(args, 1, cli=[sys.executable, "-B", BROKER])
+        assert json.loads(public)["rules"] == version
         for output in [pr, public]:
             assert S.encode() in output and b"NO_ALLOC_REMOVED" in output
             assert not any(v in output for v in [b"helper", b"internal", b"warning", b"snapshot",
                                                  b"package_id", b"Cargo.toml", before.encode()])
         return pr, public
 
-    original = views()
+    original = {v: views(v) for v in ("v0.5", "v0.6")}
     commit("different private names", weaker.replace("helper", "internal"))
-    assert original == views()
+    assert original == {v: views(v) for v in original}
     same = diff(before, before, 0)
     assert not rows(same)[S]["regressions"]
     stronger = commit("add and reorder", BASE.replace("no_alloc, no_panic", "no_panic, no_alloc"))

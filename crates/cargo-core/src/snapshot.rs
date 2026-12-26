@@ -44,7 +44,10 @@ fn collect(dir: &Path, target: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(
     Ok(())
 }
 
-pub struct Toolchain(Value);
+pub struct Toolchain {
+    rules: core_engine::Rules,
+    binding: Value,
+}
 impl Toolchain {
     pub fn detect(o: &Options) -> Result<Self> {
         #[cfg(windows)]
@@ -83,9 +86,7 @@ impl Toolchain {
                 || key.starts_with("CARGO_TARGET_") && key != "CARGO_TARGET_DIR"
             {
                 let raw = v.to_string_lossy();
-                if o.rules == core_engine::Rules::V05
-                    && raw.contains("test")
-                    && raw.contains("--cfg")
+                if o.rules.supports_v5() && raw.contains("test") && raw.contains("--cfg")
                     || raw.contains("feature") && raw.contains("--cfg")
                     || key == "CARGO_BUILD_TARGET"
                     || key.ends_with("WRAPPER") && !raw.is_empty()
@@ -101,10 +102,11 @@ impl Toolchain {
             digest(compiler.as_os_str().as_encoded_bytes()),
         );
         let exe = hash_file(&env::current_exe().map_err(|_| Fault("SELF"))?)?;
-        Ok(Self(
-            json!({"rules":o.rules.name(),"engine":env!("CARGO_PKG_VERSION"),"binary":exe,"compiler":digest(&version),"cargo":digest(cargo),
+        Ok(Self {
+            rules: o.rules,
+            binding: json!({"rules":o.rules.name(),"engine":env!("CARGO_PKG_VERSION"),"binary":exe,"compiler":digest(&version),"cargo":digest(cargo),
             "host":host,"cfg":digest(cfg),"flags":digest(json!(flags).to_string()),"select":o.selection()}),
-        ))
+        })
     }
 }
 
@@ -136,7 +138,7 @@ impl Project {
                     continue;
                 }
                 let data = fs::read_to_string(path).map_err(|_| Fault("CONFIG_IO"))?;
-                if tool.0["rules"] == "v0.5" && data.contains("--cfg") && data.contains("test")
+                if tool.rules.supports_v5() && data.contains("--cfg") && data.contains("test")
                     || data.contains("--cfg") && data.contains("feature")
                     || data.contains("rustc-wrapper")
                     || data.contains("rustc-workspace-wrapper")
@@ -176,15 +178,15 @@ impl Project {
                 &mut inputs,
             )?;
         }
-        let mut binding = json!({"tools":tool.0,"config":digest(json!(configs).to_string()),"units":identities,
+        let mut binding = json!({"tools":tool.binding,"config":digest(json!(configs).to_string()),"units":identities,
           "graph":self.graph,"manifests":digest(json!(manifests).to_string()),"lock":hash_file(&self.root.join("Cargo.lock"))?});
         if let Some(ref p) = self.policy {
-            binding["governance"] = p.binding(&tool.0)?;
+            binding["governance"] = p.binding(&tool.binding)?;
         }
         if !self.bindings.is_empty() {
             binding["l2_bindings"] = json!(self.bindings);
         }
-        if tool.0["rules"] == "v0.5" {
+        if tool.rules.supports_v5() {
             let mut included = BTreeSet::new();
             for path in &inputs {
                 if let Ok(data) = fs::read_to_string(path) {

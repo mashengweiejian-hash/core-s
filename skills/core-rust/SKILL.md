@@ -150,3 +150,14 @@ Use `cargo core doctor --json` for read-only discovery and `cargo core init --js
 ## Reviewing revisions with the v0.5 CLI
 
 For a local review run `cargo core diff --base main --rules v0.5`. Only committed files are compared. Never post raw JSON. For the filtered broker, select `CORE_AGENT_SCHEMA=core.diff.v1`, use an operator-owned v3 `CORE_PUBLIC_POLICY` outside the repository and run `agent.py diff --base main --head HEAD --rules v0.5`. The head pair is optional. A regression (1) may coexist with incomplete evidence. Stop on incomparable inputs (2) or tool errors (3). A clean comparison (0) gives no L2 pass. Use the [review guide](../../docs/v0.5/diff.md) for examples.
+
+## Development rules (v0.6)
+
+The M0 development CLI still defaults to v0.5. For a v3 public request, set
+`CORE_AGENT_SCHEMA=core.agent.v3` and put `--rules v0.6` last, for example
+`agent.py check --rules v0.6`. The broker requires the same rule identity in
+the private receipt and returns it in the public response. Omitting the
+option keeps the v3 broker on v0.4. Legacy brokers retain their pins.
+For the diff broker use `CORE_AGENT_SCHEMA=core.diff.v1` and specify
+`--rules v0.5` or `--rules v0.6` last. Always check and replay with the
+original rules. Refresh evidence explicitly when changing versions.

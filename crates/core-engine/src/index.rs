@@ -43,7 +43,7 @@ impl Index {
         let Ok(ast) = syn::parse_file(&source) else {
             return r.block("UNSUPPORTED_PARSE");
         };
-        if self.rules == Rules::V05 {
+        if self.rules.supports_v5() {
             if ast.shebang.is_some() {
                 return r.block("FILE_ATTRIBUTE");
             }
@@ -82,7 +82,7 @@ impl Index {
     ) {
         let krate = module.split("::").next().unwrap();
         let mut scope = Scope::default();
-        let local = self.rules == Rules::V05;
+        let local = self.rules.supports_v5();
         for item in items {
             let at = location(file, item.span());
             let block =

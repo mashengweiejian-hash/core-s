@@ -39,7 +39,7 @@ impl Machine<'_> {
 
     fn statements(&mut self, f: &Function, b: &syn::Block) -> Run {
         for (n, s) in b.stmts.iter().enumerate() {
-            if self.program.rules == Rules::V05 {
+            if self.program.rules.supports_v5() {
                 if let Some(reason) = self.program.statement_guard(f, s) {
                     return unknown(s.span(), reason);
                 }
@@ -110,7 +110,7 @@ impl Machine<'_> {
                     }
                     self.dispose(value, e.span())?;
                 }
-                Stmt::Macro(m) if self.program.rules == Rules::V05 && m.attrs.is_empty() => {
+                Stmt::Macro(m) if self.program.rules.supports_v5() && m.attrs.is_empty() => {
                     let v = self.macro_value(f, &m.mac)?;
                     if m.semi_token.is_none() && n + 1 == b.stmts.len() {
                         return Ok(v);

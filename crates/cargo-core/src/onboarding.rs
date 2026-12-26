@@ -28,7 +28,7 @@ fn channel(label: &str) -> Option<&str> {
     .then_some(label)
 }
 
-fn inspect(plan: &Plan) -> Result<Value> {
+fn inspect(plan: &Plan, rules: core_engine::Rules) -> Result<Value> {
     let doc = &plan.doc;
     let name = doc["package"]["name"]
         .as_str()
@@ -129,7 +129,7 @@ fn inspect(plan: &Plan) -> Result<Value> {
     }
     let path = lib["path"].as_str().unwrap_or("src/lib.rs");
     let survey = match manifest::local_file(&plan.dir, path) {
-        Ok(src) => core_engine::survey_library(
+        Ok(src) => core_engine::survey_library_with_rules(
             &plan.dir,
             core_engine::Unit {
                 name: unit.clone(),
@@ -138,6 +138,7 @@ fn inspect(plan: &Plan) -> Result<Value> {
                 features,
                 contract_macro: true,
             },
+            rules,
         ),
         Err(e) => {
             blockers.insert(reason(e).to_owned());
@@ -266,7 +267,7 @@ fn action(o: &Options) -> Result<Value> {
 }
 
 fn describe(plan: &Plan, o: &Options) -> Result<Value> {
-    let mut info = inspect(plan)?;
+    let mut info = inspect(plan, o.rules)?;
     let init = o.command == "init";
     info["status"] = json!(if init { "PREVIEW" } else { "INSPECTED" });
     match plan.dependency(o.sdk.as_deref()) {
@@ -279,15 +280,17 @@ fn describe(plan: &Plan, o: &Options) -> Result<Value> {
                     .push(json!("SDK_NOT_CONFIGURED"));
             }
             if init {
-                info["plan_sha256"] = json!(core_engine::digest(
-                    json!([
-                        plan.dir,
-                        plan.workspace_hash,
-                        core_engine::digest(&plan.original),
-                        patch
-                    ])
-                    .to_string()
-                ));
+                let mut identity = json!([
+                    plan.dir,
+                    plan.workspace_hash,
+                    core_engine::digest(&plan.original),
+                    patch
+                ]);
+                // Keep released v0.5 plan IDs byte-compatible. New plans are rule-bound.
+                if o.rules != core_engine::Rules::V05 {
+                    identity = json!([o.rules.name(), identity]);
+                }
+                info["plan_sha256"] = json!(core_engine::digest(identity.to_string()));
                 info["patch"] = json!(patch);
             }
         }

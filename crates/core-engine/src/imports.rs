@@ -54,7 +54,7 @@ impl Index {
     pub(super) fn bind_groups(&mut self, report: &mut Report) {
         for (module, alias, at) in std::mem::take(&mut self.leaves) {
             let parts = self.scopes[&module].aliases[&alias].clone();
-            let foreign_std = self.rules == Rules::V05
+            let foreign_std = self.rules.supports_v5()
                 && parts
                     .iter()
                     .find(|s| !s.is_empty())

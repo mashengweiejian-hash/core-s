@@ -37,7 +37,7 @@ impl Machine<'_> {
     fn input(&mut self, f: &Function, ty: &Type, key: &str) -> Run {
         let resolved = self.program.expand_type(&f.module, ty);
         let ty = resolved.as_ref().unwrap_or(ty);
-        if self.program.rules == Rules::V05 {
+        if self.program.rules.supports_v5() {
             let data = match ty {
                 Type::Reference(r) if r.mutability.is_none() => r.elem.as_ref(),
                 other => other,
@@ -58,7 +58,7 @@ impl Machine<'_> {
                 return self.record_input(f, &r.elem, key)
             }
             Type::Reference(r) if r.mutability.is_none() => {
-                if self.program.rules == Rules::V05
+                if self.program.rules.supports_v5()
                     && matches!(r.elem.as_ref(),Type::Path(p) if p.path.is_ident("str"))
                 {
                     return Ok(Val::Text(None));
@@ -146,7 +146,7 @@ impl Machine<'_> {
         if self.program.mixed.is_some() {
             self.s.checked.insert(id.into());
         }
-        if self.program.rules == Rules::V05 {
+        if self.program.rules.supports_v5() {
             if let Some(reason) = self.program.local_guard(f) {
                 self.s.stack.push(id.into());
                 return unknown(at, reason);
@@ -217,7 +217,7 @@ impl Machine<'_> {
                     let key = p.ident.to_string();
                     let val = if let Some(a) = &args {
                         let mut v = a[i].clone();
-                        if self.program.rules == Rules::V05 {
+                        if self.program.rules.supports_v5() {
                             let expanded = self.program.expand_type(&f.module, &t.ty);
                             if let (Val::Int(n), Type::Path(p)) =
                                 (&v, expanded.as_ref().unwrap_or(&t.ty))
@@ -339,7 +339,7 @@ impl Machine<'_> {
             }
             return Ok(Val::sum(tag, value));
         }
-        if self.program.rules == Rules::V05 {
+        if self.program.rules.supports_v5() {
             if let Some(v) = self.endian_call(&p.path, &args, c.span())? {
                 return Ok(v);
             }
