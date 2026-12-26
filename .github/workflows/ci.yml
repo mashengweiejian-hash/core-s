@@ -1,120 +1,40 @@
-name: Fast contracts
-
+name: RC 3 preflight - Linux P3 and Cargo lock
 on:
   push:
-  pull_request:
-  workflow_dispatch:
-
+    branches: [dev/v0.6-rc3-preflight]
 permissions:
   contents: read
-
-env:
-  PYTHONUTF8: '1'
-  PYTHONDONTWRITEBYTECODE: '1'
-  CARGO_TERM_COLOR: never
-
 jobs:
-  plan:
+  p3:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
-    outputs:
-      run: ${{ steps.paths.outputs.run }}
-      matrix: ${{ steps.paths.outputs.matrix }}
-      packages: ${{ steps.paths.outputs.packages }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check links and select affected crates and consumers
-        id: paths
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 -B scripts/fast_ci.py plan
-
-  fast:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    name: ${{ matrix.task }} / ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 5
     env:
-      PACKAGES: ${{ needs.plan.outputs.packages }}
-      TASK: ${{ matrix.task }}
-      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+      RUSTUP_TOOLCHAIN: '1.101.0'
+      PYTHONDONTWRITEBYTECODE: '1'
+      CARGO_TERM_COLOR: never
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-      - name: Run selected fast gate
-        if: runner.os != 'Windows' || matrix.task != 'diff'
+      - name: P3 native controls and Cargo lock observation
         shell: bash
-        run: '"$PY" -B scripts/fast_ci.py "$TASK"'
-      - name: Run Git comparisons with the native linker in the isolated test account
-        if: runner.os == 'Windows' && matrix.task == 'diff'
-        shell: pwsh
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw 'MSVC installation missing' }
-          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
-          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
-          $env:PATH = "$bin;" + $env:PATH
-          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
-          & python -Bu scripts/fast_ci.py diff
-
-  release-bundle:
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: Core S v')
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    env:
-      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Prepare locked dependencies
-        run: "$PY -B scripts/ci.py prepare"
-      - name: Build the native CLI from the pushed commit
-        run: "$PY -B scripts/ci.py install"
-      - name: Check version and the packaged SDK consumer
         run: |
           set -euo pipefail
-          cargo core --version
-          "$PY" -B scripts/package_check.py
-      - name: Exercise invoice-import and verify both native installers
-        if: runner.os != 'Windows'
-        run: "$PY -Bu scripts/release.py"
-      - name: Bind the native x64 linker before entering the private test account
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw 'MSVC installation missing' }
-          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
-          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
-          $env:PATH = "$bin;" + $env:PATH
-          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
-          & python -Bu scripts/release.py
-      - name: Preserve verified host bundle for release review
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          rustc -vV
+          cargo -V
+          cargo -V | grep '^cargo 1\.101\.0 '
+          curl -fsSL --proto '=https' --retry 2 --max-time 45 -o "$RUNNER_TEMP/upstream.crate" https://static.crates.io/crates/pkg-config/pkg-config-0.3.34.crate
+          python3 -Bu .github/workflows/v06/unix/p3.py "$RUNNER_TEMP/upstream.crate" p3 | tee "$RUNNER_TEMP/p3.txt"
+          grep -Fx 'target/debug/.cargo-lock True' "$RUNNER_TEMP/p3.txt"
+          cat p3/receipt.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
         with:
-          name: cargo-core-${{ runner.os }}
-          if-no-files-found: error
+          name: p3-linux-preflight
           path: |
-            ${{ runner.temp }}/native-release/bundle
-            ${{ runner.temp }}/native-release/receipt.json
+            p3/results.csv
+            p3/receipt.json
+          if-no-files-found: error
+          retention-days: 14
