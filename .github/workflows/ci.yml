@@ -34,21 +34,26 @@ jobs:
           persist-credentials: false
       - name: Require the approved parent, product tree and workflow-only delta
         working-directory: ctl
+        env:
+          CORE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
+          echo "CORE_RUNNER_ENVIRONMENT=$CORE_RUNNER_ENVIRONMENT" >> "$GITHUB_ENV"
+          "$PY" -Bu .github/workflows/v06/common/public_step.py preflight bash -euo pipefail -s <<'CHECK'
           set -euo pipefail
           test "$GITHUB_RUN_ATTEMPT" = 1
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^)" = "$PRODUCT"
           test "$(git rev-parse "$PRODUCT^{tree}")" = 625c34bb256d0d95f7e6f504e434e6384f1e340c
           git diff --name-only --no-renames "$PRODUCT" HEAD > "$RUNNER_TEMP/delta"
-          printf '%s\n' .github/workflows/ci.yml .github/workflows/v06/{common/{barrier.py,darwin.json,evidence.py,freeze.py,inputs.json,p2.py,public97.py,run.py},cost/formal.py,native/{probe,run}.py,unix/{allow-v05.json,delta-v04.json,legacy.py,p3.py,rows-v03.json}} | diff -u - "$RUNNER_TEMP/delta"
+          printf '%s\n' .github/workflows/{ci.yml,clippy-short.yml} .github/workflows/v06/{common/{barrier.py,darwin.json,diagnostics.py,evidence.py,freeze.py,inputs.json,p2.py,public97.py,public_step.py,run.py,short.py,test_public_step.py},cost/formal.py,native/{probe,run}.py,unix/{allow-v05.json,delta-v04.json,legacy.py,p3.py,rows-v03.json}} | diff -u - "$RUNNER_TEMP/delta"
           git -c core.autocrlf=false worktree add --detach ../product "$PRODUCT"
+          CHECK
       - name: Prepare stable and locked dependencies
         working-directory: product
-        run: '"$PY" -Bu scripts/ci.py prepare'
+        run: '"$PY" -Bu ../ctl/.github/workflows/v06/common/public_step.py prepare "$PY" -Bu scripts/ci.py prepare'
       - name: G0 native build and content locks
         working-directory: product
-        run: '"$PY" -Bu ../ctl/.github/workflows/v06/common/freeze.py build ../work'
+        run: '"$PY" -Bu ../ctl/.github/workflows/v06/common/public_step.py build "$PY" -Bu ../ctl/.github/workflows/v06/common/freeze.py build ../work'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: g0-${{ runner.os }}
@@ -58,7 +63,7 @@ jobs:
       - name: Wait for both native receipts
         env:
           GH_TOKEN: ${{ github.token }}
-        run: '"$PY" -Bu ctl/.github/workflows/v06/common/barrier.py'
+        run: '"$PY" -Bu ctl/.github/workflows/v06/common/public_step.py barrier "$PY" -Bu ctl/.github/workflows/v06/common/barrier.py'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: g0-*
@@ -67,9 +72,10 @@ jobs:
       - name: Bind both native jobs and the local ARM64 lock
         working-directory: product
         run: |
-          set -euo pipefail
+          "$PY" -Bu ../ctl/.github/workflows/v06/common/public_step.py seal bash -euo pipefail -s <<'SEAL'
           cp ../ctl/.github/workflows/v06/common/darwin.json ../inbox/
           "$PY" -Bu ../ctl/.github/workflows/v06/common/freeze.py seal ../work ../inbox
+          SEAL
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: seal-${{ runner.os }}
@@ -79,12 +85,14 @@ jobs:
       - name: Linux GNU native RC
         if: runner.os == 'Linux'
         working-directory: product
-        run: '"$PY" -Bu ../ctl/.github/workflows/v06/common/run.py ../work ../observations'
+        run: '"$PY" -Bu ../ctl/.github/workflows/v06/common/public_step.py suite "$PY" -Bu ../ctl/.github/workflows/v06/common/run.py ../work ../observations'
       - name: Windows MSVC native RC
         if: runner.os == 'Windows'
         working-directory: product
         shell: pwsh
         run: |
+          $script = @'
+          $ErrorActionPreference = 'Stop'
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
           $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vs) { throw 'MSVC installation missing' }
@@ -95,13 +103,25 @@ jobs:
           if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
           & python -Bu ../ctl/.github/workflows/v06/common/run.py ../work ../observations
           exit $LASTEXITCODE
+          '@
+          & python -Bu ../ctl/.github/workflows/v06/common/public_step.py suite pwsh -NoProfile -NonInteractive -Command $script
+          exit $LASTEXITCODE
       - name: Seal structured public evidence
         if: always() && hashFiles('ctl/.github/workflows/v06/common/evidence.py') != ''
-        run: '"$PY" -Bu ctl/.github/workflows/v06/common/evidence.py'
+        run: '"$PY" -Bu ctl/.github/workflows/v06/common/public_step.py export "$PY" -Bu ctl/.github/workflows/v06/common/evidence.py'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: proof-${{ runner.os }}
           path: proof
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Archive sanitized failure text independently of structured evidence
+        if: always() && hashFiles('diagnostics/*.log') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: diagnostics-${{ runner.os }}
+          path: diagnostics/*.log
           if-no-files-found: error
           retention-days: 14
