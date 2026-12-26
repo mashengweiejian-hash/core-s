@@ -36,6 +36,8 @@ struct Ledger {
 #[derive(Default)]
 pub struct Analysis {
     pub database: Value,
+    /// Current index visibility is independent of whether a proof can be published.
+    pub public_symbols: BTreeSet<String>,
     pub root_ids: BTreeSet<String>,
     pub stats: Value,
 }
@@ -90,6 +92,15 @@ impl Pass {
 impl Index {
     pub(super) fn certify(&self, prior: &Value, r: &mut Report) -> Analysis {
         let nodes = self.nodes();
+        let public_symbols = if self.rules == Rules::V06 {
+            nodes
+                .iter()
+                .filter(|(_, node)| node.summary["visibility"] == "pub")
+                .map(|(id, _)| id.clone())
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
         let old: Ledger = serde_json::from_value(prior["ledger"].clone()).unwrap_or_default();
         let inputs: BTreeMap<_, _> = nodes
             .iter()
@@ -218,6 +229,7 @@ impl Index {
             }
             return Analysis {
                 root_ids,
+                public_symbols,
                 database: json!({"symbols":rows,"inventory":index}),
                 stats,
             };
@@ -225,6 +237,7 @@ impl Index {
         if !pass.failed.is_empty() {
             return Analysis {
                 root_ids,
+                public_symbols,
                 database: Value::Null,
                 stats,
             };
@@ -237,6 +250,7 @@ impl Index {
         let symbols = summaries(nodes, &ledger);
         Analysis {
             root_ids,
+            public_symbols,
             database: json!({"ledger":ledger,"symbols":symbols}),
             stats,
         }

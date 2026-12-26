@@ -71,6 +71,11 @@ impl Machine<'_> {
             if let Type::Path(p) = base {
                 if let Ok(id) = self.program.resolve(&f.module, &p.path) {
                     if matches!(self.managed(&id), Some((_, None))) {
+                        if matches!(ty, Type::Reference(r) if r.mutability.is_some())
+                            && self.scalar_record(&id)
+                        {
+                            return self.record_input(f, base, key);
+                        }
                         return self.data_input(&id, key, borrowed, ty.span());
                     }
                 }

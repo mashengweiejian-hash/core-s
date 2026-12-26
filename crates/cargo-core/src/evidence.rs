@@ -89,7 +89,7 @@ pub fn finish(job: Session, o: &Options) -> ExitCode {
         body["rules"] = json!(o.rules.name());
     }
     if o.public_scope {
-        body["public_symbols"] = crate::public_scope(db);
+        body["public_symbols"] = json!(job.analysis.public_symbols);
     }
     body["command"] = json!(o.command);
     let available = db["inventory"]["coverage"]["complete"] == true && !job.stale && code != 3;

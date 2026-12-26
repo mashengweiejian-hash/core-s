@@ -171,20 +171,6 @@ impl Session {
     }
 }
 
-// The broker intersects an external allow-list with this snapshot. A renamed
-// or newly private target must not survive in query, impact or diagnostics.
-fn public_scope(db: &Value) -> Value {
-    Value::Array(
-        db["symbols"]
-            .as_object()
-            .into_iter()
-            .flatten()
-            .filter(|(_, row)| row["visibility"] == "pub")
-            .map(|(name, _)| json!(name))
-            .collect(),
-    )
-}
-
 fn main() -> ExitCode {
     #[cfg(windows)]
     native::dispatch();
@@ -236,7 +222,7 @@ fn main() -> ExitCode {
         body["rules"] = json!(o.rules.name());
     }
     if o.public_scope {
-        body["public_symbols"] = public_scope(&job.analysis.database);
+        body["public_symbols"] = json!(job.analysis.public_symbols);
     }
     body["command"] = json!(o.command);
     if job.stale {

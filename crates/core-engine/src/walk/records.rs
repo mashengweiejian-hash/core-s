@@ -1,6 +1,7 @@
 //! Typed leaf coordinates, rooted at the unique record passed by &mut.
 //! Parent writes first evaluate all RHS leaves and then replace the subtree.
 use super::*;
+use crate::layout::Field;
 use syn::{ExprField, Member};
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Record(BTreeMap<String, (String, Val)>, String, String);
@@ -37,6 +38,56 @@ impl Record {
     }
 }
 impl Machine<'_> {
+    // Preserve the versioned leaf model for &mut records. A flattened
+    // replacement may bypass drop glue, so check every reachable layout,
+    // including nested fields, against the exact record representation.
+    pub(super) fn scalar_record(&self, root: &str) -> bool {
+        let mut work = vec![root.to_owned()];
+        let mut seen = BTreeSet::new();
+        while let Some(id) = work.pop() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let (Some(layout), Some(fields), Some((module, _))) = (
+                self.program.local.layouts.get(&id),
+                self.program.records.get(&id),
+                id.rsplit_once("::"),
+            ) else {
+                return false;
+            };
+            if layout.release
+                || layout.custom
+                || !layout.variants.is_empty()
+                || fields.len() != layout.fields.len()
+            {
+                return false;
+            }
+            for (name, kind) in &layout.fields {
+                let Some(spelling) = fields.get(name) else {
+                    return false;
+                };
+                match kind {
+                    Field::Scalar(ty)
+                        if spelling == ty && (ty == "bool" || Num::named(ty, "leaf").is_some()) =>
+                    {
+                        ()
+                    }
+                    Field::Local(child)
+                        if syn::parse_str(spelling)
+                            .ok()
+                            .and_then(|p| self.program.resolve(module, &p).ok())
+                            .as_ref()
+                            == Some(child) =>
+                    {
+                        work.push(child.clone());
+                    }
+                    _ => return false,
+                }
+            }
+        }
+        true
+    }
+
     pub(super) fn record_input(&mut self, f: &Function, ty: &Type, key: &str) -> Run {
         let Type::Path(t) = ty else {
             return unknown(ty.span(), "RECORD_TYPE");

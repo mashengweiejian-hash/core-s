@@ -299,3 +299,31 @@ fn panic_with_an_unpaid_resource_requires_a_reachable_witness() {
         "",
     );
 }
+
+#[test]
+fn mutable_nested_fields_retain_versions_but_not_across_writes_or_destructors() {
+    let declarations = "struct Cell { count:u8 } struct Pair { left:Cell, right:Cell }";
+    let check = |extra: &str, body: &str, code, why: &str| {
+        probe(&format!("{declarations} {extra}
+            #[core_contracts::contract(no_alloc,no_panic)] pub fn work(pair:&mut Pair) {{ {body} }}"),
+            code, why);
+    };
+    check(
+        "",
+        "if pair.left.count < 255 { pair.right.count=255; let _=pair.left.count+1; }",
+        0,
+        "",
+    );
+    check(
+        "",
+        "if pair.left.count < 255 { pair.left.count=255; let _=pair.left.count+1; }",
+        1,
+        "OVERFLOW",
+    );
+    check(
+        "impl Drop for Cell { fn drop(&mut self) { panic!() } }",
+        "pair.left=Cell{count:1};",
+        2,
+        "BORROWED_REPLACEMENT",
+    );
+}

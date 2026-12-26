@@ -191,7 +191,7 @@ impl Index {
             let drops: Vec<_> = self.drops.keys().collect();
             digest(
                 json!([
-                    "iterators-v2+environment-v1+panic-format-v1+float-v1+bits-v1+copy-pattern-v1+aliases-v2+residual-v2+resource-panic-v2",
+                    "iterators-v2+environment-v1+panic-format-v1+float-v1+bits-v1+copy-pattern-v1+aliases-v2+residual-v2+resource-panic-v2+record-projection-v2",
                     types,
                     scopes,
                     packages,
