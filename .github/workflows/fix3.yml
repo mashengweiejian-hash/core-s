@@ -1,0 +1,94 @@
+name: RC-Fix3 public preflight
+on:
+  push:
+    branches: [dev/v0.6-rc-fix3]
+permissions:
+  contents: read
+env:
+  PRODUCT: 5c0f7dd878d71196e7fb3553307ce77418f2a650
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  RUSTUP_TOOLCHAIN: '1.101.0'
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  history:
+    if: github.repository == 'mashengweiejian-hash/core-s'
+    strategy:
+      fail-fast: false
+      matrix:
+        rule: [v0.1, v0.2, v0.3, v0.4, v0.5, v0.6]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify product and build a native offline CLI
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$PRODUCT"
+          git diff --exit-code "$PRODUCT" HEAD -- . ':!.github/workflows/'
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          rustc -vV | tee "$RUNNER_TEMP/rustc"
+          grep -Fx 'release: 1.101.0' "$RUNNER_TEMP/rustc"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$RUNNER_TEMP/rustc"
+          cargo -V
+          cargo fetch --locked
+          cargo build --release --frozen -p cargo-core
+      - name: Compare one frozen public history
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          CORE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          RULE: ${{ matrix.rule }}
+        run: python3 -Bu .github/workflows/fix3/history.py "$RULE" target/release/cargo-core
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: history-${{ matrix.rule }}
+          path: |
+            receipts/
+            diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
+
+  gates:
+    if: github.repository == 'mashengweiejian-hash/core-s'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Pin host and prefetch the workspace
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$PRODUCT"
+          git diff --exit-code "$PRODUCT" HEAD -- . ':!.github/workflows/'
+          rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy --no-self-update
+          rustc -vV
+          cargo -V
+          cargo clippy -V
+          "$PY" -c "import subprocess,sys; v=subprocess.check_output(['rustc','-vV'],text=True); assert 'release: 1.101.0' in v and 'host: '+{'linux':'x86_64-unknown-linux-gnu','win32':'x86_64-pc-windows-msvc'}[sys.platform] in v"
+          cargo fetch --locked
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --frozen -- -D warnings
+      - run: cargo test --frozen -p core-engine
+      - name: Compare 72 and 199 rows in two rounds
+        run: '"$PY" -Bu .github/workflows/fix3/gates.py'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gates-${{ runner.os }}
+          path: receipts/gates.json
+          if-no-files-found: error
+          retention-days: 14
