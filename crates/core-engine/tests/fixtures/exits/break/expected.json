@@ -1,0 +1,20 @@
+{
+  "id": "exits/break",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "PANIC",
+      "reason": "EXPLICIT_PANIC",
+      "path_prefix": [
+        "sample::run",
+        "sample::Fuse::<Drop>",
+        "if@18=true",
+        "drop sample::Step",
+        "if@18=false",
+        "drop sample::Fuse"
+      ]
+    }
+  ]
+}

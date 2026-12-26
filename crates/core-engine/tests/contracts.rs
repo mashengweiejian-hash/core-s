@@ -19,6 +19,7 @@ const GROUPS: [&str; 7] = [
     "resource",
 ];
 const BINDINGS: [&str; 4] = ["concrete", "qualified", "shadowing", "impl-set"];
+const DESTRUCTION: [&str; 4] = ["moves", "overwrite", "exits", "drop"];
 const LINKS: &str = "../../crates/core-engine/tests/fixtures";
 
 #[derive(Deserialize)]
@@ -169,7 +170,7 @@ fn run(dir: &Path) -> Value {
         let (group, _) = id.split_once('/').unwrap();
         let legacy = GROUPS.contains(&group);
         assert!(
-            legacy || BINDINGS.contains(&group),
+            legacy || BINDINGS.contains(&group) || DESTRUCTION.contains(&group),
             "unknown fixture group {group}"
         );
         inherited += usize::from(legacy);
@@ -213,7 +214,7 @@ fn run(dir: &Path) -> Value {
             }));
         }
     }
-    for group in GROUPS.into_iter().chain(BINDINGS) {
+    for group in GROUPS.into_iter().chain(BINDINGS).chain(DESTRUCTION) {
         for status in ["PASS", "REJECT", "UNKNOWN"] {
             assert!(
                 coverage.contains(&(group, status.into())),
@@ -389,3 +390,33 @@ fn wrong_diagnostic_fails() {
 
 #[path = "bindings/cases.rs"]
 mod bindings;
+
+#[path = "destruction/cases.rs"]
+mod destruction;
+
+fn run_native(dir: &Path, stem: &str, source: String) {
+    use std::process::Command;
+
+    let input = dir.join(format!("{stem}.rs"));
+    let exe = dir.join(format!("{stem}{}", std::env::consts::EXE_SUFFIX));
+    fs::write(&input, source).unwrap();
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let compiled = Command::new(rustc)
+        .args(["--edition=2021", "--test"])
+        .arg(input)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    let tested = Command::new(exe).output().unwrap();
+    assert!(
+        tested.status.success(),
+        "{}",
+        String::from_utf8_lossy(&tested.stdout)
+    );
+}

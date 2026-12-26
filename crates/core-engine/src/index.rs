@@ -321,12 +321,26 @@ impl Index {
                                 key.rsplit("::").next() == Some(alias.as_str())
                                     && !self.units[krate].deps.contains_key(&alias)
                             });
+                        // Importing the exact prelude Drop trait again does not
+                        // shadow it. Other aliases still need ordinary resolution.
+                        let same_drop = self.rules == Rules::V06
+                            && !reexport
+                            && alias == "Drop"
+                            && !self.units[krate].deps.contains_key(&alias)
+                            && matches!(
+                                parts.join("::").trim_start_matches("::"),
+                                "std::ops::Drop" | "core::ops::Drop"
+                            );
                         // The standard str module occupies no primitive type binding.
                         let text_module = local
                             && alias == "str"
                             && matches!(parts.join("::").as_str(), "std::str" | "core::str")
                             && !self.units[krate].deps.contains_key(&parts[0]);
-                        if (reserved(&alias) && !same_dep && !same_builtin && !text_module)
+                        if (reserved(&alias)
+                            && !same_dep
+                            && !same_builtin
+                            && !same_drop
+                            && !text_module)
                             || scope.locals.contains(&alias)
                             || scope.aliases.insert(alias.clone(), parts).is_some()
                         {

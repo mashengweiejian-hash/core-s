@@ -1,15 +1,7 @@
 {
   "id": "impl-set/destructor",
   "root": "sample::run",
-  "status": "UNKNOWN",
-  "exit": 2,
-  "diagnostics": [
-    {
-      "code": "UNKNOWN",
-      "reason": "CUSTOM_DROP",
-      "path_prefix": [
-        "sample::run"
-      ]
-    }
-  ]
+  "status": "PASS",
+  "exit": 0,
+  "diagnostics": []
 }

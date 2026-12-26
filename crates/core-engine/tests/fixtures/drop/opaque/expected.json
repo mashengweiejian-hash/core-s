@@ -1,0 +1,17 @@
+{
+  "id": "drop/opaque",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "MACRO_BINDING",
+      "path_prefix": [
+        "sample::run",
+        "sample::Unmodeled::<Drop>",
+        "drop sample::Unmodeled"
+      ]
+    }
+  ]
+}

@@ -38,6 +38,9 @@ impl Machine<'_> {
         let Val::Sum(tag, inner) = receiver else {
             return unknown(at, "SUM_RECEIVER");
         };
+        if self.program.rules == Rules::V06 && self.movable(&inner) {
+            return unknown(at, "OWNED_SUM");
+        }
         let arg = &m.args[0];
         let op = m.method.to_string();
         let apply = match (op.as_str(), tag) {

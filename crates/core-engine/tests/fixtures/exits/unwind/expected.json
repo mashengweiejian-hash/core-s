@@ -1,0 +1,15 @@
+{
+  "id": "exits/unwind",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNMODELED_UNWIND",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

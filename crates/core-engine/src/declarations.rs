@@ -42,7 +42,14 @@ impl Index {
                 r.issue("UNKNOWN", "UNRESOLVED_STATE_ENUM", &id, at, &[]);
                 continue;
             };
-            if self.peripheral.contains(&key) {
+            // Resource state is a tag, never a second owner or a hidden destructor.
+            if self.peripheral.contains(&key)
+                || self
+                    .local
+                    .layouts
+                    .get(&key)
+                    .is_some_and(|layout| layout.managed)
+            {
                 r.issue("UNKNOWN", "UNRESOLVED_STATE_ENUM", &id, at, &[]);
                 continue;
             }
@@ -61,9 +68,14 @@ impl Index {
                         parts = target.clone();
                     }
                 }
-                let path = parts.join("::");
-                if let Ok(id) = self.resolve(module, &t.path) {
-                    if self.mixed.is_some()
+                let path = if self.rules == Rules::V06 {
+                    self.trait_spelling(module, tr).unwrap_or_default()
+                } else {
+                    parts.join("::")
+                };
+                if let Some(id) = self.impl_target(module, &t.path) {
+                    if self.rules != Rules::V06
+                        && self.mixed.is_some()
                         && !self.resources.contains_key(&id)
                         && matches!(
                             path.trim_start_matches("::"),
@@ -89,6 +101,18 @@ impl Index {
                             | "core::marker::Copy" | "core::clone::Clone" => {
                                 r.issue("RESOURCE_COPY", "Copy/Clone implementation", &id, at, &[]);
                                 continue;
+                            }
+                            "Drop" | "std::ops::Drop" | "core::ops::Drop"
+                                if self.rules == Rules::V06 =>
+                            {
+                                if !self.drops.contains_key(&id)
+                                    && id.split("::").next() == module.split("::").next()
+                                {
+                                    if let Some(body) = layout::drop_function(module, file, i) {
+                                        self.drops.insert(id, body);
+                                        continue;
+                                    }
+                                }
                             }
                             "Drop" | "std::ops::Drop" | "core::ops::Drop"
                                 if i.items.len() == 1 && i.generics.params.is_empty() =>

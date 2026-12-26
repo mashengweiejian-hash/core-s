@@ -1,6 +1,6 @@
 {
-  "cases": 49,
-  "evaluations": 121,
+  "cases": 68,
+  "evaluations": 140,
   "failed": 0,
   "level": "engine L1",
   "manifest": "../../crates/core-engine/tests/fixtures/manifest.json",
@@ -1503,6 +1503,277 @@
     {
       "diagnostics": [
         {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::Fuse::<Drop>",
+            "field sample::Message::Broken.0",
+            "drop sample::Fuse"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/drop/active/expected.json",
+      "id": "drop/active",
+      "input": "../../crates/core-engine/tests/fixtures/drop/active/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "ALLOC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::Reserve::<Drop>",
+            "::std::boxed::Box::new",
+            "drop sample::Reserve"
+          ],
+          "reason": "EXPLICIT_HEAP_REQUEST",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/drop/allocate/expected.json",
+      "id": "drop/allocate",
+      "input": "../../crates/core-engine/tests/fixtures/drop/allocate/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run"
+          ],
+          "reason": "UNMODELED_TYPE_OR_DROP",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/drop/foreign-variant/expected.json",
+      "id": "drop/foreign-variant",
+      "input": "../../crates/core-engine/tests/fixtures/drop/foreign-variant/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/drop/heap/expected.json",
+      "id": "drop/heap",
+      "input": "../../crates/core-engine/tests/fixtures/drop/heap/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/drop/inactive/expected.json",
+      "id": "drop/inactive",
+      "input": "../../crates/core-engine/tests/fixtures/drop/inactive/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run",
+            "sample::Unmodeled::<Drop>",
+            "drop sample::Unmodeled"
+          ],
+          "reason": "MACRO_BINDING",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/drop/opaque/expected.json",
+      "id": "drop/opaque",
+      "input": "../../crates/core-engine/tests/fixtures/drop/opaque/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "MUST_EXIT",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "ticket = sample::Ticket#0:Open",
+            "run exit normal",
+            "drop sample::Ticket#0",
+            "sample::Ticket#0:Open expected {\"Closed\"}"
+          ],
+          "reason": "UNPAID_AT_DROP",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/drop/unpaid/expected.json",
+      "id": "drop/unpaid",
+      "input": "../../crates/core-engine/tests/fixtures/drop/unpaid/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::Fuse::<Drop>",
+            "if@18=true",
+            "drop sample::Step",
+            "if@18=false",
+            "drop sample::Fuse"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/exits/break/expected.json",
+      "id": "exits/break",
+      "input": "../../crates/core-engine/tests/fixtures/exits/break/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/exits/loop/expected.json",
+      "id": "exits/loop",
+      "input": "../../crates/core-engine/tests/fixtures/exits/loop/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::Fuse::<Drop>",
+            "flag=true",
+            "if@12=true",
+            "return@14 normal",
+            "drop sample::Fuse"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/exits/return/expected.json",
+      "id": "exits/return",
+      "input": "../../crates/core-engine/tests/fixtures/exits/return/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::Fuse::<Drop>",
+            "?@16 Err",
+            "drop sample::Fuse"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/exits/try/expected.json",
+      "id": "exits/try",
+      "input": "../../crates/core-engine/tests/fixtures/exits/try/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run"
+          ],
+          "reason": "UNMODELED_UNWIND",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/exits/unwind/expected.json",
+      "id": "exits/unwind",
+      "input": "../../crates/core-engine/tests/fixtures/exits/unwind/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
           "code": "UNKNOWN",
           "evidence": "incomplete",
           "path": [
@@ -1524,18 +1795,8 @@
       "status": "UNKNOWN"
     },
     {
-      "diagnostics": [
-        {
-          "code": "UNKNOWN",
-          "evidence": "incomplete",
-          "path": [
-            "sample::run"
-          ],
-          "reason": "CUSTOM_DROP",
-          "symbol": "sample::run"
-        }
-      ],
-      "exit": 2,
+      "diagnostics": [],
+      "exit": 0,
       "expected": "../../crates/core-engine/tests/fixtures/impl-set/destructor/expected.json",
       "id": "impl-set/destructor",
       "input": "../../crates/core-engine/tests/fixtures/impl-set/destructor/input.rs",
@@ -1544,7 +1805,7 @@
         "sample::run"
       ],
       "rules": "v0.6",
-      "status": "UNKNOWN"
+      "status": "PASS"
     },
     {
       "diagnostics": [
@@ -1886,6 +2147,159 @@
       "expected": "../../crates/core-engine/tests/fixtures/inventory/opaque-receiver/expected.json",
       "id": "inventory/opaque-receiver",
       "input": "../../crates/core-engine/tests/fixtures/inventory/opaque-receiver/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run"
+          ],
+          "reason": "PARTIAL_MOVE",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/moves/partial/expected.json",
+      "id": "moves/partial",
+      "input": "../../crates/core-engine/tests/fixtures/moves/partial/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::Fuse::<Drop>",
+            "drop sample::Step",
+            "drop sample::Fuse"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/moves/reverse/expected.json",
+      "id": "moves/reverse",
+      "input": "../../crates/core-engine/tests/fixtures/moves/reverse/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::Fuse::<Drop>",
+            "drop sample::Fuse"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/moves/temporary/expected.json",
+      "id": "moves/temporary",
+      "input": "../../crates/core-engine/tests/fixtures/moves/temporary/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/moves/wild-place/expected.json",
+      "id": "moves/wild-place",
+      "input": "../../crates/core-engine/tests/fixtures/moves/wild-place/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "ALLOC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::Reserve::<Drop>",
+            "::std::boxed::Box::new",
+            "drop sample::Pair",
+            "field sample::Pair.z",
+            "drop sample::Step",
+            "field sample::Pair.a",
+            "drop sample::Reserve"
+          ],
+          "reason": "EXPLICIT_HEAP_REQUEST",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/overwrite/field-allocation/expected.json",
+      "id": "overwrite/field-allocation",
+      "input": "../../crates/core-engine/tests/fixtures/overwrite/field-allocation/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run"
+          ],
+          "reason": "UNPROVEN_HEAP_DROP",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/overwrite/foreign-element/expected.json",
+      "id": "overwrite/foreign-element",
+      "input": "../../crates/core-engine/tests/fixtures/overwrite/foreign-element/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/overwrite/safe/expected.json",
+      "id": "overwrite/safe",
+      "input": "../../crates/core-engine/tests/fixtures/overwrite/safe/input.rs",
       "matched": true,
       "roots": [
         "sample::run"

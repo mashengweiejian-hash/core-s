@@ -1,10 +1,22 @@
-//! Admit only local, non-generic, scalar layouts and fieldless enums.
+//! Preserve the scalar-only v0.5 model. Delay v0.6 layouts until all imports resolve.
 //! Classify all trait impls first, independently of item order.
 use super::*;
 use syn::{Fields, PathArguments, Type};
 impl Index {
     pub(super) fn nominal_enum(&mut self, module: &str, e: &syn::ItemEnum) {
         let id = format!("{module}::{}", e.ident);
+        if self.rules == Rules::V06 {
+            // Imports can refer to variants before we know their field effects.
+            // A rejected declaration loses these tags at check_inventory.
+            self.enums.insert(
+                id.clone(),
+                e.variants.iter().map(|v| v.ident.to_string()).collect(),
+            );
+            self.local
+                .declarations
+                .insert(id, layout::Declaration::Enum(e.clone()));
+            return;
+        }
         let simple = e.variants.iter().all(|v| {
             v.fields.is_empty() && v.discriminant.as_ref().is_none_or(|(_,expr)|{
                 matches!(expr,syn::Expr::Lit(l) if matches!(l.lit,syn::Lit::Int(_)))
@@ -23,6 +35,12 @@ impl Index {
 
     pub(super) fn nominal_struct(&mut self, module: &str, s: &syn::ItemStruct) {
         let id = format!("{module}::{}", s.ident);
+        if self.rules == Rules::V06 {
+            self.local
+                .declarations
+                .insert(id, layout::Declaration::Struct(s.clone()));
+            return;
+        }
         let scalar = s.fields.iter().all(|f| {
             let Type::Path(t) = &f.ty else { return false };
             t.qself.is_none()
@@ -59,6 +77,10 @@ impl Index {
         }
     }
     pub(super) fn classify_receivers(&mut self) {
+        if self.rules == Rules::V06 {
+            self.bind_layouts();
+            return;
+        }
         for (module, _, i) in &self.impls {
             let Type::Path(p) = i.self_ty.as_ref() else {
                 continue;
@@ -72,19 +94,6 @@ impl Index {
                 continue;
             }
             if let Some((_, tr, _)) = &i.trait_ {
-                if self.rules == Rules::V06 {
-                    // An alias for Drop or Deref is just as significant as a bare spelling.
-                    let spelling = self.trait_spelling(module, tr);
-                    let reason = match spelling.as_deref().and_then(|p| p.rsplit("::").next()) {
-                        Some("Drop") => "CUSTOM_DROP",
-                        Some("Deref" | "DerefMut") => "UNMODELED_DEREF",
-                        None => "UNMODELED_TRAIT_IMPL",
-                        _ => continue,
-                    };
-                    self.local.plain.remove(&id);
-                    self.local.traits.insert(id, reason);
-                    continue;
-                }
                 self.local.plain.remove(&id);
                 if tr.segments.last().is_some_and(|s| s.ident == "Drop") {
                     self.local.traits.insert(id, "CUSTOM_DROP");

@@ -34,7 +34,14 @@ impl Machine<'_> {
         unknown(e.span(), "DYNAMIC_RANGE")
     }
     pub(super) fn borrow_view(&mut self, f: &Function, e: &Expr) -> Run {
+        if let Some(id) = self.data_place(e) {
+            return Ok(Val::Loan(id));
+        }
         match self.eval(f, e)? {
+            Val::Data(i) => {
+                self.s.temps.push(Val::Data(i));
+                Ok(Val::Loan(i))
+            }
             bytes @ (Val::Bytes(_) | Val::Text(_) | Val::Slice(..)) => Ok(bytes),
             _ => unknown(e.span(), "UNSUPPORTED_REFERENCE"),
         }

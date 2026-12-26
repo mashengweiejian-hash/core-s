@@ -1,0 +1,313 @@
+//! Owned layouts have stable identity across moves. A place contains either the
+//! sole owner or a loan. Only the active variant has initialized fields.
+use super::*;
+use crate::layout::Field;
+use syn::Member;
+
+#[derive(Clone, PartialEq)]
+enum Phase {
+    Live,
+    Borrowed,
+    Dropping,
+    Released,
+    Returned,
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct Aggregate {
+    pub(super) ty: String,
+    pub(super) variant: Option<String>,
+    pub(super) fields: Vec<(String, Val)>,
+    phase: Phase,
+}
+
+pub(super) fn member(m: &Member) -> String {
+    match m {
+        Member::Named(id) => id.to_string(),
+        Member::Unnamed(i) => i.index.to_string(),
+    }
+}
+
+impl Val {
+    pub(super) fn aggregate(&self) -> Option<usize> {
+        match self {
+            Self::Data(i) | Self::Loan(i) => Some(*i),
+            _ => None,
+        }
+    }
+}
+
+impl Machine<'_> {
+    pub(super) fn slot(&self, expr: &Expr) -> Option<usize> {
+        match expr {
+            Expr::Paren(p) => self.slot(&p.expr),
+            Expr::Path(p) if p.qself.is_none() => self.local(&p.path.get_ident()?.to_string()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn data_place(&self, expr: &Expr) -> Option<usize> {
+        if let Expr::Field(f) = expr {
+            let i = self.data_place(&f.base)?;
+            return self.s.data[i]
+                .fields
+                .iter()
+                .find(|(k, _)| *k == member(&f.member))?
+                .1
+                .aggregate();
+        }
+        self.s.locals[self.slot(expr)?].1.aggregate()
+    }
+
+    pub(super) fn movable(&self, v: &Val) -> bool {
+        match v {
+            Val::Data(id) => !self.program.local.layouts[&self.s.data[*id].ty].copy,
+            Val::Vector | Val::Own(_) => true,
+            Val::Sum(_, inner) => self.movable(inner),
+            _ => false,
+        }
+    }
+
+    // Derived Copy creates a fresh place, including each nested value.
+    pub(super) fn copy_value(&mut self, value: Val, at: Span) -> Run {
+        match value {
+            Val::Data(id) => {
+                self.tick(at)?;
+                let data = self.s.data[id].clone();
+                if !self.program.local.layouts[&data.ty].copy {
+                    return unknown(at, "PARTIAL_MOVE");
+                }
+                let mut fields = vec![];
+                for (k, v) in data.fields {
+                    fields.push((k, self.copy_value(v, at)?));
+                }
+                Ok(self.register_data(data.ty, data.variant, fields, false))
+            }
+            Val::Sum(tag, inner) => Ok(Val::sum(tag, self.copy_value(*inner, at)?)),
+            _ => Ok(value),
+        }
+    }
+
+    // The type or a single variant path, never an unrelated associated item.
+    pub(super) fn managed(&self, path: &str) -> Option<(String, Option<String>)> {
+        if self.program.rules != Rules::V06 {
+            return None;
+        }
+        let layouts = &self.program.local.layouts;
+        if let Some(layout) = layouts.get(path) {
+            return layout.managed.then(|| (path.into(), None));
+        }
+        let (ty, name) = path.rsplit_once("::")?;
+        let l = layouts.get(ty)?;
+        (l.managed && l.variants.contains_key(name)).then(|| (ty.into(), Some(name.into())))
+    }
+
+    pub(super) fn data_input(&mut self, ty: &str, key: &str, borrowed: bool, at: Span) -> Run {
+        self.tick(at)?;
+        let layout = &self.program.local.layouts[ty];
+        let (variant, fields) = if layout.variants.is_empty() {
+            (None, &layout.fields)
+        } else {
+            let k = self.choose(layout.variants.len())?;
+            let (v, fields) = layout.variants.iter().nth(k).unwrap();
+            self.s.trace.push(format!("{key}={v}"));
+            (Some(v.clone()), fields)
+        };
+        let mut values = Vec::new();
+        for (name, kind) in fields {
+            let label = format!("{key}.{name}");
+            self.tick(at)?;
+            let v = match kind {
+                Field::Scalar(t) if t == "bool" => Val::Bool(self.flag(&label)?),
+                Field::Scalar(t) => Num::named(t, &label).map_or(Val::Inert, Val::Int),
+                Field::Static => Val::Inert,
+                Field::Unit => Val::Unit,
+                Field::Storage => Val::Vector,
+                Field::Sum => Val::Inert,
+                Field::Local(id) if self.program.local.layouts[id].managed => {
+                    self.data_input(id, &label, borrowed, at)?
+                }
+                Field::Local(id) if self.program.enums.contains_key(id) => {
+                    let tags = &self.program.enums[id];
+                    let i = self.choose(tags.len())?;
+                    Val::Tag(id.clone(), tags.iter().nth(i).unwrap().clone())
+                }
+                Field::Local(id) => self.plain_input(id.clone(), &label, at)?,
+            };
+            values.push((name.clone(), v));
+        }
+        Ok(self.register_data(ty.into(), variant, values, borrowed))
+    }
+
+    fn register_data(
+        &mut self,
+        ty: String,
+        variant: Option<String>,
+        fields: Vec<(String, Val)>,
+        borrowed: bool,
+    ) -> Val {
+        let id = self.s.data.len();
+        self.s.data.push(Aggregate {
+            ty,
+            variant,
+            fields,
+            phase: if borrowed {
+                Phase::Borrowed
+            } else {
+                Phase::Live
+            },
+        });
+        if borrowed {
+            Val::Loan(id)
+        } else {
+            Val::Data(id)
+        }
+    }
+
+    fn typed_field(&self, kind: &Field, value: Val, at: Span) -> Run {
+        match (kind, &value) {
+            (Field::Scalar(t), Val::Int(n)) if Num::named(t, "").is_some() => {
+                return Ok(Val::Int(n.typed(t)))
+            }
+            (Field::Scalar(t), Val::Bool(_)) if t == "bool" => (),
+            (Field::Scalar(t), Val::Unit) if matches!(t.as_str(), "char" | "f32" | "f64") => (),
+            (Field::Static, Val::Text(_) | Val::Bytes(_) | Val::Inert)
+            | (Field::Unit, Val::Unit)
+            | (Field::Storage, Val::Vector | Val::Inert)
+            | (Field::Sum | Field::Storage, Val::Sum(..)) => (),
+            (Field::Local(t), Val::Data(id)) if &self.s.data[*id].ty == t => (),
+            (Field::Local(t), Val::Plain(id, _) | Val::Tag(id, _)) if id == t => (),
+            _ => return unknown(at, "NOMINAL_FIELD"),
+        }
+        Ok(value)
+    }
+
+    pub(super) fn assemble(&mut self, path: &str, values: Vec<(String, Val)>, at: Span) -> Run {
+        let Some((ty, variant)) = self.managed(path) else {
+            return unknown(at, "STRUCT_PATH");
+        };
+        let layout = &self.program.local.layouts[&ty];
+        let fields = match &variant {
+            Some(name) => &layout.variants[name],
+            None if layout.variants.is_empty() => &layout.fields,
+            None => return unknown(at, "UNMODELED_VARIANT"),
+        };
+        let mut by_name: BTreeMap<_, _> = values.into_iter().collect();
+        if by_name.len() != fields.len() {
+            return unknown(at, "NOMINAL_FIELD");
+        }
+        let mut ordered = vec![];
+        for (key, kind) in fields {
+            let Some(v) = by_name.remove(key) else {
+                return unknown(at, "NOMINAL_FIELD");
+            };
+            ordered.push((key.clone(), self.typed_field(kind, v, at)?));
+        }
+        Ok(self.register_data(ty, variant, ordered, false))
+    }
+
+    pub(super) fn aggregate_ctor(&mut self, f: &Function, s: &syn::ExprStruct, path: &str) -> Run {
+        if s.rest.is_some() || s.qself.is_some() || !s.attrs.is_empty() {
+            return unknown(s.span(), "STRUCT_UPDATE");
+        }
+        // Evaluate in source order. An early exit cleans the initialized
+        // prefix in reverse, without running the incomplete parent's Drop.
+        if s.fields.iter().any(|field| !field.attrs.is_empty()) {
+            return unknown(s.span(), "FIELD_ATTRIBUTE");
+        }
+        let values = self.operands(f, None, s.fields.iter().map(|field| &field.expr))?;
+        let values = s
+            .fields
+            .iter()
+            .map(|field| member(&field.member))
+            .zip(values)
+            .collect();
+        self.assemble(path, values, s.span())
+    }
+
+    pub(super) fn read_member(&mut self, id: usize, name: &str, at: Span) -> Run {
+        let Some((_, v)) = self.s.data[id].fields.iter().find(|(k, _)| k == name) else {
+            return unknown(at, "FIELD");
+        };
+        if self.movable(v) || matches!(v, Val::Loan(_)) {
+            return unknown(at, "PARTIAL_MOVE");
+        }
+        self.copy_value(v.clone(), at)
+    }
+
+    pub(super) fn replace_member(&mut self, id: usize, name: &str, v: Val, at: Span) -> Run {
+        let data = &self.s.data[id];
+        let Some((index, (_, kind))) = self.program.local.layouts[&data.ty]
+            .fields
+            .iter()
+            .enumerate()
+            .find(|(_, (k, _))| k == name)
+        else {
+            return unknown(at, "FIELD");
+        };
+        let new = self.typed_field(kind, v, at)?;
+        if data.phase == Phase::Borrowed && self.movable(&new) {
+            return unknown(at, "BORROWED_REPLACEMENT");
+        }
+        let old = std::mem::replace(&mut self.s.data[id].fields[index].1, Val::Moved);
+        self.dispose(old, at)?;
+        self.s.data[id].fields[index].1 = new;
+        Ok(Val::Unit)
+    }
+
+    pub(super) fn drop_data(&mut self, id: usize, at: Span) -> Run<()> {
+        let data = &mut self.s.data[id];
+        if data.phase != Phase::Live {
+            return unknown(at, "DUPLICATE_OWNER");
+        }
+        data.phase = Phase::Dropping;
+        let ty = data.ty.clone();
+        if let Some(body) = self.program.drops.get(&ty) {
+            self.s.trace.push(format!("drop {ty}"));
+            self.invoke(&format!("{ty}::<Drop>"), body, Some(vec![Val::Loan(id)]))?;
+        }
+        let data = &mut self.s.data[id];
+        let path = data
+            .variant
+            .as_ref()
+            .map_or(ty.clone(), |v| format!("{ty}::{v}"));
+        for (name, v) in std::mem::take(&mut data.fields) {
+            if self.movable(&v) {
+                self.s.trace.push(format!("field {path}.{name}"));
+            }
+            self.dispose(v, at)?;
+        }
+        self.s.data[id].phase = Phase::Released;
+        Ok(())
+    }
+
+    fn transfer(&mut self, v: &Val, at: Span) -> Run<()> {
+        match v {
+            Val::Data(i) => {
+                let data = &mut self.s.data[*i];
+                if data.phase != Phase::Live {
+                    return unknown(at, "DUPLICATE_OWNER");
+                }
+                data.phase = Phase::Returned;
+                for (_, child) in std::mem::take(&mut data.fields) {
+                    self.transfer(&child, at)?;
+                }
+            }
+            Val::Sum(_, inner) => self.transfer(inner, at)?,
+            Val::Loan(_) => return unknown(at, "BORROW_ESCAPE"),
+            _ => (),
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish_data(&mut self, out: &Val, at: Span) -> Run<()> {
+        self.transfer(out, at)?;
+        if self.s.data.iter().any(|d| {
+            matches!(d.phase, Phase::Live | Phase::Dropping)
+                && !self.program.local.layouts[&d.ty].copy
+        }) {
+            return unknown(at, "TEMPORARY_DROP_ORDER");
+        }
+        Ok(())
+    }
+}

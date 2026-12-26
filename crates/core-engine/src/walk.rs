@@ -2,6 +2,7 @@
 //! decision. No two paths contribute parts of the same proof.
 use super::*;
 use syn::{spanned::Spanned, Expr, Type};
+mod aggregates;
 mod buffers;
 mod calls;
 mod external;
@@ -22,6 +23,7 @@ mod propagation;
 mod records;
 mod sums;
 mod values;
+mod variants;
 mod windows;
 mod witness;
 use iterators::Kind;
@@ -33,6 +35,11 @@ enum Val {
     Unit,
     Tainted,
     Vector,
+    // Only v0.6 creates these handles. A loan does not own cleanup.
+    Data(usize),
+    Loan(usize),
+    Inert,
+    Uninit,
     Bool(bool),
     Int(Num),
     Slice(String, iterators::Kind),
@@ -71,6 +78,11 @@ enum Signal {
     Continue,
     Stop(&'static str, &'static str, Span),
 }
+impl Signal {
+    fn exits_scope(&self) -> bool {
+        matches!(self, Self::Return(_) | Self::Break | Self::Continue)
+    }
+}
 type Run<T = Val> = Result<T, Signal>;
 fn unknown<T>(span: Span, reason: &'static str) -> Run<T> {
     Err(Signal::Stop("UNKNOWN", reason, span))
@@ -91,6 +103,8 @@ struct Frame {
     used: usize,
     budget: usize,
     objects: Vec<Object>,
+    data: Vec<aggregates::Aggregate>,
+    temps: Vec<Val>,
     records: Vec<records::Record>,
     projected: bool,
     approximate: bool,
@@ -294,7 +308,9 @@ impl Machine<'_> {
         Ok(())
     }
     fn panic_risk<T>(&self, at: Span, why: &'static str) -> Run<T> {
-        if self.s.no_panic || self.s.objects.iter().any(|o| !o.finished) {
+        if self.s.no_panic
+            || (self.program.rules != Rules::V06 && self.s.objects.iter().any(|o| !o.finished))
+        {
             return Err(Signal::Stop("PANIC", why, at));
         }
         unknown(at, "UNMODELED_UNWIND")

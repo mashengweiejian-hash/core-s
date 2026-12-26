@@ -9,6 +9,8 @@ use syn::{
 
 #[derive(Default)]
 pub(super) struct Local {
+    pub declarations: BTreeMap<String, layout::Declaration>,
+    pub layouts: BTreeMap<String, layout::Layout>,
     pub plain: BTreeSet<String>,
     pub methods: BTreeMap<String, String>,
     pub traits: BTreeMap<String, &'static str>,
@@ -80,13 +82,30 @@ impl Index {
         }
         let mut p = t.path.clone();
         p.segments.last_mut().unwrap().arguments = PathArguments::None;
-        let Ok(id) = self.resolve(module, &p) else {
+        let Some(id) = self.impl_target(module, &p) else {
             return false;
         };
         if !self.local.types.contains(&id) || self.resources.contains_key(&id) {
             return false;
         }
         if self.rules == Rules::V06 && i.trait_.is_some() && !self.local.traits.contains_key(&id) {
+            let trait_id = i
+                .trait_
+                .as_ref()
+                .and_then(|(_, path, _)| self.trait_spelling(module, path));
+            match trait_id.as_deref() {
+                Some("Drop" | "std::ops::Drop" | "core::ops::Drop")
+                    if self.drops.contains_key(&id) =>
+                {
+                    return true
+                }
+                // Default::default has no receiver, so it is not a dot-call candidate.
+                Some("Default" | "std::default::Default" | "core::default::Default") => {
+                    self.skip_members(&id, module, i);
+                    return true;
+                }
+                _ => {}
+            }
             if self.local.plain.contains(&id) && self.register_impl(&id, module, file, i) {
                 return true;
             }

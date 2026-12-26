@@ -1,0 +1,18 @@
+{
+  "id": "drop/active",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "PANIC",
+      "reason": "EXPLICIT_PANIC",
+      "path_prefix": [
+        "sample::run",
+        "sample::Fuse::<Drop>",
+        "field sample::Message::Broken.0",
+        "drop sample::Fuse"
+      ]
+    }
+  ]
+}

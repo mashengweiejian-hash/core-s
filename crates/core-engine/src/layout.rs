@@ -1,0 +1,469 @@
+//! v0.6 nominal layouts. Only closed declarations may contribute drop glue.
+//! Field vectors preserve declaration order, independently of literal order.
+use super::*;
+use syn::{Fields, GenericArgument, ItemImpl, PathArguments, Type};
+
+pub(super) enum Declaration {
+    Struct(syn::ItemStruct),
+    Enum(syn::ItemEnum),
+}
+
+impl Declaration {
+    fn refusal(&self) -> &'static str {
+        // A spelling may give a conservative refusal reason, never a proof.
+        if let Self::Struct(s) = self {
+            for field in &s.fields {
+                let Type::Path(t) = &field.ty else { continue };
+                if t.path.segments.last().is_some_and(|seg| {
+                    matches!(
+                        seg.ident.to_string().as_str(),
+                        "Vec" | "Box" | "String" | "PathBuf" | "OsString" | "HashMap"
+                    )
+                }) {
+                    return "UNPROVEN_HEAP_DROP";
+                }
+            }
+        }
+        "UNMODELED_TYPE_OR_DROP"
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Field {
+    Scalar(String),
+    Static,
+    Unit,
+    Local(String),
+    // Storage can be released, without inferring allocation or panic.
+    Storage,
+    // A standard sum whose alternatives have trivial destruction.
+    Sum,
+}
+type Slots = Vec<(String, Field)>;
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Layout {
+    pub fields: Slots,
+    pub variants: BTreeMap<String, Slots>,
+    pub release: bool,
+    pub custom: bool,
+    pub managed: bool,
+    pub copy: bool,
+}
+
+fn derives_copy(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|a| {
+        a.path().is_ident("derive")
+            && a.parse_args_with(
+                syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+            )
+            .is_ok_and(|paths| paths.iter().any(|p| p.is_ident("Copy")))
+    })
+}
+
+pub(super) fn drop_function(module: &str, file: &str, i: &ItemImpl) -> Option<Function> {
+    let (None, path, _) = i.trait_.as_ref()? else {
+        return None;
+    };
+    let Type::Path(t) = &*i.self_ty else {
+        return None;
+    };
+    let [syn::ImplItem::Fn(method)] = &i.items[..] else {
+        return None;
+    };
+    if t.qself.is_some()
+        || t.path
+            .segments
+            .iter()
+            .chain(&path.segments)
+            .any(|p| !p.arguments.is_none())
+        || i.unsafety.is_some()
+        || i.defaultness.is_some()
+        || !i.generics.params.is_empty()
+        || i.generics.where_clause.is_some()
+        || method.defaultness.is_some()
+        || method.sig.ident != "drop"
+        || dispatch::signature(&method.sig)? != ["&mut", "()"]
+        || !method.attrs.iter().all(audit::passive)
+    {
+        return None;
+    }
+    Some(Function {
+        module: module.into(),
+        file: file.into(),
+        contract: None,
+        body: syn::ItemFn {
+            attrs: method.attrs.clone(),
+            vis: method.vis.clone(),
+            sig: method.sig.clone(),
+            block: Box::new(method.block.clone()),
+        },
+    })
+}
+
+impl Index {
+    // A nominal alias cannot hide an impl on its original receiver. Only
+    // follow closed paths and rebind every hop in the alias declaration scope.
+    pub(super) fn impl_target(&self, module: &str, receiver: &syn::Path) -> Option<String> {
+        let mut id = self.resolve(module, receiver).ok()?;
+        if self.rules != Rules::V06 {
+            return Some(id);
+        }
+        for _ in 0..32 {
+            let Some((owner, ty)) = self.local.aliases.get(&id) else {
+                return Some(id);
+            };
+            let Type::Path(t) = ty else { return None };
+            if t.qself.is_some() {
+                return None;
+            }
+            id = self.resolve(owner, &t.path).ok()?;
+        }
+        None
+    }
+
+    // Screen every implementation before solving any field dependencies.
+    fn index_destructors(&mut self) {
+        for (module, file, i) in &self.impls {
+            let Type::Path(t) = &*i.self_ty else { continue };
+            let Some((_, path, _)) = &i.trait_ else {
+                continue;
+            };
+            let mut receiver = t.path.clone();
+            receiver.segments.last_mut().unwrap().arguments = PathArguments::None;
+            let Some(id) = self.impl_target(module, &receiver) else {
+                continue;
+            };
+            if !self.local.declarations.contains_key(&id) {
+                continue;
+            }
+            let spelling = self.trait_spelling(module, path);
+            let why = match spelling.as_deref() {
+                Some("Drop" | "std::ops::Drop" | "core::ops::Drop") => {
+                    if module.split("::").next() == id.split("::").next()
+                        && !self.drops.contains_key(&id)
+                    {
+                        if let Some(body) = drop_function(module, file, i) {
+                            self.drops.insert(id, body);
+                            continue;
+                        }
+                    }
+                    "CUSTOM_DROP"
+                }
+                Some(name) if name.ends_with("::Drop") => "CUSTOM_DROP",
+                Some(name) if matches!(name.rsplit("::").next(), Some("Deref" | "DerefMut")) => {
+                    "UNMODELED_DEREF"
+                }
+                None => "UNMODELED_TRAIT_IMPL",
+                _ => continue,
+            };
+            self.local.traits.insert(id, why);
+        }
+    }
+
+    pub(super) fn bind_layouts(&mut self) {
+        self.index_destructors();
+        let mut pending = std::mem::take(&mut self.local.declarations);
+        // Add only dependencies closed in an earlier pass. Cycles and deep
+        // chains remain opaque, regardless of item order.
+        for _ in 0..32 {
+            let ready: Vec<_> = pending
+                .iter()
+                .filter_map(|(id, decl)| {
+                    self.closed_layout(id, decl)
+                        .map(|layout| (id.clone(), layout))
+                })
+                .collect();
+            if ready.is_empty() {
+                break;
+            }
+            for (id, layout) in ready {
+                pending.remove(&id);
+                self.local.blocked.remove(&id);
+                self.peripheral.remove(&id);
+                self.local.plain.insert(id.clone());
+                self.local.layouts.insert(id, layout);
+            }
+        }
+        for (id, decl) in pending {
+            self.drops.remove(&id);
+            let why = self
+                .local
+                .traits
+                .get(&id)
+                .copied()
+                .unwrap_or_else(|| decl.refusal());
+            self.hide_type(id, why);
+        }
+    }
+
+    fn closed_layout(&self, id: &str, decl: &Declaration) -> Option<Layout> {
+        if self.local.traits.contains_key(id) {
+            return None;
+        }
+        let module = id.rsplit_once("::")?.0;
+        let mut layout = Layout {
+            custom: self.drops.contains_key(id),
+            ..Layout::default()
+        };
+        let (generics, attrs) = match decl {
+            Declaration::Struct(s) => (&s.generics, &s.attrs),
+            Declaration::Enum(e) => (&e.generics, &e.attrs),
+        };
+        if !generics.params.is_empty()
+            || generics.where_clause.is_some()
+            || attrs
+                .iter()
+                .any(|a| a.path().is_ident("derive") && !audit::data_attr(a))
+        {
+            return None;
+        }
+        layout.copy = derives_copy(attrs);
+        let slots = |fields: &Fields| -> Option<Slots> {
+            let mut names = BTreeSet::new();
+            fields
+                .iter()
+                .enumerate()
+                .map(|(i, field)| {
+                    let name = field
+                        .ident
+                        .as_ref()
+                        .map_or_else(|| i.to_string(), ToString::to_string);
+                    if !field.attrs.iter().all(audit::passive) || !names.insert(name.clone()) {
+                        return None;
+                    }
+                    Some((name, self.field_kind(module, &field.ty)?))
+                })
+                .collect()
+        };
+        match decl {
+            Declaration::Struct(s) => {
+                layout.fields = slots(&s.fields)?;
+                layout.managed = matches!(s.fields, Fields::Unnamed(_));
+            }
+            Declaration::Enum(e) => {
+                if e.variants.is_empty() {
+                    return None;
+                }
+                for v in &e.variants {
+                    if !v.attrs.iter().all(audit::passive) || v.discriminant.as_ref().is_some_and(
+                        |(_, x)| !matches!(x,syn::Expr::Lit(l) if matches!(l.lit,syn::Lit::Int(_))),
+                    ) || layout
+                        .variants
+                        .insert(v.ident.to_string(), slots(&v.fields)?)
+                        .is_some()
+                    {
+                        return None;
+                    }
+                    layout.managed |= !matches!(v.fields, Fields::Unit);
+                }
+            }
+        }
+        for (_, kind) in layout
+            .fields
+            .iter()
+            .chain(layout.variants.values().flatten())
+        {
+            layout.managed |= !matches!(kind, Field::Scalar(_));
+            match kind {
+                Field::Storage => layout.release = true,
+                Field::Local(ty) => {
+                    let child = &self.local.layouts[ty];
+                    layout.release |= child.release;
+                    layout.custom |= child.custom;
+                    layout.copy &= child.copy;
+                }
+                _ => {}
+            }
+        }
+        layout.managed |= layout.custom;
+        layout.copy &= !layout.release && !layout.custom;
+        Some(layout)
+    }
+
+    // Resolve prelude types only when there is no local or package binding.
+    // A last-segment match (or a foreign use under the same name) is not enough.
+    fn standard_type(&self, module: &str, path: &syn::Path) -> Option<&'static str> {
+        let mut parts: Vec<_> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+        let scope = &self.scopes[module];
+        let first = parts.first()?;
+        let mut prelude = false;
+        if path.leading_colon.is_none() {
+            if let Some(target) = scope.aliases.get(first) {
+                parts.splice(0..1, target.iter().cloned());
+            } else if scope.locals.contains(first)
+                || self.units[module.split("::").next()?]
+                    .deps
+                    .contains_key(first)
+            {
+                return None;
+            } else {
+                prelude = true;
+            }
+        }
+        let name = parts.join("::");
+        let name = name.trim_start_matches("::");
+        let std = !self.is_core_only(module);
+        if !std && name.starts_with("std::") {
+            return None;
+        }
+        match name {
+            "std::vec::Vec" | "std::prelude::v1::Vec" => Some("Vec"),
+            "std::boxed::Box" => Some("Box"),
+            "std::string::String" => Some("String"),
+            "std::ffi::OsString" => Some("OsString"),
+            "std::path::PathBuf" => Some("PathBuf"),
+            "std::collections::HashMap" | "std::collections::hash_map::HashMap" => Some("HashMap"),
+            "std::ops::Bound" | "core::ops::Bound" => Some("Bound"),
+            "std::option::Option" | "core::option::Option" => Some("Option"),
+            "std::result::Result" | "core::result::Result" => Some("Result"),
+            "Vec" if prelude && std => Some("Vec"),
+            "Box" if prelude && std => Some("Box"),
+            "String" if prelude && std => Some("String"),
+            "Option" if prelude => Some("Option"),
+            "Result" if prelude => Some("Result"),
+            _ => None,
+        }
+    }
+
+    pub(super) fn field_kind(&self, module: &str, ty: &Type) -> Option<Field> {
+        if self.rules != Rules::V06 {
+            return None;
+        }
+        self.classify_field(module, ty, 0)
+    }
+
+    fn classify_field(&self, module: &str, ty: &Type, depth: u8) -> Option<Field> {
+        if depth >= 32 {
+            return None;
+        }
+        let t = match ty {
+            Type::Path(t) if t.qself.is_none() => t,
+            Type::Tuple(t) if t.elems.is_empty() => return Some(Field::Unit),
+            Type::Reference(r)
+                if r.mutability.is_none() && r.lifetime.as_ref()?.ident == "static" =>
+            {
+                let target = match &*r.elem {
+                    Type::Slice(s) => &*s.elem,
+                    elem => elem,
+                };
+                return matches!(target, Type::Path(p) if p.qself.is_none() &&
+                    p.path.get_ident().is_some_and(|id| id == "str" || core_spec::scalar(&id.to_string())))
+                    .then_some(Field::Static);
+            }
+            _ => return None,
+        };
+        let path = &t.path;
+        if let Some(name) = path
+            .get_ident()
+            .map(ToString::to_string)
+            .filter(|s| core_spec::scalar(s))
+        {
+            return Some(Field::Scalar(name));
+        }
+        if let Ok(id) = self.resolve(module, path) {
+            if self.local.layouts.contains_key(&id) {
+                return Some(Field::Local(id));
+            }
+            if let Some((owner, inner)) = self.local.aliases.get(&id) {
+                if !self.local.blocked.contains_key(&id) {
+                    return self.classify_field(owner, inner, depth + 1);
+                }
+            }
+        }
+        if path
+            .segments
+            .iter()
+            .rev()
+            .skip(1)
+            .any(|s| !s.arguments.is_none())
+        {
+            return None;
+        }
+        let name = self.standard_type(module, path)?;
+        let count = match name {
+            "String" | "PathBuf" | "OsString" => {
+                return path
+                    .segments
+                    .last()?
+                    .arguments
+                    .is_none()
+                    .then_some(Field::Storage)
+            }
+            "Vec" | "Box" | "Option" | "Bound" => 1,
+            "HashMap" | "Result" => 2,
+            _ => return None,
+        };
+        let PathArguments::AngleBracketed(args) = &path.segments.last()?.arguments else {
+            return None;
+        };
+        // Explicit allocators and hashers are outside this proof.
+        if args.args.len() != count {
+            return None;
+        }
+        let mut release = matches!(name, "Vec" | "Box" | "HashMap");
+        for a in &args.args {
+            let GenericArgument::Type(arg) = a else {
+                return None;
+            };
+            match self.classify_field(module, arg, depth + 1)? {
+                Field::Storage => release = true,
+                Field::Local(id) => {
+                    let child = &self.local.layouts[&id];
+                    // An arbitrary number of user destructors cannot be replaced by a release.
+                    if child.custom {
+                        return None;
+                    }
+                    release |= child.release;
+                }
+                _ => {}
+            }
+        }
+        Some(if release { Field::Storage } else { Field::Sum })
+    }
+
+    pub(super) fn empty_storage(&self, module: &str, path: &syn::Path) -> bool {
+        if self.rules != Rules::V06
+            || path.segments.len() < 2
+            || !path
+                .segments
+                .last()
+                .is_some_and(|s| s.ident == "new" && s.arguments.is_none())
+        {
+            return false;
+        }
+        let mut base = path.clone();
+        base.segments.pop();
+        base.segments.pop_punct();
+        if !matches!(
+            self.standard_type(module, &base),
+            Some("String" | "Vec" | "PathBuf" | "OsString")
+        ) {
+            return false;
+        }
+        base.segments.iter().all(|s| s.arguments.is_none())
+            || self
+                .field_kind(
+                    module,
+                    &Type::Path(syn::TypePath {
+                        qself: None,
+                        path: base,
+                    }),
+                )
+                .is_some()
+    }
+
+    pub(super) fn unbounded(&self, module: &str, path: &syn::Path) -> bool {
+        if self.rules != Rules::V06
+            || path.segments.len() < 2
+            || !path.segments.last().is_some_and(|s| s.ident == "Unbounded")
+            || path.segments.iter().any(|s| !s.arguments.is_none())
+        {
+            return false;
+        }
+        let mut base = path.clone();
+        base.segments.pop();
+        base.segments.pop_punct();
+        self.standard_type(module, &base) == Some("Bound")
+    }
+}

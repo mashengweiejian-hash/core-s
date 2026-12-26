@@ -9,11 +9,20 @@ impl Machine<'_> {
         }
         if let Some(key) = p.path.get_ident() {
             if let Some(i) = self.local(&key.to_string()) {
+                if self.program.rules == Rules::V06 && self.movable(&self.s.locals[i].1) {
+                    return Ok(std::mem::replace(&mut self.s.locals[i].1, Val::Moved));
+                }
+                if self.program.rules == Rules::V06
+                    && matches!(self.s.locals[i].1, Val::Data(_) | Val::Sum(..))
+                {
+                    return self.copy_value(self.s.locals[i].1.clone(), p.span());
+                }
                 let v = &mut self.s.locals[i].1;
                 return match v {
                     Val::Own(_) => Ok(std::mem::replace(v, Val::Moved)),
                     Val::Tainted => unknown(p.span(), "DEPENDENT_UNKNOWN"),
                     Val::Moved => unknown(p.span(), "MOVED"),
+                    Val::Uninit => unknown(p.span(), "UNINITIALIZED"),
                     _ => Ok(v.clone()),
                 };
             }
@@ -21,7 +30,13 @@ impl Machine<'_> {
                 return Ok(Val::sum("None", Val::Unit));
             }
         }
+        if self.program.rules == Rules::V06 && self.program.unbounded(&f.module, &p.path) {
+            return Ok(Val::Inert);
+        }
         if let Ok(id) = self.program.resolve(&f.module, &p.path) {
+            if self.managed(&id).is_some() {
+                return self.assemble(&id, vec![], p.span());
+            }
             if self.program.local.plain.contains(&id)
                 && !self.program.enums.contains_key(&id)
                 && !self.program.records.contains_key(&id)
@@ -110,6 +125,12 @@ impl Machine<'_> {
             Expr::ForLoop(l) if self.program.rules.supports_v2() && l.label.is_none() => {
                 self.range_loop(f, l)
             }
+            Expr::Loop(l) if self.program.rules == Rules::V06 && l.label.is_none() => {
+                self.bounded_loop(f, &l.body, None)
+            }
+            Expr::While(l) if self.program.rules == Rules::V06 && l.label.is_none() => {
+                self.bounded_loop(f, &l.body, Some(&l.cond))
+            }
             Expr::Break(b)
                 if self.program.rules.supports_v2() && b.label.is_none() && b.expr.is_none() =>
             {
@@ -180,6 +201,9 @@ impl Machine<'_> {
                 {
                     match self.eval(f, &u.expr)? {
                         Val::Int(n) => Ok(Val::Int(n)),
+                        v @ (Val::Bool(_) | Val::Text(_)) if self.program.rules == Rules::V06 => {
+                            Ok(v)
+                        }
                         Val::Record(_) if self.program.rules.supports_v3() => {
                             let Some((id, name)) = self.referent(&u.expr) else {
                                 return unknown(u.span(), "DEREFERENCE");
@@ -237,7 +261,12 @@ impl Machine<'_> {
         }
     }
     fn binary(&mut self, f: &Function, b: &syn::ExprBinary) -> Run {
-        let a = self.eval(f, &b.left)?;
+        let lazy = self.program.rules == Rules::V06 && matches!(b.op, BinOp::And(_) | BinOp::Or(_));
+        let a = if lazy {
+            Val::Bool(self.condition(f, &b.left)?)
+        } else {
+            self.eval(f, &b.left)?
+        };
         match (&b.op, &a) {
             (BinOp::And(_), Val::Bool(false)) | (BinOp::Or(_), Val::Bool(true)) => {
                 self.s
@@ -249,6 +278,9 @@ impl Machine<'_> {
         }
         if let Val::Slice(key, Kind::Window(ty)) = &a {
             return self.window_eq(key, ty, b);
+        }
+        if lazy {
+            return self.condition(f, &b.right).map(Val::Bool);
         }
         let rhs = self.eval(f, &b.right)?;
         if self.program.rules.supports_v5() && matches!(b.op, BinOp::Eq(_) | BinOp::Ne(_)) {
@@ -321,6 +353,31 @@ impl Machine<'_> {
                 _ => {}
             }
         }
+        if let Some(slot) = self.slot(&m.receiver) {
+            let v = &self.s.locals[slot].1;
+            if let Some(i) = v.aggregate() {
+                let id = &self.s.data[i].ty;
+                let target = self.dispatch_method(f, m, id)?;
+                if self.program.functions[&target]
+                    .body
+                    .sig
+                    .receiver()
+                    .is_some_and(|r| r.reference.is_some())
+                {
+                    return self.inherent(f, m, target, Val::Loan(i));
+                }
+                if matches!(v, Val::Loan(_)) {
+                    return unknown(m.span(), "BORROW_MOVE");
+                }
+            }
+            if self.program.rules == Rules::V06
+                && matches!(v, Val::Sum(..))
+                && m.args.is_empty()
+                && matches!(name.as_str(), "is_some" | "is_none" | "is_ok" | "is_err")
+            {
+                return Self::test_tag(v, &name, m.span());
+            }
+        }
         let receiver = self.eval(f, &m.receiver)?;
         if self.program.rules == Rules::V06 {
             if let Some(id) = self
@@ -328,6 +385,17 @@ impl Machine<'_> {
                 .filter(|id| self.program.local.plain.contains(*id))
             {
                 let target = self.dispatch_method(f, m, id)?;
+                if let Val::Data(i) = receiver {
+                    if self.program.functions[&target]
+                        .body
+                        .sig
+                        .receiver()
+                        .is_some_and(|r| r.reference.is_some())
+                    {
+                        self.s.temps.push(Val::Data(i));
+                        return self.inherent(f, m, target, Val::Loan(i));
+                    }
+                }
                 return self.inherent(f, m, target, receiver);
             }
         }
@@ -358,6 +426,20 @@ impl Machine<'_> {
             )
         {
             return self.combine(f, m, receiver);
+        }
+        if self.program.rules == Rules::V06 && matches!(receiver, Val::Sum(..)) {
+            if m.args.is_empty()
+                && matches!(name.as_str(), "is_some" | "is_none" | "is_ok" | "is_err")
+            {
+                let result = Self::test_tag(&receiver, &name, at)?;
+                if self.movable(&receiver) {
+                    self.s.temps.push(receiver);
+                }
+                return Ok(result);
+            }
+            if self.movable(&receiver) && !matches!(name.as_str(), "unwrap" | "unwrap_or") {
+                return unknown(at, "OWNED_SUM");
+            }
         }
         match (receiver, name.as_str(), m.args.len()) {
             (Val::Slice(key, Kind::Array | Kind::Bytes), "last", 0)
@@ -420,8 +502,14 @@ impl Machine<'_> {
                     return unknown(at, "RESOURCE_CONTAINER");
                 }
                 if matches!(tag, "Some" | "Ok") {
+                    if self.program.rules == Rules::V06 {
+                        self.dispose(alt, at)?;
+                    }
                     Ok(*value)
                 } else {
+                    if self.program.rules == Rules::V06 {
+                        self.dispose(*value, at)?;
+                    }
                     Ok(alt)
                 }
             }

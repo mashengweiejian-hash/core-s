@@ -78,6 +78,7 @@ impl Machine<'_> {
     fn step(&mut self, f: &Function, l: &ExprForLoop, index: &Num, key: Option<&str>) -> Run<bool> {
         let first = self.s.locals.len();
         let outer = self.s.objects.clone();
+        let old_data = self.s.data.clone();
         let before = self.s.locals.clone();
         let cells = self.s.records.clone();
         let value = match key {
@@ -117,6 +118,7 @@ impl Machine<'_> {
         if !stop
             && (before != self.s.locals
                 || cells != self.s.records
+                || !self.s.data.starts_with(&old_data)
                 || !self.s.objects.starts_with(&outer)
                 || self.s.objects[outer.len()..]
                     .iter()
@@ -171,5 +173,30 @@ impl Machine<'_> {
             Err(s) => Err(s),
             Ok(_) => Ok(Val::Unit),
         }
+    }
+}
+
+// No extrapolation past the last executed back edge.
+impl Machine<'_> {
+    pub(super) fn bounded_loop(
+        &mut self,
+        f: &Function,
+        body: &syn::Block,
+        cond: Option<&Expr>,
+    ) -> Run {
+        for _ in 0..=16 {
+            if let Some(test) = cond {
+                if !self.condition(f, test)? {
+                    return Ok(Val::Unit);
+                }
+            }
+            match self.block(f, body) {
+                Ok(Val::Unit) | Err(Signal::Continue) => (),
+                Err(Signal::Break) => return Ok(Val::Unit),
+                Err(e) => return Err(e),
+                _ => return unknown(body.span(), "LOOP_RESULT"),
+            }
+        }
+        unknown(body.span(), "LOOP_CARRIED_STATE")
     }
 }

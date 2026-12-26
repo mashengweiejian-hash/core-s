@@ -37,6 +37,37 @@ impl Machine<'_> {
     fn input(&mut self, f: &Function, ty: &Type, key: &str) -> Run {
         let resolved = self.program.expand_type(&f.module, ty);
         let ty = resolved.as_ref().unwrap_or(ty);
+        if self.program.rules == Rules::V06 {
+            let (base, borrowed) = match ty {
+                Type::Reference(r) => (r.elem.as_ref(), true),
+                other => (other, false),
+            };
+            if let Type::Slice(s) = base {
+                if borrowed {
+                    if let Some(kind) = Kind::element(&s.elem, self.program.rules) {
+                        // Reads only. A write through this view still fails closed.
+                        return Ok(Val::Slice(key.into(), kind));
+                    }
+                }
+            }
+            if let Type::Path(p) = base {
+                if let Ok(id) = self.program.resolve(&f.module, &p.path) {
+                    if matches!(self.managed(&id), Some((_, None))) {
+                        return self.data_input(&id, key, borrowed, ty.span());
+                    }
+                }
+                if !borrowed
+                    && matches!(
+                        self.program.field_kind(&f.module, base),
+                        Some(crate::layout::Field::Storage)
+                    )
+                    && plain_sum(self.program, f, &p.path, "Result").is_none()
+                    && plain_sum(self.program, f, &p.path, "Option").is_none()
+                {
+                    return Ok(Val::Vector);
+                }
+            }
+        }
         if self.program.rules.supports_v5() {
             let data = match ty {
                 Type::Reference(r) if r.mutability.is_none() => r.elem.as_ref(),
@@ -218,7 +249,7 @@ impl Machine<'_> {
                     };
                     if !matches!(v,Val::Plain(name,_) if name==&self.program.local.methods[id])
                         && !(self.program.rules == Rules::V06
-                            && r.reference.is_some()
+                            && (r.reference.is_some() || matches!(v, Val::Data(_)))
                             && self.receiver_type(v) == Some(&self.program.local.methods[id]))
                     {
                         return unknown(at, "RECEIVER_TYPE");
@@ -286,15 +317,20 @@ impl Machine<'_> {
                     .insert(name, self.s.objects[k].state.clone());
             }
         }
-        if let Val::Own(k) = out {
-            self.discharge(k, end, "LIVE_RESOURCE_ESCAPE")?;
-            return unknown(end, "RESOURCE_ESCAPE");
+        if root || self.program.rules != Rules::V06 {
+            if let Val::Own(k) = out {
+                self.discharge(k, end, "LIVE_RESOURCE_ESCAPE")?;
+                return unknown(end, "RESOURCE_ESCAPE");
+            }
         }
-        if matches!(out, Val::Ref(_) | Val::Record(_)) {
+        if matches!(out, Val::Ref(_) | Val::Record(_) | Val::Loan(_)) {
             return unknown(end, "BORROW_ESCAPE");
         }
         if root {
             self.finish_root(end)?;
+            if self.program.rules == Rules::V06 {
+                self.finish_data(&out, end)?;
+            }
             if self.program.rules == Rules::V02
                 && !self.s.projected
                 && self.s.records.iter().any(|r| r.nested())
@@ -321,19 +357,11 @@ impl Machine<'_> {
         {
             return unknown(c.span(), "SHADOWED_CALL");
         }
-        // Complex temporary ordering in multi-argument calls is outside this release.
+        // Older rules do not track partially evaluated argument lists.
         let direct = (self.program.replacements.is_some() && self.s.stack.len() == 1)
             .then(|| self.live_call(f, c))
             .flatten();
-        let mut args = vec![];
-        for e in &c.args {
-            if args.iter().any(|v: &Val| v.id().is_some())
-                && !matches!(e, Expr::Path(_) | Expr::Lit(_))
-            {
-                return unknown(e.span(), "ARGUMENT_TEMPORARY");
-            }
-            args.push(self.eval(f, e)?);
-        }
+        let mut args = self.operands(f, None, c.args.iter())?;
         if p.qself.is_some() {
             let id = self.qualified(f, p, &args)?;
             let method = &self.program.functions[&id];
@@ -370,6 +398,9 @@ impl Machine<'_> {
             }
             return Ok(Val::sum(tag, value));
         }
+        if args.is_empty() && self.program.empty_storage(&f.module, &p.path) {
+            return Ok(Val::Vector);
+        }
         if self.program.rules.supports_v5() {
             if let Some(v) = self.endian_call(&p.path, &args, c.span())? {
                 return Ok(v);
@@ -392,7 +423,27 @@ impl Machine<'_> {
             return Ok(Val::Unit);
         }
         let target = self.direct_target(f, p)?;
+        if self.managed(&target).is_some() {
+            let values = args
+                .into_iter()
+                .enumerate()
+                .map(|(i, v)| (i.to_string(), v))
+                .collect();
+            return self.assemble(&target, values, c.span());
+        }
         if target == ALLOC {
+            if self.program.rules == Rules::V06 {
+                match args.as_slice() {
+                    [Val::Int(_) | Val::Bool(_) | Val::Text(_)] if !self.s.no_alloc => {
+                        return Ok(Val::Vector)
+                    }
+                    [Val::Int(_) | Val::Bool(_) | Val::Text(_)] => (),
+                    [Val::Unit] if matches!(&c.args[0],Expr::Tuple(t) if t.elems.is_empty()) => {
+                        return Ok(Val::Inert)
+                    }
+                    _ => return unknown(c.span(), "BOX_LAYOUT"),
+                }
+            }
             self.s.stack.push(target);
             if self.s.no_alloc {
                 return Err(Signal::Stop("ALLOC", "EXPLICIT_HEAP_REQUEST", c.span()));
@@ -451,7 +502,10 @@ pub(super) fn payload(index: &Index, f: &Function, t: &Type) -> Option<String> {
     if index.rules.supports_v3() {
         if let Type::Path(p) = t {
             let id = index.resolve(&f.module, &p.path).ok()?;
-            if p.qself.is_none() && index.enums.contains_key(&id) {
+            if p.qself.is_none()
+                && (index.enums.contains_key(&id)
+                    || (index.rules == Rules::V06 && index.local.layouts.contains_key(&id)))
+            {
                 return Some(id);
             }
         }

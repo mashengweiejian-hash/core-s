@@ -44,89 +44,127 @@ impl Machine<'_> {
                     return unknown(s.span(), reason);
                 }
             }
-            match s {
-                Stmt::Local(l) if l.attrs.is_empty() => {
-                    let Some(init) = &l.init else {
-                        return unknown(l.span(), "UNINITIALIZED");
-                    };
-                    let pat = if let Pat::Type(t) = &l.pat {
-                        &*t.pat
-                    } else {
-                        &l.pat
-                    };
-                    let v = self.eval_value(f, &init.expr, !matches!(pat, Pat::Wild(_)))?;
-                    if let Some((_, alt)) = &init.diverge {
-                        if !matches!(v, Val::Sum(..)) {
-                            return unknown(l.span(), "LET_ELSE");
-                        }
-                        if !self.pattern(f, &l.pat, &v)? {
-                            self.eval(f, alt)?;
-                            return unknown(alt.span(), "DIVERGENCE");
-                        }
-                        continue;
-                    }
-                    if matches!(v, Val::Ref(_) | Val::Record(_)) {
-                        return unknown(l.span(), "STORED_ALIAS");
-                    }
-                    let (p, v) = if let Pat::Type(t) = &l.pat {
-                        let v = if let (Val::Int(num), Type::Path(ty)) = (
-                            &v,
-                            self.program
-                                .expand_type(&f.module, &t.ty)
-                                .as_ref()
-                                .unwrap_or(&t.ty),
-                        ) {
-                            if let Some(id) = ty.path.get_ident() {
-                                Val::Int(num.typed(&id.to_string()))
-                            } else {
-                                v
-                            }
-                        } else {
-                            v
-                        };
-                        (&*t.pat, v)
-                    } else {
-                        (&l.pat, v)
-                    };
-                    match p {
-                        Pat::Ident(p)
-                            if p.by_ref.is_none() && p.subpat.is_none() && p.attrs.is_empty() =>
-                        {
-                            let name = p.ident.to_string();
-                            if let Val::Own(id) = v {
-                                self.s.trace.push(format!("bind {name}=#{id}"))
-                            }
-                            self.s.locals.push((name, v));
-                        }
-                        Pat::Wild(_) => self.dispose(v, l.span())?,
-                        _ => return unknown(l.span(), "PATTERN"),
-                    }
-                }
-                Stmt::Expr(e, semi) => {
-                    let tail = semi.is_none() && n + 1 == b.stmts.len();
-                    let value = self.eval_value(f, e, tail)?;
-                    if tail {
-                        return Ok(value);
-                    }
-                    self.dispose(value, e.span())?;
-                }
-                Stmt::Macro(m) if self.program.rules.supports_v5() && m.attrs.is_empty() => {
-                    let v = self.macro_value(f, &m.mac)?;
-                    if m.semi_token.is_none() && n + 1 == b.stmts.len() {
-                        return Ok(v);
-                    }
-                    self.dispose(v, m.span())?;
-                }
-                Stmt::Macro(m)
-                    if (m.mac.path.is_ident("panic") && m.mac.tokens.is_empty())
-                        || self.window_panic(&m.mac) =>
-                {
-                    return self.panic_risk(m.span(), "EXPLICIT_PANIC")
-                }
-                _ => return unknown(s.span(), "UNSUPPORTED_STATEMENT"),
+            let base = self.s.temps.len();
+            let result = self.statement(f, s, n + 1 == b.stmts.len());
+            // Tail temporary lifetimes differ between Rust 2021 and 2024.
+            // The engine has no edition tag for an isolated Unit.
+            if matches!(result, Ok(Some(_))) && self.s.temps[base..].iter().any(|v| self.movable(v))
+            {
+                return unknown(s.span(), "TAIL_TEMPORARY");
+            }
+            if result.as_ref().err().is_none_or(Signal::exits_scope) {
+                self.end_temps(base, s.span())?;
+            }
+            if let Some(value) = result? {
+                return Ok(value);
             }
         }
         Ok(Val::Unit)
+    }
+
+    fn statement(&mut self, f: &Function, s: &Stmt, last: bool) -> Run<Option<Val>> {
+        match s {
+            Stmt::Local(l) if l.attrs.is_empty() => {
+                let pat = if let Pat::Type(t) = &l.pat {
+                    &*t.pat
+                } else {
+                    &l.pat
+                };
+                let Some(init) = &l.init else {
+                    if self.program.rules == Rules::V06 {
+                        if let Pat::Ident(p) = pat {
+                            if p.by_ref.is_none() && p.subpat.is_none() {
+                                self.s.locals.push((p.ident.to_string(), Val::Uninit));
+                                return Ok(None);
+                            }
+                        }
+                    }
+                    return unknown(l.span(), "UNINITIALIZED");
+                };
+                if self.program.rules == Rules::V06
+                    && matches!(pat, Pat::Wild(_))
+                    && init.diverge.is_none()
+                {
+                    let base = self.s.temps.len();
+                    self.discard(f, &init.expr)?;
+                    if matches!(init.expr.as_ref(), Expr::Reference(_)) && self.s.temps.len() > base
+                    {
+                        return unknown(l.span(), "EXTENDED_TEMPORARY");
+                    }
+                    return Ok(None);
+                }
+                let v = self.eval_value(f, &init.expr, !matches!(pat, Pat::Wild(_)))?;
+                if let Some((_, alt)) = &init.diverge {
+                    if !matches!(v, Val::Sum(..)) {
+                        return unknown(l.span(), "LET_ELSE");
+                    }
+                    if !self.pattern(f, &l.pat, &v)? {
+                        self.eval(f, alt)?;
+                        return unknown(alt.span(), "DIVERGENCE");
+                    }
+                    return Ok(None);
+                }
+                if matches!(v, Val::Ref(_) | Val::Record(_) | Val::Loan(_)) {
+                    return unknown(l.span(), "STORED_ALIAS");
+                }
+                let (p, v) = if let Pat::Type(t) = &l.pat {
+                    let v = if let (Val::Int(num), Type::Path(ty)) = (
+                        &v,
+                        self.program
+                            .expand_type(&f.module, &t.ty)
+                            .as_ref()
+                            .unwrap_or(&t.ty),
+                    ) {
+                        if let Some(id) = ty.path.get_ident() {
+                            Val::Int(num.typed(&id.to_string()))
+                        } else {
+                            v
+                        }
+                    } else {
+                        v
+                    };
+                    (&*t.pat, v)
+                } else {
+                    (&l.pat, v)
+                };
+                match p {
+                    Pat::Ident(p)
+                        if p.by_ref.is_none() && p.subpat.is_none() && p.attrs.is_empty() =>
+                    {
+                        let name = p.ident.to_string();
+                        if let Val::Own(id) = v {
+                            self.s.trace.push(format!("bind {name}=#{id}"))
+                        }
+                        self.s.locals.push((name, v));
+                    }
+                    Pat::Wild(_) => self.dispose(v, l.span())?,
+                    _ => return unknown(l.span(), "PATTERN"),
+                }
+            }
+            Stmt::Expr(e, semi) => {
+                let tail = semi.is_none() && last;
+                let value = self.eval_value(f, e, tail)?;
+                if tail {
+                    return Ok(Some(value));
+                }
+                self.dispose(value, e.span())?;
+            }
+            Stmt::Macro(m) if self.program.rules.supports_v5() && m.attrs.is_empty() => {
+                let v = self.macro_value(f, &m.mac)?;
+                if m.semi_token.is_none() && last {
+                    return Ok(Some(v));
+                }
+                self.dispose(v, m.span())?;
+            }
+            Stmt::Macro(m)
+                if (m.mac.path.is_ident("panic") && m.mac.tokens.is_empty())
+                    || self.window_panic(&m.mac) =>
+            {
+                return self.panic_risk(m.span(), "EXPLICIT_PANIC")
+            }
+            _ => return unknown(s.span(), "UNSUPPORTED_STATEMENT"),
+        }
+        Ok(None)
     }
     pub(super) fn branch(&mut self, f: &Function, e: &syn::ExprIf) -> Run {
         let base = self.s.locals.len();
@@ -137,7 +175,7 @@ impl Machine<'_> {
             }
             self.pattern(f, &test.pat, &v)?
         } else {
-            self.boolean(f, &e.cond)?
+            self.condition(f, &e.cond)?
         };
         self.s
             .trace
@@ -158,6 +196,9 @@ impl Machine<'_> {
         }
     }
     fn pattern(&mut self, f: &Function, p: &Pat, v: &Val) -> Run<bool> {
+        if self.program.rules == Rules::V06 && self.movable(v) {
+            return unknown(p.span(), "OWNED_PATTERN");
+        }
         if self.program.rules.supports_v3() {
             let alternatives = self.program.alternatives(f, p)?;
             return self.select(&alternatives, v, p.span());
@@ -226,7 +267,20 @@ impl Machine<'_> {
         }) {
             return unknown(e.span(), "MATCH_GUARD");
         }
+        if let Some(id) = self.data_place(&e.expr) {
+            return self.variant_match(f, e, id);
+        }
         let value = self.eval(f, &e.expr)?;
+        if let Some(id) = value.aggregate() {
+            if matches!(value, Val::Data(_)) {
+                self.s.temps.push(value);
+            }
+            return self.variant_match(f, e, id);
+        }
+        if self.program.rules == Rules::V06 && matches!(value, Val::Sum(..)) && self.movable(&value)
+        {
+            return unknown(e.span(), "OWNED_PATTERN");
+        }
         if value.id().is_some() {
             return unknown(e.span(), "RESOURCE_PATTERN");
         }
@@ -244,7 +298,7 @@ impl Machine<'_> {
             };
             if matched {
                 if let Some((_, guard)) = &arm.guard {
-                    let pass = self.boolean(f, guard)?;
+                    let pass = self.condition(f, guard)?;
                     self.s.trace.push(format!(
                         "guard@{} arm {i}={pass}",
                         guard.span().start().line

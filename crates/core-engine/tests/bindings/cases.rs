@@ -58,8 +58,6 @@ fn binding_edits_invalidate_and_restore() {
 // The executable witnesses reachability; finite examples do not prove PASS.
 #[test]
 fn native_dispatch_witnesses() {
-    use std::process::Command;
-
     let copy = CopyDir::new("native-dispatch");
     let suite = Suite::read(&copy.0);
     let mut source = String::new();
@@ -82,6 +80,11 @@ fn native_dispatch_witnesses() {
                 "Buffer"
             };
             let witness = match expected.status.as_str() {
+                "PASS" if id == "impl-set/destructor" => {
+                    // The borrowed Buffer is destroyed by its caller, after run returns.
+                    "run(&mut dst, 19); assert_eq!(dst.value, 19);
+                     assert!(std::panic::catch_unwind(|| drop(dst)).is_err());"
+                }
                 "PASS" => "run(&mut dst, 19); assert_eq!(dst.value, 19);",
                 "REJECT" => "run(&mut dst, 19);",
                 _ => panic!("invalid fixture status for {id}"),
@@ -97,30 +100,7 @@ fn native_dispatch_witnesses() {
         cases += 1;
     }
     assert!(cases >= 12);
-    let input = copy.0.join("dispatch.rs");
-    let exe = copy
-        .0
-        .join(format!("dispatch{}", std::env::consts::EXE_SUFFIX));
-    fs::write(&input, source).unwrap();
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let compiled = Command::new(rustc)
-        .args(["--edition=2021", "--test"])
-        .arg(input)
-        .arg("-o")
-        .arg(&exe)
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-    let tested = Command::new(exe).output().unwrap();
-    assert!(
-        tested.status.success(),
-        "{}",
-        String::from_utf8_lossy(&tested.stdout)
-    );
+    run_native(&copy.0, "dispatch", source);
 }
 
 // These are index-only probes. In particular the ambiguous method call is

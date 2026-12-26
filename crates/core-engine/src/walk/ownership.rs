@@ -1,3 +1,4 @@
+use super::aggregates::member;
 use super::*;
 use syn::{ExprStruct, Member};
 #[derive(Clone, PartialEq)]
@@ -37,6 +38,9 @@ impl Machine<'_> {
         let Ok(ty) = target else {
             return unknown(s.span(), "STRUCT_PATH");
         };
+        if self.managed(&ty).is_some() {
+            return self.aggregate_ctor(f, s, &ty);
+        }
         if self.program.local.plain.contains(&ty) {
             return self.plain_ctor(f, s, ty);
         }
@@ -102,6 +106,9 @@ impl Machine<'_> {
                 }
             }
         }
+        if let Some(id) = self.data_place(&field.base) {
+            return self.read_member(id, &member(&field.member), field.span());
+        }
         if let Some((id, name)) = self.projection(field) {
             return self.read_leaf(id, &name, field.span());
         }
@@ -127,6 +134,10 @@ impl Machine<'_> {
                 }
             }
         }
+        if self.program.rules == Rules::V06 && matches!(a.left.as_ref(), Expr::Infer(_)) {
+            self.discard(f, &a.right)?;
+            return Ok(Val::Unit);
+        }
         let value = self.eval(f, &a.right)?;
         if self.program.rules.supports_v5() {
             if let Expr::Index(i) = a.left.as_ref() {
@@ -137,6 +148,18 @@ impl Machine<'_> {
             let Some(slot) = p.path.get_ident().and_then(|i| self.local(&i.to_string())) else {
                 return unknown(a.span(), "ASSIGN_PLACE");
             };
+            if self.program.rules == Rules::V06
+                && (matches!(self.s.locals[slot].1, Val::Uninit | Val::Moved)
+                    || matches!(
+                        value,
+                        Val::Data(_) | Val::Sum(..) | Val::Vector | Val::Own(_)
+                    ))
+            {
+                let old = std::mem::replace(&mut self.s.locals[slot].1, Val::Moved);
+                self.dispose(old, a.span())?;
+                self.s.locals[slot].1 = value;
+                return Ok(Val::Unit);
+            }
             if matches!(value, Val::Tainted) {
                 // Facts about the old version may still describe independent
                 // copies, but no longer describe this place.
@@ -158,6 +181,9 @@ impl Machine<'_> {
         let Expr::Field(field) = a.left.as_ref() else {
             return unknown(a.span(), "ASSIGN_TARGET");
         };
+        if let Some(id) = self.data_place(&field.base) {
+            return self.replace_member(id, &member(&field.member), value, a.span());
+        }
         if let Some((id, name)) = self.projection(field) {
             return self.write_field(id, name, value, a.span());
         }
@@ -192,6 +218,14 @@ impl Machine<'_> {
         Ok(())
     }
     pub(super) fn dispose(&mut self, v: Val, at: Span) -> Run<()> {
+        if self.program.rules == Rules::V06 {
+            match v {
+                Val::Data(id) => return self.drop_data(id, at),
+                Val::Sum(_, payload) => return self.dispose(*payload, at),
+                Val::Vector => self.s.trace.push("release storage".into()),
+                _ => {}
+            }
+        }
         let Val::Own(id) = v else { return Ok(()) };
         let ty = self.s.objects[id].ty.clone();
         if self.s.objects[id].disposed {
@@ -229,5 +263,79 @@ impl Machine<'_> {
             }
         }
         Ok(())
+    }
+}
+
+impl Machine<'_> {
+    // A wildcard binding inspects no local place. A value expression, including a
+    // returned guard, materializes an owned temporary at this statement instead.
+    pub(super) fn discard(&mut self, f: &Function, e: &Expr) -> Run<()> {
+        if self.slot(e).is_some() || self.data_place(e).is_some() {
+            return Ok(());
+        }
+        if let Expr::Paren(p) = e {
+            return self.discard(f, &p.expr);
+        }
+        let v = self.eval_value(f, e, false)?;
+        self.dispose(v, e.span())
+    }
+    pub(super) fn end_temps(&mut self, base: usize, at: Span) -> Run<()> {
+        while self.s.temps.len() > base {
+            let temp = self.s.temps.pop().unwrap();
+            self.dispose(temp, at)?;
+        }
+        Ok(())
+    }
+    pub(super) fn condition(&mut self, f: &Function, expr: &Expr) -> Run<bool> {
+        let base = self.s.temps.len();
+        let result = self.boolean(f, expr);
+        if result.as_ref().err().is_none_or(Signal::exits_scope) {
+            self.end_temps(base, expr.span())?;
+        }
+        result
+    }
+    pub(super) fn test_tag(v: &Val, name: &str, at: Span) -> Run {
+        let Val::Sum(tag, _) = v else {
+            return unknown(at, "SUM_RECEIVER");
+        };
+        Ok(Val::Bool(matches!(
+            (*tag, name),
+            ("Some", "is_some") | ("None", "is_none") | ("Ok", "is_ok") | ("Err", "is_err")
+        )))
+    }
+}
+
+// On a nonlocal exit, initialized operands are destroyed in reverse order
+// before the enclosing statement drops its borrowed temporaries. A complete
+// argument list instead passes ownership to the callee or constructed value.
+impl Machine<'_> {
+    pub(super) fn operands<'a>(
+        &mut self,
+        f: &Function,
+        receiver: Option<Val>,
+        exprs: impl Iterator<Item = &'a Expr>,
+    ) -> Run<Vec<Val>> {
+        let mut values: Vec<_> = receiver.into_iter().collect();
+        let modern = self.program.rules == Rules::V06;
+        for expr in exprs {
+            if !modern
+                && values.iter().any(|v| v.id().is_some())
+                && !matches!(expr, Expr::Path(_) | Expr::Lit(_))
+            {
+                return unknown(expr.span(), "ARGUMENT_TEMPORARY");
+            }
+            match self.eval(f, expr) {
+                Ok(v) => values.push(v),
+                Err(e) => {
+                    if modern && e.exits_scope() {
+                        for value in values.into_iter().rev() {
+                            self.dispose(value, expr.span())?;
+                        }
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        Ok(values)
     }
 }

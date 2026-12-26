@@ -72,6 +72,7 @@ impl Machine<'_> {
         match value {
             Val::Record(p) if p.path.is_empty() => Some(&self.s.records[p.root].2),
             Val::Plain(id, _) => Some(id),
+            Val::Data(i) | Val::Loan(i) => Some(&self.s.data[*i].ty),
             _ => None,
         }
     }
@@ -113,6 +114,9 @@ impl Machine<'_> {
         }
     }
     pub(super) fn borrow_mut(&mut self, expr: &Expr) -> Run {
+        if let Some(id) = self.data_place(expr) {
+            return Ok(Val::Loan(id));
+        }
         // Promote a local scalar layout on its first explicit mutable
         // borrow. Both the caller and the callee retain the same place.
         if self.program.rules == Rules::V06 {
@@ -260,6 +264,17 @@ impl Machine<'_> {
         prefix: &str,
         s: &syn::ExprStruct,
     ) -> Run {
+        // Flattened mutable record views do not own their referent.
+        // A subtree replacement could require nontrivial drop glue.
+        if self
+            .program
+            .local
+            .layouts
+            .get(&self.s.records[id].2)
+            .is_some_and(|layout| layout.custom)
+        {
+            return unknown(s.span(), "RECORD_DROP");
+        }
         let mut values = BTreeMap::new();
         self.gather(f, prefix, s, &mut values)?;
         let child = format!("{prefix}.");

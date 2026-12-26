@@ -1,0 +1,15 @@
+{
+  "id": "moves/partial",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "PARTIAL_MOVE",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

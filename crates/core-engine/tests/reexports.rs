@@ -62,12 +62,15 @@ fn type_in_signature_follows_defining_scope_only_under_v06() {
 }
 
 #[test]
-fn type_export_does_not_certify_an_opaque_definition() {
+fn exported_layout_requires_a_known_element_destructor() {
     let src = "mod inner {pub struct Error { bytes:Vec<u8> }}
                pub use inner::Error;
                #[core_contracts::contract(no_panic)]
                pub fn inspect(_value:Error) {}";
-    let (exit, event, _) = run(src, None, Rules::V06, &Value::Null);
+    let (exit, event, safe) = run(src, None, Rules::V06, &Value::Null);
+    assert_eq!(exit, 0, "{event}");
+    let changed = src.replace("Vec<u8>", "Vec<std::fs::File>");
+    let (exit, event, _) = run(&changed, None, Rules::V06, &safe.database);
     assert_eq!(exit, 2, "{event}");
     assert_eq!(event["diagnostics"][0]["reason"], "UNPROVEN_HEAP_DROP");
 }
@@ -157,7 +160,7 @@ fn changing_one_forwarding_edge_revokes_the_prior_proof() {
 
 #[test]
 fn private_import_chains_do_not_hide_drop_or_deref() {
-    for (src, why) in [
+    for (src, expected, why) in [
         (
             "use std::ops::Drop as Retire;
           mod child {
@@ -166,20 +169,28 @@ fn private_import_chains_do_not_hide_drop_or_deref() {
               impl Release for Ticket {fn drop(&mut self){panic!()}}
           }
           pub use child::Ticket;",
-            "CUSTOM_DROP",
+            1,
+            "EXPLICIT_PANIC",
         ),
         (
             "use std::ops::{Deref as Read};
           pub struct Ticket {v:u8}
           impl Read for Ticket {type Target=u8; fn deref(&self)->&u8 { &self.v }}",
+            2,
             "UNMODELED_DEREF",
         ),
     ] {
         let source =
             format!("{src} #[core_contracts::contract(no_panic)] pub fn inspect(_x:Ticket) {{}}");
         let (rc, event, _) = run(&source, None, Rules::V06, &Value::Null);
-        assert_eq!(rc, 2, "{event}");
+        assert_eq!(rc, expected, "{event}");
         assert_eq!(event["diagnostics"][0]["reason"], why, "{event}");
+        if expected == 1 {
+            assert_eq!(
+                event["diagnostics"][0]["path"][1],
+                "app::child::Ticket::<Drop>"
+            );
+        }
     }
 }
 

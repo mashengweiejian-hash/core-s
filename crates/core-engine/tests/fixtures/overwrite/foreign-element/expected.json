@@ -1,0 +1,15 @@
+{
+  "id": "overwrite/foreign-element",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNPROVEN_HEAP_DROP",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

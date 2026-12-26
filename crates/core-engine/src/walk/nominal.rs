@@ -65,17 +65,36 @@ impl Machine<'_> {
         {
             return unknown(m.span(), "METHOD_BINDING");
         }
-        let mut args = vec![receiver];
-        for e in &m.args {
-            let v = self.eval(f, e)?;
-            if !matches!(
-                v,
-                Val::Bool(_) | Val::Int(_) | Val::Plain(..) | Val::Text(_)
-            ) {
+        let args = if self.program.rules == Rules::V06 {
+            let args = self.operands(f, Some(receiver), m.args.iter())?;
+            if args.iter().skip(1).any(|v| {
+                !matches!(
+                    v,
+                    Val::Bool(_)
+                        | Val::Int(_)
+                        | Val::Plain(..)
+                        | Val::Text(_)
+                        | Val::Data(_)
+                        | Val::Vector
+                )
+            }) {
                 return unknown(m.span(), "METHOD_ARGUMENT");
             }
-            args.push(v);
-        }
+            args
+        } else {
+            let mut args = vec![receiver];
+            for e in &m.args {
+                let v = self.eval(f, e)?;
+                if !matches!(
+                    v,
+                    Val::Bool(_) | Val::Int(_) | Val::Plain(..) | Val::Text(_)
+                ) {
+                    return unknown(m.span(), "METHOD_ARGUMENT");
+                }
+                args.push(v);
+            }
+            args
+        };
         if self.program.mixed.is_some() {
             self.s.callers.push(location(&f.file, m.span()));
         }
