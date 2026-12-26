@@ -1,0 +1,17 @@
+{
+  "id": "aliases/stale-length",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "PANIC",
+      "reason": "UNWRAP",
+      "path_prefix": [
+        "sample::run",
+        "v.len Greater 0",
+        "if@7=true"
+      ]
+    }
+  ]
+}

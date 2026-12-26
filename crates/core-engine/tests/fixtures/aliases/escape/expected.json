@@ -1,0 +1,16 @@
+{
+  "id": "aliases/escape",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "BORROW_ESCAPE",
+      "path_prefix": [
+        "sample::run",
+        "sample::expose"
+      ]
+    }
+  ]
+}

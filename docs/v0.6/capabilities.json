@@ -1,6 +1,6 @@
 {
-  "cases": 68,
-  "evaluations": 140,
+  "cases": 88,
+  "evaluations": 160,
   "failed": 0,
   "level": "engine L1",
   "manifest": "../../crates/core-engine/tests/fixtures/manifest.json",
@@ -8,6 +8,95 @@
     {
       "diagnostics": [
         {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run",
+            "sample::expose"
+          ],
+          "reason": "BORROW_ESCAPE",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/aliases/escape/expected.json",
+      "id": "aliases/escape",
+      "input": "../../crates/core-engine/tests/fixtures/aliases/escape/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/aliases/rechecked/expected.json",
+      "id": "aliases/rechecked",
+      "input": "../../crates/core-engine/tests/fixtures/aliases/rechecked/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "ALLOC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "::std::vec::Vec::push",
+            "v.len Less v.capacity.len",
+            "if@7=true",
+            "growth len=1 capacity=1 items=1"
+          ],
+          "reason": "CAPACITY_GROWTH",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/aliases/stale-capacity/expected.json",
+      "id": "aliases/stale-capacity",
+      "input": "../../crates/core-engine/tests/fixtures/aliases/stale-capacity/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "v.len Greater 0",
+            "if@7=true"
+          ],
+          "reason": "UNWRAP",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/aliases/stale-length/expected.json",
+      "id": "aliases/stale-length",
+      "input": "../../crates/core-engine/tests/fixtures/aliases/stale-length/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
           "code": "ALLOC",
           "evidence": "static_path",
           "path": [
@@ -702,6 +791,166 @@
       "expected": "../../crates/core-engine/tests/fixtures/arithmetic/shift/expected.json",
       "id": "arithmetic/shift",
       "input": "../../crates/core-engine/tests/fixtures/arithmetic/shift/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::enqueue",
+            "sample::emit"
+          ],
+          "reason": "UNSUPPORTED_SIGNATURE",
+          "symbol": "sample::enqueue"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/capacity/dynamic-helper/expected.json",
+      "id": "capacity/dynamic-helper",
+      "input": "../../crates/core-engine/tests/fixtures/capacity/dynamic-helper/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::enqueue"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::enqueue"
+          ],
+          "reason": "UNSUPPORTED_SIGNATURE",
+          "symbol": "sample::enqueue"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/capacity/dynamic-root/expected.json",
+      "id": "capacity/dynamic-root",
+      "input": "../../crates/core-engine/tests/fixtures/capacity/dynamic-root/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::enqueue"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/capacity/enqueue/expected.json",
+      "id": "capacity/enqueue",
+      "input": "../../crates/core-engine/tests/fixtures/capacity/enqueue/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::enqueue"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::Vec::push"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/capacity/namesake/expected.json",
+      "id": "capacity/namesake",
+      "input": "../../crates/core-engine/tests/fixtures/capacity/namesake/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/capacity/pop/expected.json",
+      "id": "capacity/pop",
+      "input": "../../crates/core-engine/tests/fixtures/capacity/pop/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/capacity/slice/expected.json",
+      "id": "capacity/slice",
+      "input": "../../crates/core-engine/tests/fixtures/capacity/slice/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "ALLOC",
+          "evidence": "static_path",
+          "path": [
+            "sample::enqueue",
+            "sample::emit::<sample::Buffer>",
+            "<sample::Buffer as sample::Sink>::put",
+            "::std::vec::Vec::push",
+            "growth len=0 capacity=0 items=1"
+          ],
+          "reason": "CAPACITY_GROWTH",
+          "symbol": "sample::enqueue"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/capacity/unguarded/expected.json",
+      "id": "capacity/unguarded",
+      "input": "../../crates/core-engine/tests/fixtures/capacity/unguarded/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::enqueue"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run"
+          ],
+          "reason": "ZST_CONTAINER",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/capacity/zero-sized/expected.json",
+      "id": "capacity/zero-sized",
+      "input": "../../crates/core-engine/tests/fixtures/capacity/zero-sized/input.rs",
       "matched": true,
       "roots": [
         "sample::run"
@@ -1652,6 +1901,80 @@
       ],
       "rules": "v0.6",
       "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::Fuse::<Drop>",
+            "drop sample::Fuse"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/elements/box-panic/expected.json",
+      "id": "elements/box-panic",
+      "input": "../../crates/core-engine/tests/fixtures/elements/box-panic/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/elements/box-read/expected.json",
+      "id": "elements/box-read",
+      "input": "../../crates/core-engine/tests/fixtures/elements/box-read/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/elements/clear/expected.json",
+      "id": "elements/clear",
+      "input": "../../crates/core-engine/tests/fixtures/elements/clear/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run"
+          ],
+          "reason": "UNPROVEN_HEAP_DROP",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/elements/opaque/expected.json",
+      "id": "elements/opaque",
+      "input": "../../crates/core-engine/tests/fixtures/elements/opaque/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
     },
     {
       "diagnostics": [
@@ -3047,6 +3370,85 @@
       ],
       "rules": "v0.6",
       "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run",
+            "s.len Greater 0",
+            "if@3=true",
+            "1 Less s.len"
+          ],
+          "reason": "UTF8_BOUNDARY",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/utf8/boundary/expected.json",
+      "id": "utf8/boundary",
+      "input": "../../crates/core-engine/tests/fixtures/utf8/boundary/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/utf8/char/expected.json",
+      "id": "utf8/char",
+      "input": "../../crates/core-engine/tests/fixtures/utf8/char/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/utf8/enough/expected.json",
+      "id": "utf8/enough",
+      "input": "../../crates/core-engine/tests/fixtures/utf8/enough/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "ALLOC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "::std::string::String::push_str",
+            "@1:difference Equal 1",
+            "if@3=true",
+            "growth len=0 capacity=1 bytes=2"
+          ],
+          "reason": "CAPACITY_GROWTH",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/utf8/one-short/expected.json",
+      "id": "utf8/one-short",
+      "input": "../../crates/core-engine/tests/fixtures/utf8/one-short/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
     }
   ],
   "skipped": 0

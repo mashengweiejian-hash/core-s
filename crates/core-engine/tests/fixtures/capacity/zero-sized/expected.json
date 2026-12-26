@@ -1,0 +1,15 @@
+{
+  "id": "capacity/zero-sized",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "ZST_CONTAINER",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

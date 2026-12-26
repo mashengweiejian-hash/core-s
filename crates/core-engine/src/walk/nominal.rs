@@ -75,7 +75,12 @@ impl Machine<'_> {
                         | Val::Plain(..)
                         | Val::Text(_)
                         | Val::Data(_)
+                        | Val::StrArg(_)
+                        | Val::Char(..)
                         | Val::Vector
+                        | Val::Sequence(..)
+                        | Val::Boxed(_)
+                        | Val::BoxLoan(_)
                 )
             }) {
                 return unknown(m.span(), "METHOD_ARGUMENT");

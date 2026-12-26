@@ -185,8 +185,8 @@ impl Machine<'_> {
         let Some(ty) = self.receiver_type(&args[0]) else {
             return Err(unsupported);
         };
-        if !self.program.local.plain.contains(ty)
-            || r.mutability.is_some() && !matches!(args[0], Val::Record(_))
+        if !(self.program.local.plain.contains(ty) || self.managed(ty).is_some())
+            || r.mutability.is_some() && !matches!(args[0], Val::Record(_) | Val::Loan(_))
         {
             return Err(unsupported);
         }

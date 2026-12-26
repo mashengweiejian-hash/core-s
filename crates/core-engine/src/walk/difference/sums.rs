@@ -13,6 +13,15 @@ const MAX_PASSES: usize = 16;
 pub(super) struct Sum(Point, Point, Point);
 
 impl Domain {
+    // For a closed difference graph all lower bounds are simultaneously
+    // feasible. Additional sum equations must hold for the very same point.
+    pub(in crate::walk) fn minimum_satisfies_sums(&self) -> bool {
+        let value = |p: Point| self.range(p, ZERO).0;
+        self.sums
+            .iter()
+            .all(|&Sum(a, b, z)| value(a) + value(b) == value(z))
+    }
+
     pub(in crate::walk) fn sum(&mut self, a: Point, b: Point, z: Point) -> Limit {
         if self.sums.len() >= MAX_SUMS {
             return Err("DYNAMIC_LIMIT");

@@ -3,11 +3,13 @@
 use super::*;
 use syn::{spanned::Spanned, Expr, Type};
 mod aggregates;
+mod boxed;
 mod buffers;
 mod calls;
 mod external;
 mod macros;
 mod nominal;
+mod sequences;
 mod specialize;
 mod text;
 pub(super) use calls::plain_sum;
@@ -35,6 +37,15 @@ enum Val {
     Unit,
     Tainted,
     Vector,
+    // Stable owned places, reborrows and versioned projections (v0.6 only).
+    Sequence(usize, bool),
+    View(usize, usize),
+    Window(usize, usize, Box<(Num, Num)>),
+    Item(usize, usize, Num),
+    Boxed(usize),
+    BoxLoan(usize),
+    Char(Option<char>, usize),
+    StrArg(String),
     // Only v0.6 creates these handles. A loan does not own cleanup.
     Data(usize),
     Loan(usize),
@@ -104,6 +115,8 @@ struct Frame {
     budget: usize,
     objects: Vec<Object>,
     data: Vec<aggregates::Aggregate>,
+    sequences: Vec<sequences::Sequence>,
+    boxes: Vec<boxed::Cell>,
     temps: Vec<Val>,
     records: Vec<records::Record>,
     projected: bool,

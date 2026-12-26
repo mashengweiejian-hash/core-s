@@ -1,0 +1,7 @@
+{
+  "id": "utf8/enough",
+  "root": "sample::run",
+  "status": "PASS",
+  "exit": 0,
+  "diagnostics": []
+}

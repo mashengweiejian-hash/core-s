@@ -1,0 +1,22 @@
+trait Sink {
+    fn put(&mut self, byte: u8) -> bool;
+}
+
+struct Buffer {
+    bytes: Vec<u8>,
+}
+
+impl Sink for Buffer {
+    fn put(&mut self, byte: u8) -> bool {
+        if self.bytes.len() == self.bytes.capacity() {
+            return false;
+        }
+        self.bytes.push(byte);
+        true
+    }
+}
+
+#[core_contracts::contract(no_alloc, no_panic)]
+fn enqueue(dst: &mut dyn Sink, byte: u8) -> bool {
+    dst.put(byte)
+}

@@ -34,6 +34,15 @@ impl Machine<'_> {
         unknown(e.span(), "DYNAMIC_RANGE")
     }
     pub(super) fn borrow_view(&mut self, f: &Function, e: &Expr) -> Run {
+        let expr = e;
+        if self.program.rules == Rules::V06 {
+            if let Some(v) = self.sequence_place(expr) {
+                return Ok(v);
+            }
+            if let Some(id) = self.box_place(expr) {
+                return Ok(Val::BoxLoan(id));
+            }
+        }
         if let Some(id) = self.data_place(e) {
             return Ok(Val::Loan(id));
         }
@@ -42,7 +51,13 @@ impl Machine<'_> {
                 self.s.temps.push(Val::Data(i));
                 Ok(Val::Loan(i))
             }
-            bytes @ (Val::Bytes(_) | Val::Text(_) | Val::Slice(..)) => Ok(bytes),
+            bytes @ (Val::Bytes(_)
+            | Val::Text(_)
+            | Val::Slice(..)
+            | Val::StrArg(_)
+            | Val::View(..)
+            | Val::Window(..)
+            | Val::Item(..)) => Ok(bytes),
             _ => unknown(e.span(), "UNSUPPORTED_REFERENCE"),
         }
     }
@@ -54,6 +69,14 @@ impl Machine<'_> {
             return unknown(i.span(), "RANGE_KIND");
         }
         let seq = self.eval(f, &i.expr)?;
+        if seq.sequence_id().is_some() {
+            return self.sequence_index(f, &seq, i);
+        }
+        let seq = if matches!(seq, Val::StrArg(_)) {
+            Val::Text(None)
+        } else {
+            seq
+        };
         let len = match &seq {
             Val::Text(Some(t)) => Some(t.len()),
             Val::Text(None) => None,

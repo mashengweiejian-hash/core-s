@@ -54,6 +54,8 @@ def select(files, packages):
             touched.add(parts[1])
         elif path in ("scripts/ci.py", "scripts/fast_ci.py", "scripts/e2e.py") or path.startswith(".github/workflows/"):
             jobs.update(("fmt", "sdk", "rules", "contracts", "rust"))
+        elif path == "scripts/check_enqueue.py":
+            jobs.add("diff")
         elif path == "scripts/check_rules.py":
             jobs.add("rules")
         elif path == "scripts/check_sdk.py" or path.startswith("skills/"):
@@ -97,6 +99,7 @@ def check_selection(packages):
          {"core-engine", "cargo-core"}),
         ("crates/core-spec/src/lib.rs", {"fmt", "rust", "contracts", "rules", "sdk"}, set(packages)),
         ("scripts/check_rules.py", {"rules"}, set()),
+        ("scripts/check_enqueue.py", {"diff"}, set()),
     ]:
         jobs, selected = select([changed_path], packages)
         if set(jobs) != want or set(selected) != dependents:
@@ -196,6 +199,8 @@ def run(task):
                  archive, "https://static.crates.io/crates/pkg-config/pkg-config-0.3.34.crate")
             return call(*args, "--archive", archive)
     call(sys.executable, "-Bu", f"scripts/check_{task}.py")
+    if task == "diff":
+        call(sys.executable, "-Bu", "scripts/check_enqueue.py")
 
 
 if __name__ == "__main__":

@@ -28,12 +28,15 @@ impl Declaration {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Field {
     Scalar(String),
     Static,
     Unit,
     Local(String),
+    Vec(Box<Field>),
+    String,
+    Boxed(Box<Field>),
     // Storage can be released, without inferring allocation or panic.
     Storage,
     // A standard sum whose alternatives have trivial destruction.
@@ -49,6 +52,8 @@ pub(super) struct Layout {
     pub custom: bool,
     pub managed: bool,
     pub copy: bool,
+    // Never infer a byte layout from an unknown size.
+    pub zst: Option<bool>,
 }
 
 fn derives_copy(attrs: &[syn::Attribute]) -> bool {
@@ -259,14 +264,38 @@ impl Index {
                 }
             }
         }
+        // A single untagged variant has only its payload. Explicit integer
+        // repr and multiple inhabited variants both require a discriminant.
+        layout.zst = if layout.variants.len() > 1 {
+            Some(false)
+        } else if attrs.iter().any(|a| a.path().is_ident("repr")) {
+            // repr(C) or align on a fieldless struct does not add a tag.
+            if layout.variants.is_empty() {
+                None
+            } else {
+                Some(false)
+            }
+        } else {
+            Some(true)
+        };
         for (_, kind) in layout
             .fields
             .iter()
             .chain(layout.variants.values().flatten())
         {
             layout.managed |= !matches!(kind, Field::Scalar(_));
+            layout.zst = match (layout.zst, self.zero_sized(kind)) {
+                (Some(false), _) | (_, Some(false)) => Some(false),
+                (Some(true), Some(true)) => Some(true),
+                _ => None,
+            };
             match kind {
-                Field::Storage => layout.release = true,
+                Field::Storage | Field::String | Field::Vec(_) => layout.release = true,
+                Field::Boxed(inner) => {
+                    layout.copy = false;
+                    layout.custom |= self.custom_element(inner);
+                    layout.release |= self.zero_sized(inner) != Some(true);
+                }
                 Field::Local(ty) => {
                     let child = &self.local.layouts[ty];
                     layout.release |= child.release;
@@ -286,23 +315,33 @@ impl Index {
     fn standard_type(&self, module: &str, path: &syn::Path) -> Option<&'static str> {
         let mut parts: Vec<_> = path.segments.iter().map(|s| s.ident.to_string()).collect();
         let scope = &self.scopes[module];
-        let first = parts.first()?;
-        let mut prelude = false;
-        if path.leading_colon.is_none() {
-            if let Some(target) = scope.aliases.get(first) {
-                parts.splice(0..1, target.iter().cloned());
-            } else if scope.locals.contains(first)
-                || self.units[module.split("::").next()?]
-                    .deps
-                    .contains_key(first)
-            {
+        let deps = &self.units[module.split("::").next()?].deps;
+        // Follow only private imports in this exact scope. An alias can
+        // rename either a type or its module. It cannot turn a local or
+        // dependency binding into a prelude name by changing its spelling.
+        let mut absolute = path.leading_colon.is_some();
+        let mut hops = 0;
+        loop {
+            let root = parts.first()?;
+            if scope.locals.contains(root) || deps.contains_key(root) {
                 return None;
-            } else {
-                prelude = true;
+            }
+            let Some(target) = scope.aliases.get(root) else {
+                break;
+            };
+            if absolute || hops >= 32 {
+                return None;
+            }
+            hops += 1;
+            parts.splice(0..1, target.iter().cloned());
+            if parts.first()?.is_empty() {
+                parts.remove(0);
+                absolute = true;
             }
         }
+        let prelude = !absolute && hops == 0;
         let name = parts.join("::");
-        let name = name.trim_start_matches("::");
+        let name = name.as_str();
         let std = !self.is_core_only(module);
         if !std && name.starts_with("std::") {
             return None;
@@ -382,7 +421,15 @@ impl Index {
         }
         let name = self.standard_type(module, path)?;
         let count = match name {
-            "String" | "PathBuf" | "OsString" => {
+            "String" => {
+                return path
+                    .segments
+                    .last()?
+                    .arguments
+                    .is_none()
+                    .then_some(Field::String)
+            }
+            "PathBuf" | "OsString" => {
                 return path
                     .segments
                     .last()?
@@ -401,25 +448,104 @@ impl Index {
         if args.args.len() != count {
             return None;
         }
-        let mut release = matches!(name, "Vec" | "Box" | "HashMap");
+        let mut release = name == "HashMap";
         for a in &args.args {
             let GenericArgument::Type(arg) = a else {
                 return None;
             };
-            match self.classify_field(module, arg, depth + 1)? {
-                Field::Storage => release = true,
-                Field::Local(id) => {
-                    let child = &self.local.layouts[&id];
-                    // An arbitrary number of user destructors cannot be replaced by a release.
-                    if child.custom {
-                        return None;
-                    }
-                    release |= child.release;
-                }
-                _ => {}
+            let item = self.classify_field(module, arg, depth + 1)?;
+            // A box holds exactly one initialized value. Its destructor is
+            // interpreted on that value, before releasing the allocation.
+            if name == "Box" {
+                return Some(Field::Boxed(Box::new(item)));
             }
+            // Opaque sums or unbounded collections cannot silently erase
+            // effectful destructors nested under another container.
+            if self.custom_element(&item) {
+                return None;
+            }
+            if name == "Vec" {
+                return Some(Field::Vec(Box::new(item)));
+            }
+            release |= match item {
+                Field::Storage | Field::Vec(_) | Field::String | Field::Boxed(_) => true,
+                Field::Local(id) => self.local.layouts[&id].release,
+                _ => false,
+            };
         }
         Some(if release { Field::Storage } else { Field::Sum })
+    }
+
+    fn custom_element(&self, field: &Field) -> bool {
+        match field {
+            Field::Local(id) => self.local.layouts[id].custom,
+            Field::Boxed(inner) => self.custom_element(inner),
+            _ => false,
+        }
+    }
+
+    pub(super) fn zero_sized(&self, field: &Field) -> Option<bool> {
+        match field {
+            Field::Unit => Some(true),
+            Field::Local(id) => self.local.layouts.get(id)?.zst,
+            Field::Sum => None,
+            _ => Some(false),
+        }
+    }
+
+    // All admitted Box payloads are Sized. Reference widths depend on the
+    // pointee, and user-defined layouts can include target-specific padding.
+    pub(super) fn element_width(&self, field: &Field) -> Option<usize> {
+        use std::mem::size_of;
+        match field {
+            Field::Scalar(ty) => match ty.as_str() {
+                "bool" | "u8" | "i8" => Some(1),
+                "u16" | "i16" => Some(2),
+                "u32" | "i32" | "char" | "f32" => Some(4),
+                "u64" | "i64" | "f64" => Some(8),
+                "u128" | "i128" => Some(16),
+                "usize" | "isize" => Some(size_of::<usize>()),
+                _ => None,
+            },
+            Field::Vec(_) => Some(size_of::<Vec<u8>>()),
+            Field::Boxed(_) => Some(size_of::<Box<u8>>()),
+            Field::String => Some(size_of::<String>()),
+            _ if self.zero_sized(field) == Some(true) => Some(0),
+            _ => None,
+        }
+    }
+
+    // Validate the type prefix independently of the operation. Generic
+    // arguments belong on the container only, never on its modules or method.
+    pub(super) fn standard_ctor(
+        &self,
+        module: &str,
+        path: &syn::Path,
+    ) -> Option<(&'static str, Option<Field>)> {
+        if self.rules != Rules::V06
+            || path.segments.len() < 2
+            || !path.segments.last()?.arguments.is_none()
+        {
+            return None;
+        }
+        let mut base = path.clone();
+        base.segments.pop();
+        base.segments.pop_punct();
+        let name = self.standard_type(module, &base)?;
+        if !matches!(name, "Vec" | "Box" | "String") {
+            return None;
+        }
+        if base.segments.iter().all(|s| s.arguments.is_none()) {
+            return Some((name, None));
+        }
+        let ty = Type::Path(syn::TypePath {
+            qself: None,
+            path: base,
+        });
+        match self.field_kind(module, &ty)? {
+            Field::Boxed(item) | Field::Vec(item) => Some((name, Some(*item))),
+            _ => None,
+        }
     }
 
     pub(super) fn empty_storage(&self, module: &str, path: &syn::Path) -> bool {
@@ -435,22 +561,13 @@ impl Index {
         let mut base = path.clone();
         base.segments.pop();
         base.segments.pop_punct();
-        if !matches!(
-            self.standard_type(module, &base),
-            Some("String" | "Vec" | "PathBuf" | "OsString")
-        ) {
-            return false;
-        }
+        // Vec and String require an identity and capacity model even
+        // when empty. Never fall back to an untyped release-only value.
         base.segments.iter().all(|s| s.arguments.is_none())
-            || self
-                .field_kind(
-                    module,
-                    &Type::Path(syn::TypePath {
-                        qself: None,
-                        path: base,
-                    }),
-                )
-                .is_some()
+            && matches!(
+                self.standard_type(module, &base),
+                Some("PathBuf" | "OsString")
+            )
     }
 
     pub(super) fn unbounded(&self, module: &str, path: &syn::Path) -> bool {

@@ -79,6 +79,8 @@ impl Machine<'_> {
         let first = self.s.locals.len();
         let outer = self.s.objects.clone();
         let old_data = self.s.data.clone();
+        let old_boxes = self.s.boxes.clone();
+        let old_sequences = self.s.sequences.clone();
         let before = self.s.locals.clone();
         let cells = self.s.records.clone();
         let value = match key {
@@ -119,6 +121,8 @@ impl Machine<'_> {
             && (before != self.s.locals
                 || cells != self.s.records
                 || !self.s.data.starts_with(&old_data)
+                || !self.s.boxes.starts_with(&old_boxes)
+                || !self.s.sequences.starts_with(&old_sequences)
                 || !self.s.objects.starts_with(&outer)
                 || self.s.objects[outer.len()..]
                     .iter()

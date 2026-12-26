@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::Field;
 use crate::resolve::ALLOC;
 use syn::visit::Visit;
 use syn::{ExprCall, FnArg, GenericArgument, Pat, PathArguments};
@@ -45,7 +46,21 @@ impl Machine<'_> {
             if let Type::Slice(s) = base {
                 if borrowed {
                     if let Some(kind) = Kind::element(&s.elem, self.program.rules) {
-                        // Reads only. A write through this view still fails closed.
+                        if matches!(ty, Type::Reference(r) if r.mutability.is_some()) {
+                            return self.mutable_slice(kind, key, ty.span());
+                        }
+                        let width = self
+                            .program
+                            .element_width(&Field::Scalar(kind.ty().into()))
+                            .ok_or(Signal::Stop("UNKNOWN", "ELEMENT_LAYOUT", ty.span()))?;
+                        self.s
+                            .domain
+                            .intern(
+                                &format!("{key}.len"),
+                                0,
+                                (isize::MAX as i128) / width as i128,
+                            )
+                            .map_err(|why| Signal::Stop("UNKNOWN", why, ty.span()))?;
                         return Ok(Val::Slice(key.into(), kind));
                     }
                 }
@@ -55,6 +70,18 @@ impl Machine<'_> {
                     if matches!(self.managed(&id), Some((_, None))) {
                         return self.data_input(&id, key, borrowed, ty.span());
                     }
+                }
+                match self.program.field_kind(&f.module, base) {
+                    Some(k @ (Field::Vec(_) | Field::String)) => {
+                        return self.sequence_input(&k, key, borrowed, ty.span())
+                    }
+                    Some(Field::Boxed(inner)) => {
+                        return self.box_input(&inner, key, borrowed, ty.span())
+                    }
+                    Some(Field::Scalar(t)) if t == "char" => {
+                        return Ok(Val::Char(None, self.choose(4)? + 1))
+                    }
+                    _ => (),
                 }
                 if !borrowed
                     && matches!(
@@ -95,6 +122,9 @@ impl Machine<'_> {
                 if self.program.rules.supports_v5()
                     && matches!(r.elem.as_ref(),Type::Path(p) if p.path.is_ident("str"))
                 {
+                    if self.program.rules == Rules::V06 {
+                        return Ok(Val::StrArg(key.into()));
+                    }
                     return Ok(Val::Text(None));
                 }
                 if self.program.rules.supports_v2() {
@@ -266,6 +296,9 @@ impl Machine<'_> {
                     let key = p.ident.to_string();
                     let val = if let Some(a) = &args {
                         let mut v = a[i].clone();
+                        if self.program.rules == Rules::V06 {
+                            self.check_argument(f, &t.ty, &v, t.span())?;
+                        }
                         if self.program.rules.supports_v5() {
                             let expanded = self.program.expand_type(&f.module, &t.ty);
                             if let (Val::Int(n), Type::Path(p)) =
@@ -323,7 +356,7 @@ impl Machine<'_> {
                 return unknown(end, "RESOURCE_ESCAPE");
             }
         }
-        if matches!(out, Val::Ref(_) | Val::Record(_) | Val::Loan(_)) {
+        if matches!(out, Val::Ref(_) | Val::Record(_) | Val::Loan(_)) || out.has_projection() {
             return unknown(end, "BORROW_ESCAPE");
         }
         if root {
@@ -398,6 +431,18 @@ impl Machine<'_> {
             }
             return Ok(Val::sum(tag, value));
         }
+        if self.program.rules == Rules::V06 {
+            if let Some((ty, inner)) = self.program.standard_ctor(&f.module, &p.path) {
+                let op = p.path.segments.last().unwrap().ident.to_string();
+                if ty == "Box" {
+                    if op != "new" || args.len() != 1 {
+                        return unknown(c.span(), "BOX_LAYOUT");
+                    }
+                    return self.box_new(inner.as_ref(), args.pop().unwrap(), &c.args[0], c.span());
+                }
+                return self.sequence_ctor(ty, inner, &op, args, c.span());
+            }
+        }
         if args.is_empty() && self.program.empty_storage(&f.module, &p.path) {
             return Ok(Val::Vector);
         }
@@ -433,16 +478,7 @@ impl Machine<'_> {
         }
         if target == ALLOC {
             if self.program.rules == Rules::V06 {
-                match args.as_slice() {
-                    [Val::Int(_) | Val::Bool(_) | Val::Text(_)] if !self.s.no_alloc => {
-                        return Ok(Val::Vector)
-                    }
-                    [Val::Int(_) | Val::Bool(_) | Val::Text(_)] => (),
-                    [Val::Unit] if matches!(&c.args[0],Expr::Tuple(t) if t.elems.is_empty()) => {
-                        return Ok(Val::Inert)
-                    }
-                    _ => return unknown(c.span(), "BOX_LAYOUT"),
-                }
+                return unknown(c.span(), "BOX_LAYOUT");
             }
             self.s.stack.push(target);
             if self.s.no_alloc {

@@ -9,6 +9,10 @@
     "v0.6"
   ],
   "cases": [
+    "aliases/escape",
+    "aliases/rechecked",
+    "aliases/stale-capacity",
+    "aliases/stale-length",
     "allocation/box",
     "allocation/empty",
     "allocation/local",
@@ -21,6 +25,14 @@
     "arithmetic/guard",
     "arithmetic/overflow",
     "arithmetic/shift",
+    "capacity/dynamic-helper",
+    "capacity/dynamic-root",
+    "capacity/enqueue",
+    "capacity/namesake",
+    "capacity/pop",
+    "capacity/slice",
+    "capacity/unguarded",
+    "capacity/zero-sized",
     "concrete/buffer",
     "concrete/fuse",
     "concrete/recursive",
@@ -40,6 +52,10 @@
     "drop/inactive",
     "drop/opaque",
     "drop/unpaid",
+    "elements/box-panic",
+    "elements/box-read",
+    "elements/clear",
+    "elements/opaque",
     "exits/break",
     "exits/loop",
     "exits/return",
@@ -76,6 +92,10 @@
     "resource/release",
     "shadowing/default",
     "shadowing/inherent-panic",
-    "shadowing/inherent-safe"
+    "shadowing/inherent-safe",
+    "utf8/boundary",
+    "utf8/char",
+    "utf8/enough",
+    "utf8/one-short"
   ]
 }

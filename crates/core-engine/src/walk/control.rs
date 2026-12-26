@@ -108,6 +108,9 @@ impl Machine<'_> {
                     return unknown(l.span(), "STORED_ALIAS");
                 }
                 let (p, v) = if let Pat::Type(t) = &l.pat {
+                    if self.program.rules == Rules::V06 {
+                        self.check_argument(f, &t.ty, &v, t.span())?;
+                    }
                     let v = if let (Val::Int(num), Type::Path(ty)) = (
                         &v,
                         self.program

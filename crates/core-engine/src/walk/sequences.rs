@@ -1,0 +1,349 @@
+//! v0.6 container places. Length and capacity are immutable numeric snapshots.
+//! Moving a handle preserves identity. A projection additionally needs a current
+//! revision. An unmodelled write stops the path before any fact can be reused.
+use super::*;
+use crate::layout::Field;
+use std::cmp::Ordering::{Equal, Greater, Less};
+use syn::{ExprMethodCall, UnOp};
+mod access;
+mod capacity;
+
+#[derive(Clone, PartialEq)]
+pub(in crate::walk) struct Sequence {
+    pub(in crate::walk) kind: Field,
+    len: Num,
+    cap: Num,
+    revision: usize,
+    slice: bool,
+    released: bool,
+    text: Option<String>,
+    // Known character widths at the end of an otherwise opaque UTF-8 string.
+    suffix: Vec<usize>,
+    unknown_append: bool,
+    // Only primitive copies are cached. Never infer equality of two
+    // arbitrary-index reads from a textual index expression.
+    writes: Vec<(Num, Val)>,
+    // A widened capacity may establish universal facts but cannot establish
+    // the reachability of an allocation on a particular input.
+    widened: bool,
+}
+
+fn size(n: i128) -> Num {
+    Num::constant(n).typed("usize")
+}
+fn gap(at: Span) -> impl FnOnce(&'static str) -> Signal {
+    move |why| Signal::Stop("UNKNOWN", why, at)
+}
+
+impl Sequence {
+    fn element(&self) -> Option<&Field> {
+        if let Field::Vec(t) = &self.kind {
+            Some(t)
+        } else {
+            None
+        }
+    }
+    fn string(&self) -> bool {
+        self.kind == Field::String
+    }
+    fn new(kind: Field, len: Num, cap: Num) -> Self {
+        Self {
+            kind,
+            len,
+            cap,
+            revision: 0,
+            slice: false,
+            released: false,
+            text: None,
+            suffix: vec![],
+            unknown_append: false,
+            writes: Vec::new(),
+            widened: false,
+        }
+    }
+}
+impl Val {
+    pub(super) fn sequence_id(&self) -> Option<usize> {
+        match self {
+            Self::Sequence(id, _)
+            | Self::Item(id, ..)
+            | Self::Window(id, ..)
+            | Self::View(id, _) => Some(*id),
+            _ => None,
+        }
+    }
+    pub(super) fn has_projection(&self) -> bool {
+        match self {
+            Self::Sequence(_, false)
+            | Self::View(..)
+            | Self::Item(..)
+            | Self::Window(..)
+            | Self::BoxLoan(_) => true,
+            Self::Sum(_, v) => v.has_projection(),
+            _ => false,
+        }
+    }
+}
+
+impl Machine<'_> {
+    fn register_sequence(&mut self, s: Sequence, borrowed: bool) -> Val {
+        let id = self.s.sequences.len();
+        self.s.sequences.push(s);
+        Val::Sequence(id, !borrowed)
+    }
+
+    pub(super) fn sequence_input(
+        &mut self,
+        kind: &Field,
+        key: &str,
+        borrowed: bool,
+        at: Span,
+    ) -> Run {
+        let mut len = Num::len(key);
+        let mut cap = Num::len(&format!("{key}.capacity"));
+        if let Field::Vec(ty) = kind {
+            if let Some(width) = self.program.element_width(ty).filter(|n| *n > 0) {
+                cap.high /= width as i128;
+                len.high = cap.high;
+            }
+        }
+        // This invariant is exposed only after non-ZST identity checks.
+        let (l, c) = self.points(&len, &cap, at)?;
+        self.s
+            .domain
+            .restrict(l, c, (-(isize::MAX as i128), 0))
+            .map_err(gap(at))?;
+        Ok(self.register_sequence(Sequence::new(kind.clone(), len, cap), borrowed))
+    }
+
+    pub(super) fn mutable_slice(&mut self, kind: Kind, key: &str, at: Span) -> Run {
+        let field = Field::Vec(Box::new(Field::Scalar(kind.ty().into())));
+        let val = self.sequence_input(&field, key, true, at)?;
+        self.s.sequences[val.sequence_id().unwrap()].slice = true;
+        Ok(val)
+    }
+
+    pub(super) fn type_sequence(&mut self, id: usize, kind: &Field, at: Span) -> Run<()> {
+        let s = &mut self.s.sequences[id];
+        // Unconstrained Vec::new can be typed by a declaration, never by
+        // guessing the element width of an arbitrary non-empty vector.
+        if s.kind == Field::Storage && matches!(kind, Field::Vec(_)) && s.len == size(0) {
+            s.kind = kind.clone();
+        }
+        if &s.kind != kind {
+            return unknown(at, "CONTAINER_TYPE");
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_argument(&mut self, f: &Function, ty: &Type, v: &Val, at: Span) -> Run<()> {
+        let resolved = self.program.expand_type(&f.module, ty);
+        let base = match resolved.as_ref().unwrap_or(ty) {
+            Type::Reference(r) => r.elem.as_ref(),
+            t => t,
+        };
+        if matches!(base, Type::TraitObject(_)) {
+            return unknown(at, "UNSUPPORTED_SIGNATURE");
+        }
+        match v {
+            Val::Sequence(i, _) => {
+                if matches!(base, Type::Slice(_))
+                    || matches!(base,Type::Path(p) if p.path.is_ident("str"))
+                {
+                    return Ok(());
+                }
+                let Some(kind) = self.program.field_kind(&f.module, base) else {
+                    return unknown(at, "CONTAINER_TYPE");
+                };
+                self.type_sequence(*i, &kind, at)?;
+            }
+            Val::Boxed(i) | Val::BoxLoan(i) => {
+                if let Some(Field::Boxed(t)) = self.program.field_kind(&f.module, base) {
+                    self.typed_box(*i, &t, at)?;
+                }
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+
+    pub(super) fn sequence_place(&self, e: &Expr) -> Option<Val> {
+        let v = match e {
+            Expr::Field(field) => {
+                let base = self.data_place(&field.base)?;
+                &self.s.data[base]
+                    .fields
+                    .iter()
+                    .find(|(name, _)| *name == aggregates::member(&field.member))?
+                    .1
+            }
+            Expr::Unary(u) if matches!(u.op, UnOp::Deref(_)) => {
+                return self.sequence_place(&u.expr)
+            }
+            Expr::Paren(p) => return self.sequence_place(&p.expr),
+            _ => &self.s.locals[self.slot(e)?].1,
+        };
+        match v {
+            Val::Sequence(id, _) => Some(Val::Sequence(*id, false)),
+            Val::View(..) | Val::Item(..) | Val::Window(..) => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    fn current(&self, v: &Val, at: Span) -> Run<usize> {
+        let Some(i) = v.sequence_id() else {
+            return unknown(at, "CONTAINER_TYPE");
+        };
+        let s = &self.s.sequences[i];
+        if s.released
+            || matches!(v, Val::View(_,r) | Val::Item(_,r,_) | Val::Window(_,r,..) if *r!=s.revision)
+        {
+            return unknown(at, "STALE_PROJECTION");
+        }
+        if let Some(t) = s.element() {
+            match self.program.zero_sized(t) {
+                Some(false) => (),
+                Some(true) => return unknown(at, "ZST_CONTAINER"),
+                None => return unknown(at, "ELEMENT_LAYOUT"),
+            }
+        }
+        if s.kind == Field::Storage {
+            return unknown(at, "ELEMENT_LAYOUT");
+        }
+        Ok(i)
+    }
+
+    pub(super) fn drop_sequence(&mut self, id: usize, at: Span) -> Run<()> {
+        self.transfer_sequence(id, at)?;
+        self.s.trace.push("release storage".into());
+        Ok(())
+    }
+    pub(super) fn transfer_sequence(&mut self, id: usize, at: Span) -> Run<()> {
+        if self.s.sequences[id].released {
+            return unknown(at, "DUPLICATE_OWNER");
+        }
+        self.s.sequences[id].released = true;
+        Ok(())
+    }
+
+    pub(super) fn sequence_method(&mut self, f: &Function, m: &ExprMethodCall, v: Val) -> Run {
+        let at = m.span();
+        if matches!(v, Val::Sequence(_, true)) {
+            self.s.temps.push(v.clone());
+        }
+        // The declaration pass rejects blanket, reference and foreign
+        // receivers. A trait implemented only on a distinct local type
+        // cannot shadow a method on this closed standard receiver.
+        let op = m.method.to_string();
+        if let Val::Sequence(id, _) = v {
+            if self.s.sequences[id].kind == Field::Storage && op == "push" && m.args.len() == 1 {
+                let val = self.eval(f, &m.args[0])?;
+                let kind = self.primitive_kind(&val, at)?;
+                self.type_sequence(id, &Field::Vec(Box::new(kind)), at)?;
+                return self.append(id, "push", val, at);
+            }
+        }
+        let id = self.current(&v, at)?;
+        if matches!(v, Val::Item(..)) {
+            return unknown(at, "ELEMENT_METHOD");
+        }
+        let s = &self.s.sequences[id];
+        if s.element()
+            .is_some_and(|t| self.program.element_width(t).is_none())
+        {
+            // Unknown padding permits a safe upper bound but no proof that
+            // an arbitrary large capacity is reachable.
+            self.s.approximate = true;
+        }
+        if let Val::Window(_, _, range) = &v {
+            let (offset, len) = range.as_ref();
+            return match (op.as_str(), m.args.len()) {
+                ("len", 0) => Ok(Val::Int(len.clone())),
+                ("is_empty", 0) => Ok(Val::Bool(self.compare(len, &size(0), at)? == Equal)),
+                ("get" | "get_mut", 1) if !s.string() => {
+                    let n = self.index_number(f, &m.args[0])?;
+                    self.current(&v, at)?;
+                    if self.compare(&n, len, at)? != Less {
+                        return Ok(Val::sum("None", Val::Unit));
+                    }
+                    let Val::Int(idx) = self.integer(offset, &n, &syn::parse_quote!(+), at)? else {
+                        return unknown(at, "INDEX_TYPE");
+                    };
+                    Ok(Val::sum(
+                        "Some",
+                        Val::Item(id, self.s.sequences[id].revision, idx),
+                    ))
+                }
+                ("copy_from_slice", 1) if !s.string() => self.copy_into(f, &v, &m.args[0], at),
+                _ => unknown(at, "SLICE_METHOD"),
+            };
+        }
+        let container = !s.slice && !matches!(v, Val::View(..));
+        let string = s.string();
+        match (op.as_str(), m.args.len()) {
+            ("len", 0) => Ok(Val::Int(s.len.clone())),
+            ("is_empty", 0) => Ok(Val::Bool(
+                self.compare(&s.len.clone(), &size(0), at)? == Equal,
+            )),
+            ("capacity", 0) if container => Ok(Val::Int(s.cap.clone())),
+            ("as_str", 0) if string => Ok(Val::View(id, s.revision)),
+            ("as_slice" | "as_mut_slice", 0) if !string => Ok(Val::View(id, s.revision)),
+            ("first" | "last", 0) if !string => {
+                let len = s.len.clone();
+                if self.compare(&len, &size(0), at)? == Equal {
+                    return Ok(Val::sum("None", Val::Unit));
+                }
+                let idx = if op == "last" {
+                    self.offset(&len, -1, at)?
+                } else {
+                    size(0)
+                };
+                Ok(Val::sum(
+                    "Some",
+                    Val::Item(id, self.s.sequences[id].revision, idx),
+                ))
+            }
+            ("get" | "get_mut", 1) => {
+                if let Expr::Range(r) = &m.args[0] {
+                    return self.range_view(f, &v, r, true, at);
+                }
+                if string {
+                    return unknown(at, "STRING_INDEX");
+                }
+                let n = self.index_number(f, &m.args[0])?;
+                self.current(&v, at)?;
+                let s = &self.s.sequences[id];
+                let rev = s.revision;
+                if self.compare(&n, &s.len.clone(), at)? == Less {
+                    Ok(Val::sum("Some", Val::Item(id, rev, n)))
+                } else {
+                    Ok(Val::sum("None", Val::Unit))
+                }
+            }
+            ("push", 1) | ("push_str", 1) if container => {
+                let arg = self.eval(f, &m.args[0])?;
+                self.current(&v, at)?;
+                self.append(id, &op, arg, at)
+            }
+            ("clear", 0) if container => {
+                let s = &mut self.s.sequences[id];
+                s.len = size(0);
+                s.revision += 1;
+                s.writes.clear();
+                if string {
+                    s.suffix.clear();
+                    s.unknown_append = false;
+                    s.text = Some(String::new())
+                }
+                Ok(Val::Unit)
+            }
+            ("pop", 0) if container => self.pop_sequence(id, at),
+            ("copy_from_slice", 1) if !string => self.copy_into(f, &v, &m.args[0], at),
+            ("is_char_boundary", 1) if string => {
+                let n = self.index_number(f, &m.args[0])?;
+                self.char_boundary(id, &n, at).map(Val::Bool)
+            }
+            _ => unknown(at, "CONTAINER_METHOD"),
+        }
+    }
+}

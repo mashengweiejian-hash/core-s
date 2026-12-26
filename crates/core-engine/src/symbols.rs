@@ -159,11 +159,11 @@ impl Index {
                 .iter()
                 .map(|(k, u)| (k, &u.deps, &u.features))
                 .collect();
-            // Reject pre-M2 ledgers even when no source bytes changed.
+            // Reject pre-M3 ledgers even when no source bytes changed.
             // layouts above preserve field order, enum payloads and complete
             // impls (including newly introduced or removed destructors).
             let drops: Vec<_> = self.drops.keys().collect();
-            digest(json!(["ownership-v1", types, scopes, packages, drops]).to_string())
+            digest(json!(["containers-v1", types, scopes, packages, drops]).to_string())
         } else {
             types
         };

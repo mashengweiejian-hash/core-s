@@ -139,6 +139,11 @@ impl Machine<'_> {
             return Ok(Val::Unit);
         }
         let value = self.eval(f, &a.right)?;
+        if self.program.rules == Rules::V06
+            && self.store_projection(f, &a.left, &value, None, a.span())?
+        {
+            return Ok(Val::Unit);
+        }
         if self.program.rules.supports_v5() {
             if let Expr::Index(i) = a.left.as_ref() {
                 return self.store_byte(f, i, value);
@@ -152,7 +157,12 @@ impl Machine<'_> {
                 && (matches!(self.s.locals[slot].1, Val::Uninit | Val::Moved)
                     || matches!(
                         value,
-                        Val::Data(_) | Val::Sum(..) | Val::Vector | Val::Own(_)
+                        Val::Data(_)
+                            | Val::Sum(..)
+                            | Val::Vector
+                            | Val::Own(_)
+                            | Val::Boxed(_)
+                            | Val::Sequence(_, true)
                     ))
             {
                 let old = std::mem::replace(&mut self.s.locals[slot].1, Val::Moved);
@@ -221,6 +231,8 @@ impl Machine<'_> {
         if self.program.rules == Rules::V06 {
             match v {
                 Val::Data(id) => return self.drop_data(id, at),
+                Val::Boxed(id) => return self.drop_box(id, at),
+                Val::Sequence(id, true) => return self.drop_sequence(id, at),
                 Val::Sum(_, payload) => return self.dispose(*payload, at),
                 Val::Vector => self.s.trace.push("release storage".into()),
                 _ => {}

@@ -125,9 +125,16 @@ fn seal(
             json!({"scope":scope,"package_id":pkg,"features":u.features}),
         );
     }
+    let containers = s.binding["tools"]["rules"] == "v0.6";
     for (id, r) in db["symbols"].as_object().ok_or(Fault("MISSING_SYMBOLS"))? {
+        // A qualified impl is indexed as <unit::Type as unit::Trait>::method.
+        let owner = if containers {
+            id.strip_prefix('<').unwrap_or(id)
+        } else {
+            id
+        };
         let unit = packages
-            .get(id.split("::").next().unwrap_or(""))
+            .get(owner.split("::").next().unwrap_or(""))
             .ok_or(Fault("UNKNOWN_UNIT"))?;
         let mut row = json!({"symbol":id,"scope":unit["scope"],"package_id":unit["package_id"],"public":r["public"],
             "signature":r["signature"],"entry":r["entry"]["action"],"declared":r["declared"],
@@ -164,7 +171,14 @@ fn seal(
         .diagnostics
         .iter()
         .filter(|d| d["severity"] != "warning")
-        .map(|d| json!({"symbol":d["symbol"],"code":d["code"],"reason":d["reason"]}))
+        .map(|d| {
+            let mut item = json!({"symbol":d["symbol"],"code":d["code"],"reason":d["reason"]});
+            // Keep the witness on its original revision in local JSON only.
+            if containers {
+                item["path"] = d["path"].clone();
+            }
+            item
+        })
         .collect();
     if diagnostics.iter().any(|d| d["code"] == "UNKNOWN") {
         gaps.insert("INCOMPLETE_EVIDENCE".into());

@@ -1,0 +1,18 @@
+{
+  "id": "utf8/boundary",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UTF8_BOUNDARY",
+      "path_prefix": [
+        "sample::run",
+        "s.len Greater 0",
+        "if@3=true",
+        "1 Less s.len"
+      ]
+    }
+  ]
+}

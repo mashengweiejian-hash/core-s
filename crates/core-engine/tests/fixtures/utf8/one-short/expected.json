@@ -1,0 +1,19 @@
+{
+  "id": "utf8/one-short",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "ALLOC",
+      "reason": "CAPACITY_GROWTH",
+      "path_prefix": [
+        "sample::run",
+        "::std::string::String::push_str",
+        "@1:difference Equal 1",
+        "if@3=true",
+        "growth len=0 capacity=1 bytes=2"
+      ]
+    }
+  ]
+}

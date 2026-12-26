@@ -64,8 +64,10 @@ impl Machine<'_> {
                 Ok(Val::Words(Iter::Words))
             }
             (Val::Text(t), _, 1) => {
-                let Val::Text(arg) = self.eval(f, &m.args[0])? else {
-                    return unknown(at, "STRING_ARGUMENT");
+                let arg = match self.eval(f, &m.args[0])? {
+                    Val::Text(v) => v,
+                    Val::StrArg(_) => None,
+                    _ => return unknown(at, "STRING_ARGUMENT"),
                 };
                 self.test_text(&t, &arg, &op, at)
             }
@@ -119,7 +121,7 @@ impl Machine<'_> {
                 }
                 if self
                     .local(&id)
-                    .is_some_and(|i| matches!(self.s.locals[i].1, Val::Text(_)))
+                    .is_some_and(|i| matches!(self.s.locals[i].1, Val::Text(_) | Val::StrArg(_)))
                 {
                     return Ok(Text);
                 }

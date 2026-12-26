@@ -1,0 +1,19 @@
+{
+  "id": "capacity/unguarded",
+  "root": "sample::enqueue",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "ALLOC",
+      "reason": "CAPACITY_GROWTH",
+      "path_prefix": [
+        "sample::enqueue",
+        "sample::emit::<sample::Buffer>",
+        "<sample::Buffer as sample::Sink>::put",
+        "::std::vec::Vec::push",
+        "growth len=0 capacity=0 items=1"
+      ]
+    }
+  ]
+}

@@ -20,6 +20,7 @@ const GROUPS: [&str; 7] = [
 ];
 const BINDINGS: [&str; 4] = ["concrete", "qualified", "shadowing", "impl-set"];
 const DESTRUCTION: [&str; 4] = ["moves", "overwrite", "exits", "drop"];
+const CONTAINERS: [&str; 4] = ["capacity", "utf8", "elements", "aliases"];
 const LINKS: &str = "../../crates/core-engine/tests/fixtures";
 
 #[derive(Deserialize)]
@@ -170,7 +171,10 @@ fn run(dir: &Path) -> Value {
         let (group, _) = id.split_once('/').unwrap();
         let legacy = GROUPS.contains(&group);
         assert!(
-            legacy || BINDINGS.contains(&group) || DESTRUCTION.contains(&group),
+            legacy
+                || BINDINGS.contains(&group)
+                || DESTRUCTION.contains(&group)
+                || CONTAINERS.contains(&group),
             "unknown fixture group {group}"
         );
         inherited += usize::from(legacy);
@@ -214,7 +218,12 @@ fn run(dir: &Path) -> Value {
             }));
         }
     }
-    for group in GROUPS.into_iter().chain(BINDINGS).chain(DESTRUCTION) {
+    for group in GROUPS
+        .into_iter()
+        .chain(BINDINGS)
+        .chain(DESTRUCTION)
+        .chain(CONTAINERS)
+    {
         for status in ["PASS", "REJECT", "UNKNOWN"] {
             assert!(
                 coverage.contains(&(group, status.into())),
@@ -393,6 +402,9 @@ mod bindings;
 
 #[path = "destruction/cases.rs"]
 mod destruction;
+
+#[path = "contracts/g3.rs"]
+mod containers;
 
 fn run_native(dir: &Path, stem: &str, source: String) {
     use std::process::Command;

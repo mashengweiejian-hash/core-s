@@ -62,7 +62,7 @@ impl Machine<'_> {
     pub(super) fn movable(&self, v: &Val) -> bool {
         match v {
             Val::Data(id) => !self.program.local.layouts[&self.s.data[*id].ty].copy,
-            Val::Vector | Val::Own(_) => true,
+            Val::Vector | Val::Own(_) | Val::Boxed(_) | Val::Sequence(_, true) => true,
             Val::Sum(_, inner) => self.movable(inner),
             _ => false,
         }
@@ -118,6 +118,9 @@ impl Machine<'_> {
             let label = format!("{key}.{name}");
             self.tick(at)?;
             let v = match kind {
+                Field::Vec(_) | Field::String => self.sequence_input(kind, &label, borrowed, at)?,
+                Field::Boxed(inner) => self.box_input(inner, &label, borrowed, at)?,
+                Field::Scalar(t) if t == "char" => Val::Char(None, self.choose(4)? + 1),
                 Field::Scalar(t) if t == "bool" => Val::Bool(self.flag(&label)?),
                 Field::Scalar(t) => Num::named(t, &label).map_or(Val::Inert, Val::Int),
                 Field::Static => Val::Inert,
@@ -164,14 +167,19 @@ impl Machine<'_> {
         }
     }
 
-    fn typed_field(&self, kind: &Field, value: Val, at: Span) -> Run {
+    fn typed_field(&mut self, kind: &Field, value: Val, at: Span) -> Run {
         match (kind, &value) {
+            (Field::Vec(_) | Field::String, Val::Sequence(id, true)) => {
+                self.type_sequence(*id, kind, at)?
+            }
+            (Field::Boxed(inner), Val::Boxed(id)) => self.typed_box(*id, inner, at)?,
+            (Field::Scalar(t), Val::Char(..)) if t == "char" => (),
             (Field::Scalar(t), Val::Int(n)) if Num::named(t, "").is_some() => {
                 return Ok(Val::Int(n.typed(t)))
             }
             (Field::Scalar(t), Val::Bool(_)) if t == "bool" => (),
             (Field::Scalar(t), Val::Unit) if matches!(t.as_str(), "char" | "f32" | "f64") => (),
-            (Field::Static, Val::Text(_) | Val::Bytes(_) | Val::Inert)
+            (Field::Static, Val::Text(_) | Val::StrArg(_) | Val::Bytes(_) | Val::Inert)
             | (Field::Unit, Val::Unit)
             | (Field::Storage, Val::Vector | Val::Inert)
             | (Field::Sum | Field::Storage, Val::Sum(..)) => (),
@@ -246,7 +254,7 @@ impl Machine<'_> {
             return unknown(at, "FIELD");
         };
         let new = self.typed_field(kind, v, at)?;
-        if data.phase == Phase::Borrowed && self.movable(&new) {
+        if self.s.data[id].phase == Phase::Borrowed && self.movable(&new) {
             return unknown(at, "BORROWED_REPLACEMENT");
         }
         let old = std::mem::replace(&mut self.s.data[id].fields[index].1, Val::Moved);
@@ -281,7 +289,7 @@ impl Machine<'_> {
         Ok(())
     }
 
-    fn transfer(&mut self, v: &Val, at: Span) -> Run<()> {
+    pub(super) fn transfer(&mut self, v: &Val, at: Span) -> Run<()> {
         match v {
             Val::Data(i) => {
                 let data = &mut self.s.data[*i];
@@ -294,7 +302,13 @@ impl Machine<'_> {
                 }
             }
             Val::Sum(_, inner) => self.transfer(inner, at)?,
-            Val::Loan(_) => return unknown(at, "BORROW_ESCAPE"),
+            Val::Boxed(id) => self.transfer_box(*id, at)?,
+            Val::Sequence(id, true) => self.transfer_sequence(*id, at)?,
+            Val::Loan(_)
+            | Val::Sequence(_, false)
+            | Val::View(..)
+            | Val::Item(..)
+            | Val::BoxLoan(_) => return unknown(at, "BORROW_ESCAPE"),
             _ => (),
         }
         Ok(())
@@ -302,6 +316,7 @@ impl Machine<'_> {
 
     pub(super) fn finish_data(&mut self, out: &Val, at: Span) -> Run<()> {
         self.transfer(out, at)?;
+        self.check_boxes(at)?;
         if self.s.data.iter().any(|d| {
             matches!(d.phase, Phase::Live | Phase::Dropping)
                 && !self.program.local.layouts[&d.ty].copy

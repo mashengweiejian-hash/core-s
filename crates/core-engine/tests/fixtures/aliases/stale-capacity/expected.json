@@ -1,0 +1,19 @@
+{
+  "id": "aliases/stale-capacity",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "ALLOC",
+      "reason": "CAPACITY_GROWTH",
+      "path_prefix": [
+        "sample::run",
+        "::std::vec::Vec::push",
+        "v.len Less v.capacity.len",
+        "if@7=true",
+        "growth len=1 capacity=1 items=1"
+      ]
+    }
+  ]
+}

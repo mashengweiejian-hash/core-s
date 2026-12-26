@@ -1,0 +1,15 @@
+{
+  "id": "capacity/dynamic-root",
+  "root": "sample::enqueue",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "UNSUPPORTED_SIGNATURE",
+      "path_prefix": [
+        "sample::enqueue"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "id": "capacity/enqueue",
+  "root": "sample::enqueue",
+  "status": "PASS",
+  "exit": 0,
+  "diagnostics": []
+}

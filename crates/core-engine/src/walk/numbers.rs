@@ -217,6 +217,13 @@ impl Machine<'_> {
     }
     pub(super) fn compound(&mut self, f: &Function, b: &syn::ExprBinary) -> Run {
         let at = b.span();
+        if self.program.rules == Rules::V06 && self.has_projection_target(&b.left) {
+            let value = self.eval(f, &b.right)?;
+            if self.store_projection(f, &b.left, &value, Some(&b.op), at)? {
+                return Ok(Val::Unit);
+            }
+            return unknown(at, "ASSIGN_TARGET");
+        }
         enum Target {
             Local(usize),
             Leaf(usize, String),

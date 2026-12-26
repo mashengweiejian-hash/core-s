@@ -86,6 +86,11 @@ impl Machine<'_> {
     }
     pub(super) fn check_disjoint(args: &[Val], at: Span) -> Run<()> {
         for (i, arg) in args.iter().enumerate() {
+            if let Some(id) = arg.sequence_id() {
+                if args[..i].iter().any(|v| v.sequence_id() == Some(id)) {
+                    return unknown(at, "OVERLAPPING_MUT");
+                }
+            }
             if let Val::Record(place) = arg {
                 if args[..i]
                     .iter()
@@ -114,6 +119,14 @@ impl Machine<'_> {
         }
     }
     pub(super) fn borrow_mut(&mut self, expr: &Expr) -> Run {
+        if self.program.rules == Rules::V06 {
+            if let Some(v) = self.sequence_place(expr) {
+                return Ok(v);
+            }
+            if let Some(id) = self.box_place(expr) {
+                return Ok(Val::BoxLoan(id));
+            }
+        }
         if let Some(id) = self.data_place(expr) {
             return Ok(Val::Loan(id));
         }

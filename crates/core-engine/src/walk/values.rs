@@ -116,6 +116,9 @@ impl Machine<'_> {
                     Ok(k) => Ok(Val::Int(Num::constant(k).typed(i.suffix()))),
                     Err(_) => unknown(i.span(), "INTEGER_WIDTH"),
                 },
+                Lit::Char(c) if self.program.rules == Rules::V06 => {
+                    Ok(Val::Char(Some(c.value()), c.value().len_utf8()))
+                }
                 Lit::Char(_) | Lit::Float(_) => Ok(Val::Unit),
                 _ => unknown(l.span(), "LITERAL"),
             },
@@ -143,7 +146,14 @@ impl Machine<'_> {
             Expr::Match(m) => self.switch(f, m),
             Expr::Assign(a) => self.assign(f, a),
             Expr::Field(field) => self.state_value(field),
-            Expr::Reference(r) if r.mutability.is_some() => self.borrow_mut(&r.expr),
+            Expr::Reference(r) if r.mutability.is_some() => {
+                if let Expr::Index(i) = &*r.expr {
+                    if let Some(v) = self.sequence_place(&i.expr) {
+                        return self.index_loan(f, &v, i);
+                    }
+                }
+                self.borrow_mut(&r.expr)
+            }
             Expr::Call(c) => self.call(f, c),
             Expr::Return(ret) => {
                 let v = match &ret.expr {
@@ -178,6 +188,25 @@ impl Machine<'_> {
                     _ => unknown(t.span(), "UNMODELED_TRY"),
                 }
             }
+            Expr::Unary(u)
+                if self.program.rules == Rules::V06
+                    && matches!(u.op, UnOp::Deref(_))
+                    && self.box_place(&u.expr).is_some() =>
+            {
+                self.box_read(&u.expr, u.span())?.ok_or(Signal::Stop(
+                    "UNKNOWN",
+                    "DEREFERENCE",
+                    u.span(),
+                ))
+            }
+            Expr::Unary(u)
+                if self.program.rules == Rules::V06
+                    && matches!(u.op, UnOp::Deref(_))
+                    && matches!(&*u.expr, Expr::MethodCall(_)) =>
+            {
+                let v = self.eval(f, &u.expr)?;
+                self.item_read(&v, u.span())
+            }
             Expr::Unary(u) => match u.op {
                 UnOp::Neg(_) if matches!(&*u.expr, Expr::Lit(_)) => {
                     let Expr::Lit(l) = &*u.expr else {
@@ -200,6 +229,7 @@ impl Machine<'_> {
                         && matches!(u.expr.as_ref(), Expr::Path(_)) =>
                 {
                     match self.eval(f, &u.expr)? {
+                        v @ Val::Item(..) => self.item_read(&v, u.span()),
                         Val::Int(n) => Ok(Val::Int(n)),
                         v @ (Val::Bool(_) | Val::Text(_)) if self.program.rules == Rules::V06 => {
                             Ok(v)
@@ -224,10 +254,16 @@ impl Machine<'_> {
             }
             Expr::Binary(b) => self.binary(f, b),
             Expr::Index(i) => {
+                if let Some(v) = self.sequence_place(&i.expr) {
+                    return self.sequence_index(f, &v, i);
+                }
                 if self.program.rules.supports_v5() && matches!(&*i.index, Expr::Range(_)) {
                     return self.subview(f, i);
                 }
                 let seq = self.eval(f, &i.expr)?;
+                if seq.sequence_id().is_some() {
+                    return self.sequence_index(f, &seq, i);
+                }
                 let idx = self.eval(f, &i.index)?;
                 if let (Val::Bytes(size), Val::Int(n)) = (&seq, &idx) {
                     self.index_bound(n, *size, i.span())?;
@@ -286,7 +322,9 @@ impl Machine<'_> {
         if self.program.rules.supports_v5() && matches!(b.op, BinOp::Eq(_) | BinOp::Ne(_)) {
             let equal = match (&a, &rhs) {
                 (Val::Text(Some(x)), Val::Text(Some(y))) => Some(x == y),
-                (Val::Text(_), Val::Text(_)) => Some(self.uncertain("str-eq")?),
+                (Val::Text(_) | Val::StrArg(_), Val::Text(_) | Val::StrArg(_)) => {
+                    Some(self.uncertain("str-eq")?)
+                }
                 (Val::Bytes(x), Val::Bytes(y)) => Some(x == y && self.uncertain("slice-eq")?),
                 _ => None,
             };
@@ -353,6 +391,9 @@ impl Machine<'_> {
                 _ => {}
             }
         }
+        if let Some(v) = self.sequence_place(&m.receiver) {
+            return self.sequence_method(f, m, v);
+        }
         if let Some(slot) = self.slot(&m.receiver) {
             let v = &self.s.locals[slot].1;
             if let Some(i) = v.aggregate() {
@@ -379,6 +420,25 @@ impl Machine<'_> {
             }
         }
         let receiver = self.eval(f, &m.receiver)?;
+        if receiver.sequence_id().is_some() {
+            return self.sequence_method(f, m, receiver);
+        }
+        if let Val::StrArg(key) = &receiver {
+            if m.args.is_empty() && name == "len" {
+                return Ok(Val::Int(Num::len(key)));
+            }
+            if m.args.is_empty() && name == "is_empty" {
+                return Ok(Val::Bool(
+                    self.compare(&Num::len(key), &Num::constant(0), m.span())? == Equal,
+                ));
+            }
+            return self.text_method(f, m, Val::Text(None));
+        }
+        if let Val::Char(_, width) = receiver {
+            if m.args.is_empty() && name == "len_utf8" {
+                return Ok(Val::Int(Num::constant(width as i128).typed("usize")));
+            }
+        }
         if self.program.rules == Rules::V06 {
             if let Some(id) = self
                 .receiver_type(&receiver)
@@ -460,7 +520,11 @@ impl Machine<'_> {
             (Val::Sum(k, v), "copied", 0)
                 if self.program.rules.supports_v2() && matches!(k, "Some" | "None") =>
             {
-                Ok(Val::Sum(k, v))
+                if matches!(*v, Val::Item(..)) {
+                    Ok(Val::sum(k, self.item_read(&v, at)?))
+                } else {
+                    Ok(Val::Sum(k, v))
+                }
             }
             (Val::Int(n), "count_ones" | "leading_zeros", 0)
                 if self.program.rules.supports_v2() =>
