@@ -1,0 +1,15 @@
+{
+  "id": "reduce/fold",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "ITERATOR_CHAIN",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}

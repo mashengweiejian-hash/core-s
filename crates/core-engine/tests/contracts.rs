@@ -21,6 +21,7 @@ const GROUPS: [&str; 7] = [
 const BINDINGS: [&str; 4] = ["concrete", "qualified", "shadowing", "impl-set"];
 const DESTRUCTION: [&str; 4] = ["moves", "overwrite", "exits", "drop"];
 const CONTAINERS: [&str; 4] = ["capacity", "utf8", "elements", "aliases"];
+const ITERATORS: [&str; 4] = ["lazy", "search", "reduce", "residual"];
 const LINKS: &str = "../../crates/core-engine/tests/fixtures";
 
 #[derive(Deserialize)]
@@ -174,7 +175,8 @@ fn run(dir: &Path) -> Value {
             legacy
                 || BINDINGS.contains(&group)
                 || DESTRUCTION.contains(&group)
-                || CONTAINERS.contains(&group),
+                || CONTAINERS.contains(&group)
+                || ITERATORS.contains(&group),
             "unknown fixture group {group}"
         );
         inherited += usize::from(legacy);
@@ -223,6 +225,7 @@ fn run(dir: &Path) -> Value {
         .chain(BINDINGS)
         .chain(DESTRUCTION)
         .chain(CONTAINERS)
+        .chain(ITERATORS)
     {
         for status in ["PASS", "REJECT", "UNKNOWN"] {
             assert!(
@@ -406,7 +409,14 @@ mod destruction;
 #[path = "contracts/g3.rs"]
 mod containers;
 
+#[path = "contracts/g4.rs"]
+mod iterators;
+
 fn run_native(dir: &Path, stem: &str, source: String) {
+    run_native_with(dir, stem, source, &[]);
+}
+
+fn run_native_with(dir: &Path, stem: &str, source: String, flags: &[&str]) {
     use std::process::Command;
 
     let input = dir.join(format!("{stem}.rs"));
@@ -415,6 +425,7 @@ fn run_native(dir: &Path, stem: &str, source: String) {
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let compiled = Command::new(rustc)
         .args(["--edition=2021", "--test"])
+        .args(flags)
         .arg(input)
         .arg("-o")
         .arg(&exe)

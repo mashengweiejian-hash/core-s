@@ -1,0 +1,21 @@
+{
+  "id": "search/later",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "PANIC",
+      "reason": "EXPLICIT_PANIC",
+      "path_prefix": [
+        "sample::run",
+        "xs.len Greater 0",
+        "iter: first",
+        "if@4=false",
+        "xs.len Greater 1",
+        "iter: next",
+        "if@4=true"
+      ]
+    }
+  ]
+}

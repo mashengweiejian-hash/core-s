@@ -230,6 +230,7 @@ impl Machine<'_> {
     pub(super) fn dispose(&mut self, v: Val, at: Span) -> Run<()> {
         if self.program.rules == Rules::V06 {
             match v {
+                Val::Cursor(id) => return self.drop_cursor(id, at),
                 Val::Data(id) => return self.drop_data(id, at),
                 Val::Boxed(id) => return self.drop_box(id, at),
                 Val::Sequence(id, true) => return self.drop_sequence(id, at),

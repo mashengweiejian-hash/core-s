@@ -432,6 +432,11 @@ impl Machine<'_> {
             return Ok(Val::sum(tag, value));
         }
         if self.program.rules == Rules::V06 {
+            if let Some(op @ ("var" | "var_os")) =
+                self.program.environment_symbol(&f.module, &p.path)
+            {
+                return self.environment_read(op, &args, c.span());
+            }
             if let Some((ty, inner)) = self.program.standard_ctor(&f.module, &p.path) {
                 let op = p.path.segments.last().unwrap().ident.to_string();
                 if ty == "Box" {

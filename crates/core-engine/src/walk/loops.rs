@@ -77,12 +77,8 @@ impl Machine<'_> {
     }
     fn step(&mut self, f: &Function, l: &ExprForLoop, index: &Num, key: Option<&str>) -> Run<bool> {
         let first = self.s.locals.len();
-        let outer = self.s.objects.clone();
-        let old_data = self.s.data.clone();
-        let old_boxes = self.s.boxes.clone();
-        let old_sequences = self.s.sequences.clone();
+        let effects = self.s.before_iteration();
         let before = self.s.locals.clone();
-        let cells = self.s.records.clone();
         let value = match key {
             None => index.clone(),
             Some(k) => {
@@ -117,17 +113,7 @@ impl Machine<'_> {
             _ => return unknown(l.span(), "LOOP_RESULT"),
         };
         self.cleanup(first, l.span())?;
-        if !stop
-            && (before != self.s.locals
-                || cells != self.s.records
-                || !self.s.data.starts_with(&old_data)
-                || !self.s.boxes.starts_with(&old_boxes)
-                || !self.s.sequences.starts_with(&old_sequences)
-                || !self.s.objects.starts_with(&outer)
-                || self.s.objects[outer.len()..]
-                    .iter()
-                    .any(|o| !o.disposed || !o.finished))
-        {
+        if !stop && (before != self.s.locals || !self.s.preserves(&effects)) {
             return unknown(l.span(), "LOOP_CARRIED_STATE");
         }
         self.s.domain.forget_operations();
@@ -135,6 +121,9 @@ impl Machine<'_> {
     }
     pub(super) fn range_loop(&mut self, f: &Function, l: &ExprForLoop) -> Run {
         let at = l.span();
+        if self.program.rules == Rules::V06 && !matches!(&*l.expr, Expr::Range(_)) {
+            return self.cursor_loop(f, l);
+        }
         let (lo, hi, key) = self.range_parts(f, l)?;
         let lo = lo.narrowed(&self.s);
         let hi = hi.narrowed(&self.s);

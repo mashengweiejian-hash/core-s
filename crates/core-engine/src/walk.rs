@@ -6,6 +6,7 @@ mod aggregates;
 mod boxed;
 mod buffers;
 mod calls;
+mod environment;
 mod external;
 mod macros;
 mod nominal;
@@ -46,6 +47,10 @@ enum Val {
     BoxLoan(usize),
     Char(Option<char>, usize),
     StrArg(String),
+    // Equality witnesses for release-only environment values. The pair
+    // exists only while matching two standard Unicode reads.
+    Env(environment::Content),
+    EnvPair(Box<[Val; 2]>),
     // Only v0.6 creates these handles. A loan does not own cleanup.
     Data(usize),
     Loan(usize),
@@ -58,6 +63,8 @@ enum Val {
     Bytes(usize),
     Text(Option<String>),
     Words(text::Iter),
+    Cursor(usize),
+    Indexed(Box<(Num, Val)>),
     Tag(String, String),
     Own(usize),
     Ref(usize),
@@ -108,6 +115,7 @@ struct PartialIssue {
 struct Frame {
     locals: Vec<(String, Val)>,
     domain: difference::Domain,
+    environment: environment::Environment,
     trace: Vec<String>,
     stack: Vec<String>,
     choices: Vec<usize>,
@@ -115,6 +123,8 @@ struct Frame {
     budget: usize,
     objects: Vec<Object>,
     data: Vec<aggregates::Aggregate>,
+    projected_rows: BTreeSet<usize>,
+    cursors: Vec<iterators::Cursor>,
     sequences: Vec<sequences::Sequence>,
     boxes: Vec<boxed::Cell>,
     temps: Vec<Val>,

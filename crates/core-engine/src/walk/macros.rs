@@ -5,12 +5,18 @@ use super::*;
 impl Machine<'_> {
     pub(super) fn macro_value(&mut self, f: &Function, m: &syn::Macro) -> Run {
         let at = m.span();
+        if self.program.rules == Rules::V06 && m.path.is_ident("matches") {
+            return self.window_matches(f, m);
+        }
         if m.path.is_ident("panic") {
             if m.tokens.is_empty()
                 || m.parse_body::<syn::LitStr>()
                     .is_ok_and(|s| !s.value().contains(['{', '}']))
             {
                 return self.panic_risk(at, "EXPLICIT_PANIC");
+            }
+            if self.program.rules == Rules::V06 {
+                return self.formatted_panic(f, m);
             }
             return unknown(at, "PANIC_FORMAT");
         }
@@ -65,5 +71,73 @@ impl Machine<'_> {
             Val::Int(_) | Val::Bool(_) | Val::Text(_) => Ok(true),
             _ => unknown(e.span(), "VECTOR_ELEMENT"),
         }
+    }
+}
+
+// Positional {}, {:?}, and escaped braces only. Never infer that a
+// formatter is pure from the spelling of a format string.
+fn placeholders(fmt: &str) -> Option<Vec<bool>> {
+    let mut bytes = fmt.bytes().peekable();
+    let mut debug = Vec::new();
+    while let Some(c) = bytes.next() {
+        match c {
+            b'{' | b'}' if bytes.next_if_eq(&c).is_some() => (),
+            b'{' if bytes.next_if_eq(&b'}').is_some() => debug.push(false),
+            b'{' if bytes.next_if_eq(&b':').is_some()
+                && bytes.next_if_eq(&b'?').is_some()
+                && bytes.next_if_eq(&b'}').is_some() =>
+            {
+                debug.push(true)
+            }
+            b'{' | b'}' => return None,
+            _ => (),
+        }
+    }
+    Some(debug)
+}
+
+impl Machine<'_> {
+    fn formatted_panic(&mut self, f: &Function, m: &syn::Macro) -> Run {
+        use syn::{punctuated::Punctuated, Token};
+        let at = m.span();
+        let Ok(args) = m.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) else {
+            return unknown(at, "PANIC_FORMAT");
+        };
+        let mut args = args.iter();
+        let Some(Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(fmt),
+            attrs,
+            ..
+        })) = args.next()
+        else {
+            return unknown(at, "PANIC_FORMAT");
+        };
+        let Some(debug) = placeholders(&fmt.value()) else {
+            return unknown(at, "PANIC_FORMAT");
+        };
+        if !attrs.is_empty() || args.len() != debug.len() {
+            return unknown(at, "PANIC_FORMAT");
+        }
+        // The macro borrows arguments. Do not move a local, skip an
+        // effectful operand or dispatch arbitrary Display/Debug code.
+        for (arg, is_debug) in args.zip(debug) {
+            let value = match arg {
+                Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() => {
+                    let Some(i) = self.slot(arg) else {
+                        return unknown(arg.span(), "PANIC_FORMAT_ARGUMENT");
+                    };
+                    self.s.locals[i].1.clone()
+                }
+                Expr::Lit(l) if l.attrs.is_empty() => self.eval(f, arg)?,
+                _ => return unknown(arg.span(), "PANIC_FORMAT_ARGUMENT"),
+            };
+            match value {
+                Val::Int(_) | Val::Bool(_) | Val::Char(..) | Val::Text(_) | Val::StrArg(_) => (),
+                Val::Env(_) if is_debug => (),
+                _ => return unknown(arg.span(), "PANIC_FORMAT_ARGUMENT"),
+            }
+        }
+        self.s.trace.push("panic! standard formatting".into());
+        self.panic_risk(at, "EXPLICIT_PANIC")
     }
 }

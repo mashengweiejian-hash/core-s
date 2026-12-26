@@ -1,0 +1,46 @@
+{
+  "id": "residual/panic",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "PANIC",
+      "reason": "EXPLICIT_PANIC",
+      "path_prefix": [
+        "sample::run",
+        "xs.len Greater 0",
+        "iter: first",
+        "xs[0] Equal 0",
+        "if@4=true",
+        "if@5=true",
+        "xs.len Greater 1",
+        "iter: first",
+        "if@6=true"
+      ]
+    },
+    {
+      "code": "UNKNOWN",
+      "reason": "UNPROVEN_REACHABILITY",
+      "path_prefix": [
+        "sample::run",
+        "xs.len Greater 0",
+        "iter: first",
+        "xs[0] Greater 0",
+        "if@4=false",
+        "xs.len Greater 1",
+        "iter: next",
+        "xs[1] Greater 0",
+        "if@4=false",
+        "xs.len Greater 2",
+        "iter: arbitrary successor i < len",
+        "@3:read Equal 0",
+        "if@4=true",
+        "if@5=true",
+        "xs.len Greater @1:cursor+1",
+        "iter: first",
+        "if@6=true"
+      ]
+    }
+  ]
+}

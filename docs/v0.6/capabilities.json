@@ -1,6 +1,6 @@
 {
-  "cases": 88,
-  "evaluations": 160,
+  "cases": 107,
+  "evaluations": 179,
   "failed": 0,
   "level": "engine L1",
   "manifest": "../../crates/core-engine/tests/fixtures/manifest.json",
@@ -2480,6 +2480,119 @@
     {
       "diagnostics": [
         {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::Guard::<Drop>",
+            "drop sample::Guard"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/lazy/capture-drop/expected.json",
+      "id": "lazy/capture-drop",
+      "input": "../../crates/core-engine/tests/fixtures/lazy/capture-drop/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "sample::explode",
+            "xs.len Greater 0",
+            "iter: first"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/lazy/consumed/expected.json",
+      "id": "lazy/consumed",
+      "input": "../../crates/core-engine/tests/fixtures/lazy/consumed/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/lazy/deferred/expected.json",
+      "id": "lazy/deferred",
+      "input": "../../crates/core-engine/tests/fixtures/lazy/deferred/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run"
+          ],
+          "reason": "ITERATOR_CAPTURE",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/lazy/mutable/expected.json",
+      "id": "lazy/mutable",
+      "input": "../../crates/core-engine/tests/fixtures/lazy/mutable/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "MUST_EXIT",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "ticket = sample::Ticket#0:Open",
+            "drop sample::Ticket#0",
+            "sample::Ticket#0:Open expected {\"Closed\"}"
+          ],
+          "reason": "UNPAID_AT_DROP",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/lazy/resource/expected.json",
+      "id": "lazy/resource",
+      "input": "../../crates/core-engine/tests/fixtures/lazy/resource/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
           "code": "UNKNOWN",
           "evidence": "incomplete",
           "path": [
@@ -3123,6 +3236,180 @@
       "status": "PASS"
     },
     {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/reduce/checked/expected.json",
+      "id": "reduce/checked",
+      "input": "../../crates/core-engine/tests/fixtures/reduce/checked/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run"
+          ],
+          "reason": "ITERATOR_CHAIN",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/reduce/fold/expected.json",
+      "id": "reduce/fold",
+      "input": "../../crates/core-engine/tests/fixtures/reduce/fold/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "xs.len Greater 0",
+            "iter: first",
+            "xs.len Greater 1",
+            "iter: next",
+            "xs[0] + xs[1] in [0,510] outside [0,255]"
+          ],
+          "reason": "OVERFLOW",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/reduce/plain/expected.json",
+      "id": "reduce/plain",
+      "input": "../../crates/core-engine/tests/fixtures/reduce/plain/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run",
+            "xs.len Greater 0",
+            "iter: first",
+            "xs[0] Equal 0",
+            "if@4=true",
+            "if@5=true"
+          ],
+          "reason": "ITERATOR_CHAIN",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/residual/nth/expected.json",
+      "id": "residual/nth",
+      "input": "../../crates/core-engine/tests/fixtures/residual/nth/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "xs.len Greater 0",
+            "iter: first",
+            "xs[0] Equal 0",
+            "if@4=true",
+            "if@5=true",
+            "xs.len Greater 1",
+            "iter: first",
+            "if@6=true"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        },
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run",
+            "xs.len Greater 0",
+            "iter: first",
+            "xs[0] Greater 0",
+            "if@4=false",
+            "xs.len Greater 1",
+            "iter: next",
+            "xs[1] Greater 0",
+            "if@4=false",
+            "xs.len Greater 2",
+            "iter: arbitrary successor i < len",
+            "@3:read Equal 0",
+            "if@4=true",
+            "if@5=true",
+            "xs.len Greater @1:cursor+1",
+            "iter: first",
+            "if@6=true"
+          ],
+          "reason": "UNPROVEN_REACHABILITY",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/residual/panic/expected.json",
+      "id": "residual/panic",
+      "input": "../../crates/core-engine/tests/fixtures/residual/panic/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/residual/propagate/expected.json",
+      "id": "residual/propagate",
+      "input": "../../crates/core-engine/tests/fixtures/residual/propagate/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/residual/suffix/expected.json",
+      "id": "residual/suffix",
+      "input": "../../crates/core-engine/tests/fixtures/residual/suffix/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
       "diagnostics": [
         {
           "code": "MUST_EXIT",
@@ -3304,6 +3591,136 @@
       "expected": "../../crates/core-engine/tests/fixtures/resource/release/expected.json",
       "id": "resource/release",
       "input": "../../crates/core-engine/tests/fixtures/resource/release/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/search/any/expected.json",
+      "id": "search/any",
+      "input": "../../crates/core-engine/tests/fixtures/search/any/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/search/enumerate/expected.json",
+      "id": "search/enumerate",
+      "input": "../../crates/core-engine/tests/fixtures/search/enumerate/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "UNKNOWN",
+          "evidence": "incomplete",
+          "path": [
+            "sample::run"
+          ],
+          "reason": "ITERATOR_CHAIN",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 2,
+      "expected": "../../crates/core-engine/tests/fixtures/search/filter/expected.json",
+      "id": "search/filter",
+      "input": "../../crates/core-engine/tests/fixtures/search/filter/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "UNKNOWN"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/search/find/expected.json",
+      "id": "search/find",
+      "input": "../../crates/core-engine/tests/fixtures/search/find/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "PASS"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "PANIC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "xs.len Greater 0",
+            "iter: first",
+            "if@4=false",
+            "xs.len Greater 1",
+            "iter: next",
+            "if@4=true"
+          ],
+          "reason": "EXPLICIT_PANIC",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/search/later/expected.json",
+      "id": "search/later",
+      "input": "../../crates/core-engine/tests/fixtures/search/later/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [
+        {
+          "code": "ALLOC",
+          "evidence": "static_path",
+          "path": [
+            "sample::run",
+            "::std::boxed::Box::new",
+            "xs.len Greater 0",
+            "iter: first"
+          ],
+          "reason": "EXPLICIT_HEAP_REQUEST",
+          "symbol": "sample::run"
+        }
+      ],
+      "exit": 1,
+      "expected": "../../crates/core-engine/tests/fixtures/search/predicate/expected.json",
+      "id": "search/predicate",
+      "input": "../../crates/core-engine/tests/fixtures/search/predicate/input.rs",
+      "matched": true,
+      "roots": [
+        "sample::run"
+      ],
+      "rules": "v0.6",
+      "status": "REJECT"
+    },
+    {
+      "diagnostics": [],
+      "exit": 0,
+      "expected": "../../crates/core-engine/tests/fixtures/search/short/expected.json",
+      "id": "search/short",
+      "input": "../../crates/core-engine/tests/fixtures/search/short/input.rs",
       "matched": true,
       "roots": [
         "sample::run"

@@ -273,7 +273,12 @@ impl Machine<'_> {
         if let Some(id) = self.data_place(&e.expr) {
             return self.variant_match(f, e, id);
         }
-        let value = self.eval(f, &e.expr)?;
+        let value = match &*e.expr {
+            Expr::Tuple(pair) if self.program.rules == Rules::V06 && pair.elems.len() == 2 => {
+                self.environment_pair(f, pair)?
+            }
+            _ => self.eval(f, &e.expr)?,
+        };
         if let Some(id) = value.aggregate() {
             if matches!(value, Val::Data(_)) {
                 self.s.temps.push(value);

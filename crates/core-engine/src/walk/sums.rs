@@ -153,6 +153,10 @@ impl Machine<'_> {
         let Some(v) = result else {
             return Ok(if op == "ok_or_else" {
                 Val::sum("Ok", *inner)
+            } else if tag == "None" && matches!(*inner, Val::Env(_)) {
+                // map / and_then may change the payload type. A skipped
+                // callback cannot establish Default dispatch on that type.
+                Val::sum("None", Val::Unit)
             } else {
                 Val::Sum(tag, inner)
             });

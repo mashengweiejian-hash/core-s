@@ -142,6 +142,79 @@ fn in_range(n: &Num, ty: &str) -> bool {
         && bounds.is_some_and(|(lo, hi)| lo <= n.low && n.low <= n.high && n.high <= hi)
 }
 
+// The empty result belongs to the closure's actual residual family. Resolve
+// constructors before iteration, without evaluating the body on an empty input.
+impl Machine<'_> {
+    fn fold_family(&self, f: &Function, e: &Expr, acc: &str) -> Option<&'static str> {
+        match e {
+            Expr::Paren(p) => self.fold_family(f, &p.expr, acc),
+            Expr::Block(b) => match b.block.stmts.last()? {
+                syn::Stmt::Expr(x, None) => self.fold_family(f, x, acc),
+                _ => None,
+            },
+            Expr::If(i) => self.fold_family(f, &i.else_branch.as_ref()?.1, acc),
+            Expr::Call(c) if c.args.len() == 1 => {
+                let Expr::Path(p) = &*c.func else { return None };
+                if p.qself.is_some() || self.slot(&c.func).is_some() {
+                    return None;
+                }
+                match self.program.resolve(&f.module, &p.path).ok()?.as_str() {
+                    "::Result::Ok" | "::Result::Err" => Some("Ok"),
+                    "::Option::Some" => Some("Some"),
+                    _ => None,
+                }
+            }
+            Expr::MethodCall(m)
+                if matches!(m.method.to_string().as_str(), "checked_add" | "checked_sub")
+                    && m.args.len() == 1
+                    && name(&m.receiver, acc)
+                    && m.turbofish.is_none() =>
+            {
+                Some("Some")
+            }
+            _ => None,
+        }
+    }
+    pub(super) fn fold_seed(
+        &mut self,
+        f: &Function,
+        m: &ExprMethodCall,
+        item_ty: Option<&str>,
+    ) -> Run<(&'static str, Num)> {
+        let Expr::Closure(c) = &m.args[1] else {
+            return unknown(m.span(), "ITERATOR_CLOSURE");
+        };
+        let Some(family) = self.fold_family(
+            f,
+            &c.body,
+            &c.inputs
+                .first()
+                .and_then(|p| binding(p).ok())
+                .unwrap_or_default(),
+        ) else {
+            return unknown(c.span(), "FOLD_TRANSITION");
+        };
+        let Val::Int(n) = self.eval(f, &m.args[0])? else {
+            return unknown(m.span(), "FOLD_INITIAL");
+        };
+        // Infer the type of a bare seed only for the existing homogeneous
+        // primitive transition. A mapped item can have a different width.
+        let n = match item_ty {
+            Some(t) if n.range_width().is_none() && self.transition(f, &m.args[1]).is_ok() => {
+                n.typed(t)
+            }
+            _ => n,
+        };
+        let Some((lo, hi)) = n.range_width() else {
+            return unknown(m.span(), "FOLD_INITIAL");
+        };
+        if n.low < lo || n.high > hi {
+            return unknown(m.span(), "FOLD_INITIAL");
+        }
+        Ok((family, n))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

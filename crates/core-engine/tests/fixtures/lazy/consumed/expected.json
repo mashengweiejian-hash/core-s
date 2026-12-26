@@ -1,0 +1,18 @@
+{
+  "id": "lazy/consumed",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "PANIC",
+      "reason": "EXPLICIT_PANIC",
+      "path_prefix": [
+        "sample::run",
+        "sample::explode",
+        "xs.len Greater 0",
+        "iter: first"
+      ]
+    }
+  ]
+}

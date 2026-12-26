@@ -1,0 +1,20 @@
+{
+  "id": "residual/nth",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "ITERATOR_CHAIN",
+      "path_prefix": [
+        "sample::run",
+        "xs.len Greater 0",
+        "iter: first",
+        "xs[0] Equal 0",
+        "if@4=true",
+        "if@5=true"
+      ]
+    }
+  ]
+}

@@ -268,3 +268,29 @@ impl Machine<'_> {
         }
     }
 }
+impl Num {
+    pub(super) fn full_range(&self, key: &str, at: Span) -> Run<Self> {
+        let Some((low, high)) = self.bounds else {
+            return unknown(at, "FOLD_INVARIANT");
+        };
+        Ok(Self {
+            low,
+            high,
+            bounds: self.bounds,
+            term: Some(Box::new(Term {
+                key: key.into(),
+                offset: 0,
+            })),
+        })
+    }
+    pub(super) fn with_width_of(mut self, prev: &Self, at: Span) -> Run<Self> {
+        let Some((lo, hi)) = prev.bounds else {
+            return unknown(at, "FOLD_INVARIANT");
+        };
+        if self.bounds.is_some_and(|b| b != (lo, hi)) || self.low < lo || self.high > hi {
+            return unknown(at, "FOLD_INVARIANT");
+        }
+        self.bounds = prev.bounds;
+        Ok(self)
+    }
+}

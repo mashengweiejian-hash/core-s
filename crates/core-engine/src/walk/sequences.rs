@@ -11,9 +11,9 @@ mod capacity;
 #[derive(Clone, PartialEq)]
 pub(in crate::walk) struct Sequence {
     pub(in crate::walk) kind: Field,
-    len: Num,
+    pub(super) len: Num,
     cap: Num,
-    revision: usize,
+    pub(super) revision: usize,
     slice: bool,
     released: bool,
     text: Option<String>,
@@ -36,7 +36,7 @@ fn gap(at: Span) -> impl FnOnce(&'static str) -> Signal {
 }
 
 impl Sequence {
-    fn element(&self) -> Option<&Field> {
+    pub(super) fn element(&self) -> Option<&Field> {
         if let Field::Vec(t) = &self.kind {
             Some(t)
         } else {
@@ -74,7 +74,8 @@ impl Val {
     }
     pub(super) fn has_projection(&self) -> bool {
         match self {
-            Self::Sequence(_, false)
+            Self::Cursor(_)
+            | Self::Sequence(_, false)
             | Self::View(..)
             | Self::Item(..)
             | Self::Window(..)
@@ -137,6 +138,9 @@ impl Machine<'_> {
     }
 
     pub(super) fn check_argument(&mut self, f: &Function, ty: &Type, v: &Val, at: Span) -> Run<()> {
+        if v.contains_cursor() {
+            return unknown(at, "ITERATOR_ESCAPE");
+        }
         let resolved = self.program.expand_type(&f.module, ty);
         let base = match resolved.as_ref().unwrap_or(ty) {
             Type::Reference(r) => r.elem.as_ref(),
@@ -190,7 +194,7 @@ impl Machine<'_> {
         }
     }
 
-    fn current(&self, v: &Val, at: Span) -> Run<usize> {
+    pub(super) fn current(&self, v: &Val, at: Span) -> Run<usize> {
         let Some(i) = v.sequence_id() else {
             return unknown(at, "CONTAINER_TYPE");
         };

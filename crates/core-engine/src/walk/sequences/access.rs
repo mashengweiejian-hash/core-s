@@ -2,7 +2,7 @@ use super::*;
 use syn::{BinOp, ExprIndex};
 
 impl Machine<'_> {
-    pub(super) fn index_number(&mut self, f: &Function, e: &Expr) -> Run<Num> {
+    pub(in crate::walk) fn index_number(&mut self, f: &Function, e: &Expr) -> Run<Num> {
         match self.eval(f, e)? {
             Val::Int(n) if n.low >= 0 => Ok(n.typed("usize")),
             _ => unknown(e.span(), "INDEX_TYPE"),
@@ -18,7 +18,7 @@ impl Machine<'_> {
             _ => unknown(at, "ELEMENT_VALUE"),
         }
     }
-    pub(super) fn element_read(&mut self, id: usize, index: &Num, at: Span) -> Run {
+    pub(in crate::walk) fn element_read(&mut self, id: usize, index: &Num, at: Span) -> Run {
         let s = &self.s.sequences[id];
         let Some(Field::Scalar(ty)) = s.element() else {
             return unknown(at, "ELEMENT_VALUE");
@@ -305,5 +305,52 @@ impl Machine<'_> {
         s.writes.clear();
         self.s.approximate = true;
         Ok(Val::Unit)
+    }
+}
+
+impl Machine<'_> {
+    // A shared row of an unmodified nested Vec has an independent length.
+    // The outer length bounds only the row index. Repeated projections may
+    // alias, so no concrete witness may rely on their independence.
+    pub(in crate::walk) fn nested_slice(
+        &mut self,
+        f: &Function,
+        v: &Val,
+        i: &ExprIndex,
+    ) -> Run<Option<Val>> {
+        if !matches!(v, Val::Sequence(_, false) | Val::View(..))
+            || matches!(&*i.index, Expr::Range(_))
+        {
+            return Ok(None);
+        }
+        let id = self.current(v, i.span())?;
+        let Some(Field::Vec(inner)) = self.s.sequences[id].element() else {
+            return Ok(None);
+        };
+        let Field::Scalar(ty) = inner.as_ref() else {
+            return Ok(None);
+        };
+        if Num::named(ty, "").is_none() || self.s.sequences[id].revision != 0 {
+            return unknown(i.span(), "ITERATOR_ELEMENT");
+        }
+        let ty = ty.clone();
+        let width = self.program.element_width(inner).ok_or(Signal::Stop(
+            "UNKNOWN",
+            "ELEMENT_LAYOUT",
+            i.span(),
+        ))?;
+        self.checked_index(f, v, i)?;
+        if self.s.sequences[id].revision != 0 {
+            return unknown(i.span(), "STALE_PROJECTION");
+        }
+        if !self.s.projected_rows.insert(id) {
+            self.s.approximate = true
+        }
+        let key = self.s.domain.fresh("row");
+        self.s
+            .domain
+            .intern(&format!("{key}.len"), 0, isize::MAX as i128 / width as i128)
+            .map_err(gap(i.span()))?;
+        Ok(Some(Val::Slice(key, Kind::Integer(ty))))
     }
 }

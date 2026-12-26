@@ -11,6 +11,7 @@ enum Test {
     Tag(String, String),
     Unit,
     Sum(&'static str, Box<Test>),
+    EnvPair(Box<[Test; 2]>),
 }
 
 impl Test {
@@ -18,6 +19,7 @@ impl Test {
         match self {
             Self::Bind(k) => Some(k),
             Self::Sum(_, t) => t.binding(),
+            Self::EnvPair(t) => t[0].binding().or_else(|| t[1].binding()),
             _ => None,
         }
     }
@@ -75,6 +77,9 @@ pub(super) struct Patterns(Vec<Test>);
 
 impl Index {
     fn path_test(&self, f: &Function, p: &syn::Path, allow_bind: bool) -> Run<Test> {
+        if self.environment_symbol(&f.module, p) == Some("NotPresent") {
+            return Ok(Test::Sum("NotPresent", Box::new(Test::Unit)));
+        }
         let id = match self.resolve(&f.module, p) {
             Ok(id) => id,
             Err("UNRESOLVED_CALL") if allow_bind && p.get_ident().is_some() => {
@@ -117,6 +122,22 @@ impl Index {
                 _ => unknown(p.span(), "MATCH_LITERAL"),
             },
             Pat::Tuple(t) if inner && t.elems.is_empty() => Ok(Test::Unit),
+            Pat::Tuple(t) if self.rules == Rules::V06 && !inner && t.elems.len() == 2 => {
+                Ok(Test::EnvPair(Box::new([
+                    self.test(f, &t.elems[0], false)?,
+                    self.test(f, &t.elems[1], false)?,
+                ])))
+            }
+            Pat::TupleStruct(t)
+                if t.qself.is_none()
+                    && t.elems.len() == 1
+                    && self.environment_symbol(&f.module, &t.path) == Some("NotUnicode") =>
+            {
+                Ok(Test::Sum(
+                    "NotUnicode",
+                    Box::new(self.test(f, &t.elems[0], true)?),
+                ))
+            }
             Pat::TupleStruct(t) if !inner && t.qself.is_none() && t.elems.len() == 1 => {
                 let tag = match self.resolve(&f.module, &t.path).as_deref() {
                     Ok("::Option::Some") => "Some",
@@ -175,6 +196,10 @@ impl Index {
                 .enums
                 .get(id)
                 .is_some_and(|tags| tags.iter().all(|t| covered(t))),
+            // Every observation is enumerated and tested in source order.
+            // If no arm matches a case, switch returns MATCH_DOMAIN.
+            Val::EnvPair(_) | Val::Sum("NotUnicode" | "NotPresent", _) => true,
+            _ if v.environment_result() => true,
             Val::Sum("Some" | "None", _) => covered("Some") && covered("None"),
             Val::Sum("Ok" | "Err", _) => covered("Ok") && covered("Err"),
             Val::Bool(_) => covered("true") && covered("false"),
@@ -202,7 +227,10 @@ impl Machine<'_> {
             }
             (Test::Int(k), Val::Int(n)) => Ok(self.compare(n, &Num::constant(*k), at)?.is_eq()),
             (Test::Bool(x), Val::Bool(y)) => Ok(x == y),
-            (Test::Unit, Val::Unit) => Ok(true),
+            (Test::Unit, Val::Unit | Val::Env(environment::Content::Absent)) => Ok(true),
+            (Test::EnvPair(t), Val::EnvPair(v)) => {
+                Ok(self.hit(&t[0], &v[0], at)? && self.hit(&t[1], &v[1], at)?)
+            }
             (Test::Tag(id, x), Val::Tag(ty, y)) if id == ty => Ok(x == y),
             (Test::Sum(tag, test), Val::Sum(actual, value)) => {
                 if tag != actual {
@@ -216,9 +244,12 @@ impl Machine<'_> {
 
     pub(super) fn select(&mut self, tests: &Patterns, v: &Val, at: Span) -> Run<bool> {
         for test in &tests.0 {
+            let base = self.s.locals.len();
             if self.hit(test, v, at)? {
                 return Ok(true);
             }
+            // A successful first component may have introduced bindings.
+            self.s.locals.truncate(base);
         }
         Ok(false)
     }

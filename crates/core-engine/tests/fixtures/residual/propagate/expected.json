@@ -1,0 +1,7 @@
+{
+  "id": "residual/propagate",
+  "root": "sample::run",
+  "status": "PASS",
+  "exit": 0,
+  "diagnostics": []
+}

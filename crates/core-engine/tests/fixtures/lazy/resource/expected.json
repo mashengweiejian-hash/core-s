@@ -1,0 +1,18 @@
+{
+  "id": "lazy/resource",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "MUST_EXIT",
+      "reason": "UNPAID_AT_DROP",
+      "path_prefix": [
+        "sample::run",
+        "ticket = sample::Ticket#0:Open",
+        "drop sample::Ticket#0",
+        "sample::Ticket#0:Open expected {\"Closed\"}"
+      ]
+    }
+  ]
+}

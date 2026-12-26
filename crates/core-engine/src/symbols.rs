@@ -163,7 +163,16 @@ impl Index {
             // layouts above preserve field order, enum payloads and complete
             // impls (including newly introduced or removed destructors).
             let drops: Vec<_> = self.drops.keys().collect();
-            digest(json!(["containers-v2", types, scopes, packages, drops]).to_string())
+            digest(
+                json!([
+                    "iterators-v1+environment-v1+panic-format-v1",
+                    types,
+                    scopes,
+                    packages,
+                    drops
+                ])
+                .to_string(),
+            )
         } else {
             types
         };

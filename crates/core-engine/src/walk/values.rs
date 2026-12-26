@@ -207,6 +207,16 @@ impl Machine<'_> {
                 let v = self.eval(f, &u.expr)?;
                 self.item_read(&v, u.span())
             }
+            Expr::Unary(u)
+                if self.program.rules == Rules::V06
+                    && matches!(u.op, UnOp::Deref(_))
+                    && matches!(&*u.expr, Expr::Unary(inner) if matches!(inner.op, UnOp::Deref(_))) =>
+            {
+                match self.eval(f, &u.expr)? {
+                    scalar @ (Val::Int(_) | Val::Bool(_) | Val::Text(_)) => Ok(scalar),
+                    _ => unknown(u.span(), "DEREFERENCE"),
+                }
+            }
             Expr::Unary(u) => match u.op {
                 UnOp::Neg(_) if matches!(&*u.expr, Expr::Lit(_)) => {
                     let Expr::Lit(l) = &*u.expr else {
@@ -321,6 +331,9 @@ impl Machine<'_> {
         let rhs = self.eval(f, &b.right)?;
         if self.program.rules.supports_v5() && matches!(b.op, BinOp::Eq(_) | BinOp::Ne(_)) {
             let equal = match (&a, &rhs) {
+                (Val::Env(x), Val::Env(y)) => Some(x == y),
+                (Val::Char(Some(x), _), Val::Char(Some(y), _)) => Some(x == y),
+                (Val::Char(_, x), Val::Char(_, y)) => Some(x == y && self.uncertain("char-eq")?),
                 (Val::Text(Some(x)), Val::Text(Some(y))) => Some(x == y),
                 (Val::Text(_) | Val::StrArg(_), Val::Text(_) | Val::StrArg(_)) => {
                     Some(self.uncertain("str-eq")?)
@@ -374,6 +387,9 @@ impl Machine<'_> {
             return unknown(m.span(), "GENERIC_METHOD");
         }
         let name = m.method.to_string();
+        if self.program.rules == Rules::V06 && self.cursor_method(m) {
+            return self.iterator_call(f, m);
+        }
         if self.program.rules.supports_v3() {
             match name.as_str() {
                 "any"
@@ -526,6 +542,17 @@ impl Machine<'_> {
                     Ok(Val::Sum(k, v))
                 }
             }
+            (Val::Int(n), "max" | "min", 1) if self.program.rules == Rules::V06 => {
+                let Val::Int(k) = self.eval(f, &m.args[0])? else {
+                    return unknown(at, "INTEGER_ARGUMENT");
+                };
+                let order = self.compare(&n, &k, at)?;
+                Ok(Val::Int(if order.is_gt() == (name == "max") {
+                    n
+                } else {
+                    k
+                }))
+            }
             (Val::Int(n), "count_ones" | "leading_zeros", 0)
                 if self.program.rules.supports_v2() =>
             {
@@ -556,6 +583,17 @@ impl Machine<'_> {
                     ))
                 } else {
                     Ok(Val::sum("None", Val::Unit))
+                }
+            }
+            (Val::Sum("Some" | "None", value), "unwrap_or_default", 0)
+                if self.program.rules == Rules::V06 =>
+            {
+                match *value {
+                    Val::Env(environment::Content::Absent) => {
+                        Ok(Val::Env(environment::Content::Empty))
+                    }
+                    v @ Val::Env(_) => Ok(v),
+                    _ => unknown(at, "UNSUPPORTED_EXPRESSION"),
                 }
             }
             (Val::Sum(tag, value), "unwrap_or", 1) => {

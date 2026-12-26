@@ -1,0 +1,17 @@
+{
+  "id": "lazy/capture-drop",
+  "root": "sample::run",
+  "status": "REJECT",
+  "exit": 1,
+  "diagnostics": [
+    {
+      "code": "PANIC",
+      "reason": "EXPLICIT_PANIC",
+      "path_prefix": [
+        "sample::run",
+        "sample::Guard::<Drop>",
+        "drop sample::Guard"
+      ]
+    }
+  ]
+}

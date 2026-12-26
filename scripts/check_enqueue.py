@@ -1,4 +1,4 @@
-"""Offline M3 Cargo and Git checks. Uses only temporary copies of public inputs."""
+"""Offline M3/M4 Cargo and Git checks. Uses only temporary copies of public inputs."""
 import json
 import os
 import runpy
@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 
 from check_diff import BROKER, Lab, ROOT, files
 
@@ -13,6 +14,64 @@ F = ROOT / 'crates/core-engine/tests/fixtures/capacity'
 CHAIN = ['meter::enqueue', 'meter::emit::<meter::Buffer>',
          '<meter::Buffer as meter::Sink>::put', '::std::vec::Vec::push',
          'growth len=0 capacity=0 items=1']
+
+
+def check_lazy(repo, src, git, invoke):
+    """Only the terminal operation changes. The callback body and both callers stay fixed."""
+    lazy = b"""fn allocate(x: u8) -> bool {
+    let _heap = Box::new(x);
+    true
+}
+
+#[core_contracts::contract(no_alloc, no_panic)]
+pub fn scan(xs: &[u8]) {
+    let _ = xs.iter().map(|x| allocate(*x));
+}
+
+pub fn direct(xs: &[u8]) { scan(xs); }
+pub fn outer(xs: &[u8]) { direct(xs); }
+"""
+    consumed = lazy.replace(b'allocate(*x));', b'allocate(*x)).any(|b| b);')
+    assert lazy != consumed and consumed.replace(b'.any(|b| b)', b'') == lazy
+    root = 'meter::scan'
+    callers = {'meter::direct': ['meter::direct', root],
+               'meter::outer': ['meter::outer', 'meter::direct', root]}
+    trace = [root, 'meter::allocate', '::std::boxed::Box::new', 'xs.len Greater 0', 'iter: first']
+    problem = dict(symbol=root, code='ALLOC', reason='EXPLICIT_HEAP_REQUEST', path=trace)
+    versions = []
+    for label, body, rc in [('lazy', lazy, 0), ('consume', consumed, 1), ('restore', lazy, 0)]:
+        src.write_bytes(body)
+        git('add', 'examples/starter/src/lib.rs')
+        git('commit', '-qm', label)
+        versions.append(git('rev-parse', 'HEAD'))
+        result = invoke('check', rc=rc)
+        assert result['coverage']['roots'] == 1
+        assert result['status'] == ('REJECT' if rc else 'PASS')
+        issues = [{k: d[k] for k in problem} for d in result['diagnostics'] if d['severity'] != 'warning']
+        assert issues == ([problem] if rc else []), issues
+        print('iterator', label, result['status'], rc, flush=True)
+
+    project = runpy.run_path(str(BROKER))['diff_projection']
+    # Compare against the original as well as the immediately preceding revision.
+    for before, after, rc in [(0, 1, 1), (0, 2, 0), (1, 2, 0)]:
+        ids = [versions[before], versions[after]]
+        prior = files(repo)
+        doc = invoke('diff', '--base', ids[0], '--head', ids[1], rc=rc)
+        assert prior == files(repo), 'diff modified the working tree or Git index'
+        public = project(doc, ids, {'symbols': set()}, rc, 'v0.6')
+        assert not public['changes'] and not public['l2_executed']
+        assert doc['graph_complete'] and not doc['incomplete'], doc['incomplete']
+        entry, = doc['records']
+        assert entry['regressions'] == (['VERIFIED_TO_REJECT'] if rc else [])
+        assert entry['additions'] == (['VERIFIED'] if before == 1 else [])
+        assert not entry['review']
+        for side, key, rev in [('base', 'before', before), ('head', 'after', after)]:
+            assert doc[side]['diagnostics'] == ([problem] if rev == 1 else []), doc[side]['diagnostics']
+            assert entry[key]['symbol'] == root and not entry[key]['behavior']['executed']
+            assert entry[key]['evidence'] == ('violation' if rev == 1 else 'verified')
+            assert len(entry['impact']) == len(callers)
+            assert {item['symbol']: item[side] for item in entry['impact']} == callers
+        print('iterator diff', before, after, rc, doc['status'], 'unchanged working tree', flush=True)
 
 
 def main(temp):
@@ -92,6 +151,10 @@ pub fn empty_buffer() {
         else:
             assert not entry['regressions'] and not doc['head']['diagnostics']
         print('diff', rc, doc['status'], 'unchanged working tree', flush=True)
+
+    start = time.monotonic()
+    check_lazy(repo, src, git, invoke)
+    print('iterator Cargo and Git seconds', round(time.monotonic() - start, 3), flush=True)
 
 
 if __name__ == '__main__':

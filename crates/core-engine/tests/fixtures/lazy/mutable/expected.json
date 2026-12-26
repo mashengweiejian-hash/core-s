@@ -1,0 +1,15 @@
+{
+  "id": "lazy/mutable",
+  "root": "sample::run",
+  "status": "UNKNOWN",
+  "exit": 2,
+  "diagnostics": [
+    {
+      "code": "UNKNOWN",
+      "reason": "ITERATOR_CAPTURE",
+      "path_prefix": [
+        "sample::run"
+      ]
+    }
+  ]
+}
