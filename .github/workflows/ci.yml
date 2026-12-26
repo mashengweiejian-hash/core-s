@@ -1,106 +1,98 @@
-name: Fast contracts
-
+name: Core S v0.6 RC 3
 on:
   push:
-  pull_request:
-  workflow_dispatch:
+    branches: [dev/v0.6-rc3]
 
 permissions:
   contents: read
+  actions: read
 
 env:
+  PRODUCT: e9efa750bd1eca274570482bada50cec288c7a75
   PYTHONUTF8: '1'
   PYTHONDONTWRITEBYTECODE: '1'
-  CARGO_TERM_COLOR: never
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    outputs:
-      run: ${{ steps.paths.outputs.run }}
-      matrix: ${{ steps.paths.outputs.matrix }}
-      packages: ${{ steps.paths.outputs.packages }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check links and select affected crates and consumers
-        id: paths
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 -B scripts/fast_ci.py plan
-
-  fast:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
+  native:
+    if: github.repository == 'mashengweiejian-hash/core-s' && github.run_attempt == '1'
     strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    name: ${{ matrix.task }} / ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    env:
-      PACKAGES: ${{ needs.plan.outputs.packages }}
-      TASK: ${{ matrix.task }}
-      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Run selected fast gate
-        if: runner.os != 'Windows' || matrix.task != 'diff'
-        shell: bash
-        run: '"$PY" -B scripts/fast_ci.py "$TASK"'
-      - name: Run Git comparisons with the native linker in the isolated test account
-        if: runner.os == 'Windows' && matrix.task == 'diff'
-        shell: pwsh
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw 'MSVC installation missing' }
-          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
-          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
-          $env:PATH = "$bin;" + $env:PATH
-          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
-          & python -Bu scripts/fast_ci.py diff
-
-  release-bundle:
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: Core S v')
-    strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 345
     env:
       PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
+          fetch-depth: 0
+          path: ctl
           persist-credentials: false
-      - name: Prepare locked dependencies
-        run: "$PY -B scripts/ci.py prepare"
-      - name: Build the native CLI from the pushed commit
-        run: "$PY -B scripts/ci.py install"
-      - name: Check version and the packaged SDK consumer
+      - name: Require the approved parent, product tree and workflow-only delta
+        working-directory: ctl
+        env:
+          CORE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
+          echo "CORE_RUNNER_ENVIRONMENT=$CORE_RUNNER_ENVIRONMENT" >> "$GITHUB_ENV"
+          "$PY" -Bu .github/workflows/v06/common/public_step.py preflight "$BASH" -euo pipefail -s <<'CHECK'
           set -euo pipefail
-          cargo core --version
-          "$PY" -B scripts/package_check.py
-      - name: Exercise invoice-import and verify both native installers
-        if: runner.os != 'Windows'
-        run: "$PY -Bu scripts/release.py"
-      - name: Bind the native x64 linker before entering the private test account
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$PRODUCT"
+          test "$(git rev-parse "$PRODUCT^{tree}")" = 888809daf95d769295d8d06fb5d1c767e49faa9d
+          git diff --name-only --no-renames "$PRODUCT" HEAD > "$RUNNER_TEMP/delta"
+          printf '%s\n' .github/workflows/ci.yml .github/workflows/v06/{common/{barrier.py,darwin.json,diagnostics.py,evidence.py,freeze.py,inputs.json,p2.py,public97.py,public_step.py,run.py},cost/formal.py,native/{probe,run}.py,unix/{allow-v05.json,delta-v04.json,legacy.py,p3.py,rows-v03.json}} | diff -u - "$RUNNER_TEMP/delta"
+          git -c core.autocrlf=false worktree add --detach ../product "$PRODUCT"
+          CHECK
+      - name: Prepare stable and locked dependencies
+        working-directory: product
+        run: '"$PY" -Bu ../ctl/.github/workflows/v06/common/public_step.py prepare "$PY" -Bu scripts/ci.py prepare'
+      - name: G0 native build and content locks
+        working-directory: product
+        run: '"$PY" -Bu ../ctl/.github/workflows/v06/common/public_step.py build "$PY" -Bu ../ctl/.github/workflows/v06/common/freeze.py build ../work'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: g0-${{ runner.os }}
+          path: work/locks
+          if-no-files-found: error
+          retention-days: 14
+      - name: Wait for both native receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$PY" -Bu ctl/.github/workflows/v06/common/public_step.py barrier "$PY" -Bu ctl/.github/workflows/v06/common/barrier.py'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: g0-*
+          merge-multiple: true
+          path: inbox
+      - name: Bind both native jobs and the local ARM64 lock
+        working-directory: product
+        run: |
+          "$PY" -Bu ../ctl/.github/workflows/v06/common/public_step.py seal "$BASH" -euo pipefail -s <<'SEAL'
+          cp ../ctl/.github/workflows/v06/common/darwin.json ../inbox/
+          "$PY" -Bu ../ctl/.github/workflows/v06/common/freeze.py seal ../work ../inbox
+          SEAL
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: seal-${{ runner.os }}
+          path: work/seal
+          if-no-files-found: error
+          retention-days: 14
+      - name: Linux GNU native RC
+        if: runner.os == 'Linux'
+        working-directory: product
+        run: '"$PY" -Bu ../ctl/.github/workflows/v06/common/public_step.py suite "$PY" -Bu ../ctl/.github/workflows/v06/common/run.py ../work ../observations'
+      - name: Windows MSVC native RC
         if: runner.os == 'Windows'
+        working-directory: product
         shell: pwsh
         run: |
+          $script = @'
+          $ErrorActionPreference = 'Stop'
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
           $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vs) { throw 'MSVC installation missing' }
@@ -109,12 +101,27 @@ jobs:
           $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
           $env:PATH = "$bin;" + $env:PATH
           if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
-          & python -Bu scripts/release.py
-      - name: Preserve verified host bundle for release review
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+          & python -Bu ../ctl/.github/workflows/v06/common/run.py ../work ../observations
+          exit $LASTEXITCODE
+          '@
+          & python -Bu ../ctl/.github/workflows/v06/common/public_step.py suite pwsh -NoProfile -NonInteractive -Command $script
+          exit $LASTEXITCODE
+      - name: Seal structured public evidence
+        if: always() && hashFiles('ctl/.github/workflows/v06/common/evidence.py') != ''
+        run: '"$PY" -Bu ctl/.github/workflows/v06/common/public_step.py export "$PY" -Bu ctl/.github/workflows/v06/common/evidence.py'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
-          name: cargo-core-${{ runner.os }}
+          name: proof-${{ runner.os }}
+          path: proof
           if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/native-release/bundle
-            ${{ runner.temp }}/native-release/receipt.json
+          retention-days: 14
+
+      - name: Archive sanitized failure text independently of structured evidence
+        if: always() && hashFiles('diagnostics/*.log') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: diagnostics-${{ runner.os }}
+          path: diagnostics/*.log
+          if-no-files-found: error
+          retention-days: 14
