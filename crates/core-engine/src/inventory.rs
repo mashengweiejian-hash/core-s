@@ -175,7 +175,10 @@ impl Index {
         }
         let roots = proofs.len();
         let count = roots + skipped.len() + support.len();
-        let ratio = |n: usize| (n > 0).then(|| verified as f64 / n as f64);
+        let ratio = |n: usize| match n {
+            0 => None,
+            _ => Some(verified as f64 / n as f64),
+        };
         json!({"support":support,"skipped":skipped,"generated":self.generated,
             "coverage":{"complete":true,"N":count,"R":roots,"V":verified,"T":trusted,"U":unknown,"F":violations,
             "support":support.len(),"skipped":skipped.len(),"generated":self.generated.len(),
