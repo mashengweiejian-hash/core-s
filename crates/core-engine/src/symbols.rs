@@ -191,7 +191,7 @@ impl Index {
             let drops: Vec<_> = self.drops.keys().collect();
             digest(
                 json!([
-                    "iterators-v2+environment-v1+panic-format-v1+float-v1+bits-v1+copy-pattern-v1+aliases-v2+residual-v2",
+                    "iterators-v2+environment-v1+panic-format-v1+float-v1+bits-v1+copy-pattern-v1+aliases-v2+residual-v2+resource-panic-v2",
                     types,
                     scopes,
                     packages,
@@ -238,7 +238,17 @@ impl Index {
             });
             let sig = &f.body.sig;
             let signature = sig.to_token_stream().to_string();
-            let visibility = f.body.vis.to_token_stream().to_string();
+            let mut visibility = f.body.vis.to_token_stream().to_string();
+            // A pub item in a private module is not public at this path.
+            if self.rules == Rules::V06
+                && visibility == "pub"
+                && self.private_modules.iter().any(|m| {
+                    id.strip_prefix(m)
+                        .is_some_and(|suffix| suffix.starts_with("::"))
+                })
+            {
+                visibility = "restricted".into();
+            }
             let action = self.actions.get(&id);
             let interface =
                 digest(json!([id, types, signature, visibility, contract, action]).to_string());

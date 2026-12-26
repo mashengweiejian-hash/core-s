@@ -259,3 +259,43 @@ fn resource_state_and_terminal_transition_stay_explicit() {
         "UNSUPPORTED_IMPL",
     );
 }
+
+#[test]
+fn panic_with_an_unpaid_resource_requires_a_reachable_witness() {
+    let event = |extra: &str, body: &str| {
+        format!(
+            "enum State {{ Open, Closed }}
+             #[core_contracts::contract(resource(state=state, initial=Open, terminal(Closed)))]
+             pub struct Ticket {{ state: State }}
+             {extra}
+             #[core_contracts::contract(must_consume(ticket))]
+             pub fn run(mut ticket:Ticket, x:Option<u8>) {{ {body} }}"
+        )
+    };
+    let pending = "x.unwrap(); ticket.state=State::Closed;";
+    let close = "impl Drop for Ticket {fn drop(&mut self){self.state=State::Closed;}}";
+    // On Some the explicit close followed by Drop is a second transition.
+    probe(&event(close, pending), 1, "TERMINAL_REWRITE");
+    probe(&event("", pending), 1, "UNWRAP");
+    probe(
+        &event(
+            "impl Drop for Ticket {fn drop(&mut self){self.state=State::Closed;}}",
+            "x.unwrap();",
+        ),
+        2,
+        "UNMODELED_UNWIND",
+    );
+    probe(
+        &event("", "ticket.state=State::Closed; x.unwrap();"),
+        2,
+        "UNMODELED_UNWIND",
+    );
+    probe(
+        &event(
+            "",
+            "if x.is_some() { x.unwrap(); } ticket.state=State::Closed;",
+        ),
+        0,
+        "",
+    );
+}

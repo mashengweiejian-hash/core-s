@@ -88,6 +88,9 @@ pub fn finish(job: Session, o: &Options) -> ExitCode {
     if o.rules == core_engine::Rules::V06 {
         body["rules"] = json!(o.rules.name());
     }
+    if o.public_scope {
+        body["public_symbols"] = crate::public_scope(db);
+    }
     body["command"] = json!(o.command);
     let available = db["inventory"]["coverage"]["complete"] == true && !job.stale && code != 3;
     let mut roots = Roots::new();

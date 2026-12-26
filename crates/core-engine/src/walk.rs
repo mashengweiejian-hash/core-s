@@ -334,9 +334,14 @@ impl Machine<'_> {
         Ok(())
     }
     fn panic_risk<T>(&self, at: Span, why: &'static str) -> Run<T> {
-        if self.s.no_panic
-            || (self.program.rules != Rules::V06 && self.s.objects.iter().any(|o| !o.finished))
-        {
+        // A panic with a live resource and no destructor leaves a concrete
+        // unpaid obligation. Do not infer what a custom Drop would do during
+        // unwinding. Approximate paths are still demoted by analyze_root.
+        let unpaid = self.s.objects.iter().any(|o| {
+            !o.finished
+                && (self.program.rules != Rules::V06 || !self.program.drops.contains_key(&o.ty))
+        });
+        if self.s.no_panic || unpaid {
             return Err(Signal::Stop("PANIC", why, at));
         }
         unknown(at, "UNMODELED_UNWIND")

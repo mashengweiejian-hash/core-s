@@ -204,7 +204,14 @@ fn inner(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Result<Outcome> 
     if let Some(record) = result.record.filter(|_| o.preview_target.is_none()) {
         let ce = save(&store, &record)?;
         data["ce_id"] = json!(ce);
-        data["command"] = json!(format!("cargo core replay {ce} --json"));
+        // The default CLI still selects v0.5. A v0.6 replay must keep
+        // both its explicit rule and its original evidence schema.
+        let selection = match (o.rules, o.agent_v3) {
+            (core_engine::Rules::V06, true) => " --rules v0.6 --schema core.agent.v3",
+            (core_engine::Rules::V06, false) => " --rules v0.6",
+            _ => "",
+        };
+        data["command"] = json!(format!("cargo core replay {ce}{selection} --json"));
     } else if saved.is_some() {
         data["ce_id"] = json!(input);
     }

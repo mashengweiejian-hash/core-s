@@ -30,6 +30,7 @@ pub struct Options {
     pub preview_target: Option<std::path::PathBuf>,
     pub allowed: std::collections::BTreeSet<String>,
     pub seed: Option<u64>,
+    pub public_scope: bool,
     pub agent_v2: bool,
     pub agent_v3: bool,
     pub invariant: bool,
@@ -187,11 +188,17 @@ impl Options {
                     o.policy =
                         Some(serde_json::from_str(&value()?).map_err(|_| Fault("BAD_POLICY"))?);
                 }
+                "--public-scope" if !o.public_scope => o.public_scope = true,
                 "--stats" => o.stats = true,
                 "--preview-stats" if !o.preview_stats => o.preview_stats = true,
                 "--cold" => o.cold = true,
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
+        }
+        if o.public_scope
+            && (o.rules != core_engine::Rules::V06 || o.command == "diff" || o.onboarding())
+        {
+            return Err(Fault("BAD_ARGUMENT"));
         }
         if o.command == "diff" {
             if o.base.is_none() || !o.rules.supports_v5() || json && o.pr {
