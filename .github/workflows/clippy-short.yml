@@ -1,0 +1,50 @@
+name: Isolated workspace Clippy
+on:
+  push:
+    branches: [dev/v0.6-rc-diag1, dev/v0.6-rc-fix1]
+
+permissions:
+  contents: read
+
+jobs:
+  workspace:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      CARGO_TERM_COLOR: never
+      RUSTUP_TOOLCHAIN: '1.101.0'
+      PRODUCT: ${{ github.ref_name == 'dev/v0.6-rc-diag1' && 'e05fc73eb1317760d92365e82f14bcd4ca9db656' || github.sha }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          path: ctl
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          ref: ${{ env.PRODUCT }}
+          path: product
+      - name: Locked fetch and strict Clippy
+        working-directory: product
+        shell: bash
+        env:
+          CORE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          test -z "$(git status --porcelain)"
+          "$PY" -Bu ../ctl/.github/workflows/v06/common/short.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: clippy-${{ runner.os }}
+          path: diagnostics
+          if-no-files-found: error
+          retention-days: 14
