@@ -382,3 +382,37 @@ fn opaque_block_items_still_block_the_entire_inventory() {
         assert!(db.is_null(), "{db}");
     }
 }
+
+#[test]
+fn tuple_variant_has_no_callee_but_its_arguments_do() {
+    let input = "
+        enum Issue { Range(f32) }
+        fn adjust(x: f32) -> f32 { x.abs() }
+        #[core_contracts::contract(no_panic)]
+        pub fn run(x: f32) -> Result<f32, Issue> {
+            if x < 0.0 { Err(Issue::Range(adjust(x))) } else { Ok(x) }
+        }";
+    let (code, doc, db) = evaluate(input, Rules::V06);
+    assert_eq!(code, 0, "{doc}");
+    let root = &db["symbols"]["sample::run"];
+    assert_eq!(root["opaque"], false);
+    assert_eq!(root["calls"], json!(["sample::adjust"]));
+    assert_eq!(root["evidence"], "verified");
+
+    // A local constructor name is insufficient when the payload is opaque.
+    let changed = input
+        .replace("Range(f32)", "Range(std::io::Error)")
+        .replace("adjust(x)", "std::io::Error::other(\"e\")");
+    let (code, _, db) = evaluate(&changed, Rules::V06);
+    assert_eq!(code, 2);
+    assert_eq!(db["symbols"]["sample::run"]["opaque"], true);
+    let nested = input.replace("adjust(x)", "std::convert::identity(x)");
+    assert_eq!(
+        evaluate(&nested, Rules::V06).2["symbols"]["sample::run"]["opaque"],
+        true
+    );
+    assert_eq!(
+        evaluate(input, Rules::V05).2["symbols"]["sample::run"]["opaque"],
+        true
+    );
+}

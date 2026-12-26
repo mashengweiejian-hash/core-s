@@ -17,10 +17,34 @@ pub(super) struct Node {
 struct Bindings<'a> {
     index: &'a Index,
     module: &'a str,
+    plain_scope: bool,
     names: Vec<String>,
     calls: BTreeSet<String>,
     opaque: bool,
 }
+impl Bindings<'_> {
+    // A qualified tuple variant constructs a value. Its arguments may
+    // still call arbitrary functions and are always visited below. Only
+    // discharge the syntactic edge for a closed, uniquely resolved enum.
+    fn constructor(&self, p: &syn::ExprPath, arity: usize) -> bool {
+        if !self.plain_scope || p.qself.is_some() || p.path.segments.len() < 2 {
+            return false;
+        }
+        let Ok(key) = self.index.resolve(self.module, &p.path) else {
+            return false;
+        };
+        let Some((ty, variant)) = self.index.variant(&key) else {
+            return false;
+        };
+        self.index
+            .local
+            .layouts
+            .get(ty)
+            .and_then(|layout| layout.variants.get(variant))
+            .is_some_and(|slots| !slots.is_empty() && slots.len() == arity && slots[0].0 == "0")
+    }
+}
+
 impl<'ast> Visit<'ast> for Bindings<'_> {
     fn visit_path(&mut self, p: &'ast syn::Path) {
         self.names.push(
@@ -47,14 +71,16 @@ impl<'ast> Visit<'ast> for Bindings<'_> {
             let target = self.index.resolve(self.module, &p.path).ok();
             if let Some(id) = target.filter(|s| self.index.functions.contains_key(s)) {
                 self.calls.insert(id);
-            } else if !matches!(
-                p.path
-                    .segments
-                    .last()
-                    .map(|s| s.ident.to_string())
-                    .as_deref(),
-                Some("Some" | "Ok" | "Err" | "drop" | "new")
-            ) {
+            } else if !self.constructor(p, c.args.len())
+                && !matches!(
+                    p.path
+                        .segments
+                        .last()
+                        .map(|s| s.ident.to_string())
+                        .as_deref(),
+                    Some("Some" | "Ok" | "Err" | "drop" | "new")
+                )
+            {
                 self.opaque = true;
             }
         } else {
@@ -186,6 +212,9 @@ impl Index {
             let mut bind = Bindings {
                 index: self,
                 module: &f.module,
+                plain_scope: self.rules == Rules::V06
+                    && f.body.sig.generics.params.is_empty()
+                    && inventory::plain_block(&f.body.block),
                 names: Vec::new(),
                 calls: BTreeSet::new(),
                 opaque: false,

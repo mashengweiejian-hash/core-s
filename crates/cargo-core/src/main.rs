@@ -216,6 +216,11 @@ fn main() -> ExitCode {
     if o.agent_v2 {
         body["schema"] = json!("core.agent.v2");
     }
+    // Bind explicitly selected development views before public projection.
+    // Keep the legacy response shape for every earlier rule set.
+    if o.rules == core_engine::Rules::V06 {
+        body["rules"] = json!(o.rules.name());
+    }
     body["command"] = json!(o.command);
     if job.stale {
         body["status"] = json!("STALE");
