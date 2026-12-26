@@ -25,12 +25,20 @@ fn primitive(value: &Val) -> bool {
 }
 
 impl Machine<'_> {
-    pub(super) fn direct_target(&self, f: &Function, p: &ExprPath) -> Run<String> {
-        let err = |why| Signal::Stop("UNKNOWN", why, p.span());
+    pub(super) fn direct_target(
+        &self,
+        f: &Function,
+        c: &syn::ExprCall,
+        p: &ExprPath,
+    ) -> Run<String> {
         let normal = self.program.call_target(&f.module, &p.path);
-        if self.program.rules != Rules::V06 || normal.is_ok() {
-            return normal.map_err(err);
+        if self.program.rules != Rules::V06 {
+            return normal.map_err(|why| Signal::Stop("UNKNOWN", why, c.span()));
         }
+        if let Ok(target) = normal {
+            return Ok(target);
+        }
+        let err = |why| Signal::Stop("UNKNOWN", why, p.span());
         let mut base = p.path.clone();
         let Some(seg) = base.segments.last_mut() else {
             return Err(err("EMPTY_PATH"));

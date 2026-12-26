@@ -538,7 +538,7 @@ impl Machine<'_> {
             self.dispose(args.pop().unwrap(), c.span())?;
             return Ok(Val::Unit);
         }
-        let target = self.direct_target(f, p)?;
+        let target = self.direct_target(f, c, p)?;
         if self.managed(&target).is_some() {
             let values = args
                 .into_iter()
@@ -692,5 +692,58 @@ impl<'ast> Visit<'ast> for BodyGuard {
             }
         }
         self.why = Some("BLOCK_ITEM")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unresolved_call_span_is_rule_specific() {
+        let source = "std::mem::forget(1u8)";
+        let call: ExprCall = syn::parse_str(source).unwrap();
+        let f = Function {
+            module: "example".into(),
+            file: "lib.rs".into(),
+            body: syn::parse_quote!(
+                fn run() {}
+            ),
+            contract: None,
+        };
+        let mut program = Index::default();
+        program.scopes.insert(f.module.clone(), Scope::default());
+        program.units.insert(
+            f.module.clone(),
+            Unit {
+                name: f.module.clone(),
+                src: f.file.clone().into(),
+                deps: BTreeMap::new(),
+                contract_macro: false,
+                features: BTreeSet::new(),
+            },
+        );
+        for (rules, expected) in [
+            (Rules::V01, source),
+            (Rules::V02, source),
+            (Rules::V03, source),
+            (Rules::V04, source),
+            (Rules::V05, source),
+            (Rules::V06, "std::mem::forget"),
+        ] {
+            program.rules = rules;
+            let mut machine = Machine {
+                program: &program,
+                s: Frame {
+                    budget: 100,
+                    ..Frame::default()
+                },
+            };
+            let Err(Signal::Stop("UNKNOWN", "UNRESOLVED_CALL", at)) = machine.call(&f, &call)
+            else {
+                panic!("expected unresolved call under {rules:?}");
+            };
+            assert_eq!(&source[at.byte_range()], expected, "{rules:?}");
+        }
     }
 }
