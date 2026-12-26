@@ -27,8 +27,32 @@ def execute(args, app, env, log, codes=(0,)):
     return p.stdout
 
 
+def observer_links(messages):
+    libraries, dependencies = [], set()
+    for line in messages.splitlines():
+        artifact = json.loads(line)
+        if artifact["reason"] != "compiler-artifact":
+            continue
+        for filename in artifact["filenames"]:
+            path = Path(filename)
+            if artifact["target"]["name"] == "easings":
+                if path.suffix == ".rlib":
+                    libraries.append(path)
+            else:
+                # Proc macros and other dependencies may have distinct output directories.
+                dependencies.add(path.parent)
+    require(len(libraries) == 1 and libraries[0].is_file(), "expected one easings rlib")
+    flags = []
+    for directory in sorted(dependencies):
+        flags.extend(["-L", f"dependency={directory}"])
+    return [*flags, "--extern", f"easings={libraries[0]}"]
+
+
 def native(app, env, folder, name, meta):
-    execute(["cargo", "build", "--frozen", "--lib"], app, env, folder / (name + "-build"))
+    build = ["cargo", "build", "--frozen", "--lib"]
+    if meta["lib"] == "easings":
+        build.append("--message-format=json")
+    messages = execute(build, app, env, folder / (name + "-build"))
     args = ["cargo", "test", "--frozen", "--lib"]
     for target in meta["integration"]:
         args += ["--test", target]
@@ -44,8 +68,7 @@ def native(app, env, folder, name, meta):
         source = target / "observe.rs"
         source.write_text("fn main() {\n" + "\n".join(probes) + "\n}\n")
         binary = target / ("observe.exe" if sys.platform == "win32" else "observe")
-        execute(["rustc", "--edition=2021", source, "-L", f"dependency={target / 'deps'}",
-                 "--extern", f"easings={target / 'libeasings.rlib'}", "-o", binary],
+        execute(["rustc", "--edition=2021", source, *observer_links(messages), "-o", binary],
                 app, env, folder / (name + "-observer-build"))
         execute([binary], app, env, folder / (name + "-observer"))
         return dict(native=total, separate_finiteness=len(probes) * 3)
