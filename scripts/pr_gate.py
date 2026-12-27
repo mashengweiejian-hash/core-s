@@ -173,7 +173,8 @@ def main():
         if "GITHUB_ACTIONS" in e:
             require(e.get("GITHUB_EVENT_NAME") == "pull_request" and
                     e.get("GITHUB_WORKFLOW_REF") == e.get("CORE_REQUIRED_WORKFLOW") and
-                    e.get("CORE_REQUIRED_WORKFLOW"))
+                    e.get("CORE_REQUIRED_WORKFLOW") and
+                    e.get("CORE_REVIEWED_BASE") == e["BASE_SHA"])
         code, view, incomplete = gate(Path.cwd(), [e["BASE_SHA"], e["HEAD_SHA"]],
                                       e.get("CORE_MANIFEST", "Cargo.toml"), Path(e["CORE_CLI"]),
                                       e["CORE_CLI_SHA256"], e.get("CORE_PUBLIC_POLICY"),
@@ -181,7 +182,8 @@ def main():
         text = summary(code, view, incomplete)
     except Exception:
         code, text = 3, summary(3)
-    sys.stdout.write(text)
+    # Pipe encoding depends on the Windows code page. The public wire is always UTF-8/LF.
+    sys.stdout.buffer.write(text.encode("utf-8"))
     return code
 
 
