@@ -264,6 +264,7 @@ async function drive() {
     const { phase } = input;
     if (!['restricted', 'edit', 'reload', 'incompatible', 'disabled', 'removed'].includes(phase)) return;
 
+    let lastState;
     const events = [];
     const pids = new Set();
     const out = path.join(dir, phase + '.json');
@@ -298,6 +299,8 @@ async function drive() {
             check(extension.isActive && typeof api?.state === 'function', 'ACTIVATE');
             const doc = await workspace.openTextDocument(uri);
             const editor = await window.showTextDocument(doc, { preview: false });
+            lastState = () => ({ status: api.state(uri)?.status, version: doc.version,
+                dirty: doc.isDirty, codes: diagnostics(uri).map(diagnosticCode) });
             if (phase === 'edit' || phase === 'reload') {
                 await exercise(api, doc, editor, input, record, dir);
             } else {
@@ -321,6 +324,7 @@ async function drive() {
     } catch (err) {
         result.code = /^[A-Z][A-Z0-9_]{1,48}$/.test(err?.message) ? err.message : 'HOST_EXCEPTION';
         result.line = line(err);
+        result.observed = lastState?.();
     }
     result.pids = [...pids];
     fs.writeFileSync(out, JSON.stringify(result), { flag: 'wx', mode: 0o600 });

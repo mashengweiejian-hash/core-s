@@ -64,7 +64,12 @@ def editor(base):
     elif WINDOWS:
         with ZipFile(archive) as z:
             z.extractall(base)
-        binary, resources = base / "Code.exe", base / "resources/app"
+        # Archives may put resources underneath a versioned directory.
+        apps = [file.parent for file in base.glob("**/resources/app/product.json")
+                if json.loads(file.read_bytes()).get("commit") == pin["version"]]
+        bins = list(base.glob("**/Code.exe"))
+        require(len(apps) == len(bins) == 1, "ARCHIVE_LAYOUT")
+        binary, resources = bins[0], apps[0]
     else:
         run(["tar", "-xzf", archive, "-C", base])
         binary, resources = base / "VSCode-linux-x64/code", base / "VSCode-linux-x64/resources/app"
@@ -204,6 +209,10 @@ def exercise(base, bundle):
     }
     common = [binary, *flags, "--skip-welcome", "--skip-release-notes", "--disable-gpu",
               "--disable-crash-reporter", "--password-store=basic", "--use-inmemory-secretstorage"]
+    # Only the hosted, disposable xvfb runner. Do not change host settings
+    # or pass test flags to a user installation.
+    if HOST == "linux" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        common.append("--no-sandbox")
     for phase in ("restricted", "edit", "incompatible", "disabled", "removed"):
         print("G4 phase", phase, flush=True)
         writable = phase == "edit"
@@ -231,8 +240,16 @@ def exercise(base, bundle):
         pids = []
         for key in ([phase, "reload"] if writable else [phase]):
             path = ctl / (key + ".json")
-            require(path.exists(), "NO_RECEIPT_" + key)
+            if not path.exists():
+                text = (ctl / (phase + ".log")).read_text(errors="replace").lower()
+                known = ["sandbox", "display", "shared-data-dir", "user-data-dir",
+                         "unknown option", "gpu process", "extension host", "fatal", "uncaught"]
+                print("G4 editor exit", rc, [s for s in known if s in text])
+                raise RuntimeError("NO_RECEIPT_" + key)
             receipt = json.loads(path.read_bytes())
+            if not receipt["ok"]:
+                print("G4 event trail", [(e["step"], e["status"]) for e in receipt["events"]])
+                print("G4 control", receipt.get("observed"))
             require(receipt["ok"], f"{key}_{receipt.get('code')}_driver_{receipt.get('line')}")
             require(receipt["version"] == pin["name"] and receipt["phase"] == key, "EDITOR_ID")
             pids.extend(receipt["pids"])
