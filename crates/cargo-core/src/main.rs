@@ -178,7 +178,7 @@ fn main() -> ExitCode {
     let argv = args.strip_prefix(&["core".to_owned()]).unwrap_or(&args);
     if argv.len() == 1 && matches!(argv[0].as_str(), "--version" | "-V") {
         println!(
-            "cargo-core {} (rules v0.5 default, v0.1, v0.2, v0.3, v0.4 and v0.6 opt-in)",
+            "cargo-core {} (rules v0.6 default, v0.1, v0.2, v0.3, v0.4 and v0.5 opt-in)",
             env!("CARGO_PKG_VERSION")
         );
         return ExitCode::SUCCESS;
@@ -216,7 +216,7 @@ fn main() -> ExitCode {
     if o.agent_v2 {
         body["schema"] = json!("core.agent.v2");
     }
-    // Bind explicitly selected development views before public projection.
+    // Bind v0.6 views before public projection.
     // Keep the legacy response shape for every earlier rule set.
     if o.rules == core_engine::Rules::V06 {
         body["rules"] = json!(o.rules.name());

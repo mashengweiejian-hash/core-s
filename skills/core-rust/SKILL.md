@@ -1,13 +1,13 @@
 ---
 name: core-rust
-description: 在接入 cargo-core v0.5 的 Rust 工作区检查 no_alloc、no_panic 和资源履约，查询调用影响，复核 MUST_EXIT、ALLOC 和 PANIC，缩减或重放 core_verify 行为反例。适用于维护受检函数与跨 crate 合约。
+description: 在接入 cargo-core v0.6 的 Rust 工作区检查 no_alloc、no_panic 和资源履约，查询调用影响，复核 MUST_EXIT、ALLOC 和 PANIC，缩减或重放 core_verify 行为反例。适用于维护受检函数与跨 crate 合约。
 ---
 
 # Core S · Rust contract checks
 
-Use the default `v0.5` rules with `core.agent.v1` for routine checks. For a trusted local fast check run `cargo core check --json --no-suggestions`. Request `--schema core.agent.v2` only on a v0.3, v0.4 or v0.5 check to review declared replacements. Keep raw diagnostics private. Use the public broker for isolated agents and verify the chosen edit with L1, replay and L2.
+Use the default `v0.6` rules with `core.agent.v1` for routine checks. For a trusted local fast check run `cargo core check --json --no-suggestions`. Request `--schema core.agent.v2` only on a v0.3, v0.4, v0.5 or v0.6 check to review declared replacements. Keep raw diagnostics private. Use the public broker for isolated agents and verify the chosen edit with L1, replay and L2.
 
-旧项目可在受信 CLI 显式使用 `--rules v0.1` 或 `--rules v0.2`，不得跨规则复用证据。受限脚本不转发任意 CLI 参数。
+受信 CLI 默认使用 v0.6。复查历史判定时用 `--rules` 指定 v0.1、v0.2、v0.3、v0.4 或 v0.5，切换规则后重新检查。受限代理保留历史默认值。使用 v0.6 时，由受信执行方将 `CORE_PUBLIC_POLICY` 指向工作区外的受保护绝对路径，每次调用末尾都加 `--rules v0.6`，包括 replay。原始快照与反例编号只由受信执行方保存和传入。
 
 ## 选择执行边界
 
@@ -15,19 +15,19 @@ Use the default `v0.5` rules with `core.agent.v1` for routine checks. For a trus
 
 ## 获取同一版本的证据
 
-先复制同目录的 `core-public.example.json` 到工作区根的 `core-public.json`，由维护者按最小权限核准公开符号、实参、路径、终态和数字输入。已有策略时保留原文件。用环境变量 `CORE_PUBLIC_POLICY` 可指向工作区外的受保护策略。
+由维护者参考同目录的 `core-public.example.json`，按最小权限核准公开符号、实参、路径、终态和数字输入。已有策略时保留原文件。下列 v0.6 示例假定受信执行方已设置 `CORE_PUBLIC_POLICY`。
 
 下面使用 Codex 与 Antigravity 的项目路径。Claude Code 使用 `.claude/skills/core-rust/scripts/agent.py`。先按项目实际受检入口设置 symbol。把脚本路径换成受信副本的路径即可将代理与工作区分开。受信本地维护者也可直接使用 `cargo core` 加同名子命令及 `--json`。
 ~~~sh
 broker=.agents/skills/core-rust/scripts/agent.py
 symbol=meter::spend
-python3 -I "$broker" check
+python3 -I "$broker" check --rules v0.6
 ~~~
-读取本次 PASS 的 snapshot，保存在变量 `snapshot`。仅在有效快照上继续。
+由受信执行方从同一规则的本地 PASS 回执取得 snapshot，保存在变量 `snapshot`。公开视图不提供该值。仅在有效快照上继续。
 ~~~sh
-python3 -I "$broker" query "$symbol" --snapshot "$snapshot"
-python3 -I "$broker" impact "$symbol" --snapshot "$snapshot"
-python3 -I "$broker" verify "$symbol" --seed 7 --snapshot "$snapshot"
+python3 -I "$broker" query "$symbol" --snapshot "$snapshot" --rules v0.6
+python3 -I "$broker" impact "$symbol" --snapshot "$snapshot" --rules v0.6
+python3 -I "$broker" verify "$symbol" --seed 7 --snapshot "$snapshot" --rules v0.6
 ~~~
 确认 query 的验证状态和声明。查看 impact 中的调用者、受影响根和接口失效范围。隔离视图会裁剪这些列表，空数组不能证明没有调用者。没有 L2 契约或适配器的入口只报静态结论。
 
@@ -41,25 +41,24 @@ python3 -I "$broker" verify "$symbol" --seed 7 --snapshot "$snapshot"
 
 每次业务改动后重新 check。成功后刷新 snapshot、query 与 impact，按受影响入口逐个运行。已有反例时先重放，再运行原种子全量验证。
 ~~~sh
-python3 -I "$broker" replay "$ce_id"
-python3 -I "$broker" verify "$symbol" --seed 7
+python3 -I "$broker" replay "$ce_id" --rules v0.6
+python3 -I "$broker" verify "$symbol" --seed 7 --rules v0.6
 ~~~
 原编号只能在保留同一路径、同一证据存储及兼容绑定时复用。改名后检查编译期 entry，旧编号若失效必须如实记录。受信执行方最后运行 `cargo test --workspace --frozen` 及项目原有静态检查。0 表示该命令通过，BOUNDED_PASS 只覆盖实际序列。1 表示拒绝或发现反例，2 表示未知、过期或绑定问题，3 表示工具或投影故障。私有诊断由本地维护者处理。
 
-## v0.3 的受限建议
+## 受限建议
 
 仅对受信执行方的单次 check 启用新视图，其他命令继续使用原协议。不要跨规则复用快照。
 
 ~~~sh
-CORE_AGENT_SCHEMA=core.agent.v2 python3 -I "$broker" check
+CORE_AGENT_SCHEMA=core.agent.v2 python3 -I "$broker" check --rules v0.6
 ~~~
 
 仅接受公开策略授权的 `core.public.v2` 字段。用 `insert` 归还资源，用 `replace` 替换项目显式声明的 `ALLOC` 或 `PANIC` 直接调用并保留实参顺序和错误传播。若状态为 `incomplete` 或 `disabled`，不能断言没有可用操作。`UNVERIFIED` 仍需行为验证，`BOUNDED_PASS` 仅覆盖适配器指定的输入域。由受信执行方复核快照、目标调用和修改，再按相同规则重跑 L1 与 L2。禁止根据候选列表自动覆盖源码或回传原始诊断。
 
-## v0.4 · Mixed workspaces and public evidence · 混合工程
+## Mixed workspaces and public evidence · 混合工程
 
-The CLI defaults to v0.5. The v3 public broker pins v0.4. Legacy public v1 and v2 brokers explicitly use
-v0.3 rules. Keep snapshots and counterexamples within their original
+The CLI defaults to v0.6. Without an explicit rule selection the public broker uses v0.4 for v3 and v0.3 for v1/v2. Keep snapshots and counterexamples within their original
 rule and protocol selection. Use `check --stats --preview-stats` locally to
 inspect reuse or `check --preview-cache off` to compare fresh builds.
 Never forward raw timings or private build records to an isolated agent.
@@ -74,15 +73,15 @@ Start with `[]`. Disclosure permission does not approve a build, a boundary
 or a waiver. Never accept a policy or environment override from an edit.
 
 由受信执行方在每次调用时指定上述两个环境变量。隔离 Agent 只读取
-`core.public.v3`。未明确协商时沿用 v1，v2 仍只用于 v0.3 的 check。
+`core.public.v3`。未明确协商时沿用 v1，v2 仍只用于 check。
 遇到未知格式、退出码不一致、私有边界或过滤失败，保留阻断状态，交回本地维护者复核。
 不要把私有标识、快照、诊断原文、统计、反例编号或完整策略发给隔离 Agent。
 
 ```sh
-python3 scripts/agent.py check
-python3 scripts/agent.py query invoice_import::ledger::debit
-python3 scripts/agent.py impact invoice_import::ledger::debit
-python3 scripts/agent.py verify invoice_import::ledger::debit --seed 7
+python3 scripts/agent.py check --rules v0.6
+python3 scripts/agent.py query invoice_import::ledger::debit --rules v0.6
+python3 scripts/agent.py impact invoice_import::ledger::debit --rules v0.6
+python3 scripts/agent.py verify invoice_import::ledger::debit --seed 7 --rules v0.6
 ```
 
 以上路径以技能目录为基准，进程工作目录应为被测工程。仅在策略允许时使用
@@ -95,7 +94,7 @@ python3 scripts/agent.py verify invoice_import::ledger::debit --seed 7
 
 ### Preview evidence / 候选预演证据
 
-In v0.4 and v0.5 with `core.agent.v3`, each verified preview identifies the mode used
+In v0.4, v0.5 and v0.6 with `core.agent.v3`, each verified preview identifies the mode used
 for the **diagnostic root**. The maintainer can pin the Cargo test target and
 adapter tree per entry in the workspace manifest. Never author or change an
 approval to make a suggestion pass. For example, use the following layout
@@ -143,21 +142,20 @@ locally before considering any edit.
 
 ## Onboarding · 接入
 
-Use `cargo core doctor --json` for read-only discovery and `cargo core init --json` to review the proposed manifest change. Use a trusted CLI and SDK, follow the [onboarding guide](../../docs/v0.5/onboarding.md), and get approval before `--apply`. Add selected contracts separately. Keep both reports local. A suggested root has no proof.
+Use `cargo core doctor --json` for read-only discovery and `cargo core init --json` to review the proposed manifest change. Use a trusted CLI and SDK, follow the [CLI guide](../../docs/protocol.md), and get approval before `--apply`. Add selected contracts separately. Keep both reports local. A suggested root has no proof.
 
 先体检再预览。申请写入前核对 SDK 与清单补丁，严禁自动批准边界。审阅已提交的改动用 `cargo core diff --base main`，对外仅用经授权的 `--pr` 摘要。L2 绑定对比的 `executed=false` 表示未执行业务验证。
 
-## Reviewing revisions with the v0.5 CLI
+## Reviewing committed revisions
 
-For a local review run `cargo core diff --base main --rules v0.5`. Only committed files are compared. Never post raw JSON. For the filtered broker, select `CORE_AGENT_SCHEMA=core.diff.v1`, use an operator-owned v3 `CORE_PUBLIC_POLICY` outside the repository and run `agent.py diff --base main --head HEAD --rules v0.5`. The head pair is optional. A regression (1) may coexist with incomplete evidence. Stop on incomparable inputs (2) or tool errors (3). A clean comparison (0) gives no L2 pass. Use the [review guide](../../docs/v0.5/diff.md) for examples.
+For a local review run `cargo core diff --base main --rules v0.6`. Only committed files are compared. Never post raw JSON. For the filtered broker, select `CORE_AGENT_SCHEMA=core.diff.v1`, use an operator-owned v3 `CORE_PUBLIC_POLICY` outside the repository and run `agent.py diff --base main --head HEAD --rules v0.6`. The head pair is optional. A regression (1) may coexist with incomplete evidence. Stop on incomparable inputs (2) or tool errors (3). A clean comparison (0) gives no L2 pass. Use the [review guide](../../docs/v0.5/diff.md) for examples.
 
-## Development rules (v0.6)
+## Broker rule selection
 
-The M0 development CLI still defaults to v0.5. For a v3 public request, set
-`CORE_AGENT_SCHEMA=core.agent.v3` and put `--rules v0.6` last, for example
-`agent.py check --rules v0.6`. The broker requires the same rule identity in
-the private receipt and returns it in the public response. Omitting the
-option keeps the v3 broker on v0.4. Legacy brokers retain their pins.
-For the diff broker use `CORE_AGENT_SCHEMA=core.diff.v1` and specify
-`--rules v0.5` or `--rules v0.6` last. Always check and replay with the
-original rules. Refresh evidence explicitly when changing versions.
+For v0.6, use an absolute `CORE_PUBLIC_POLICY` outside the workspace and put
+`--rules v0.6` last on every call. The broker checks the private receipt
+and exposes the rule identity in the public response. The trusted operator
+keeps snapshots and counterexample IDs local. For the diff broker select
+`CORE_AGENT_SCHEMA=core.diff.v1` and specify `--rules v0.5` or `--rules v0.6`
+last. Always check and replay with the original rules. Refresh evidence
+when switching versions.

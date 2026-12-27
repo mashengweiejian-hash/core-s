@@ -1,5 +1,27 @@
 # Changelog · 变更记录
 
+## 0.6.0
+
+### English
+
+The default rules are now `v0.6`. The CLI and SDK ship together as 0.6.0. Select `--rules v0.1` through `--rules v0.5` to inspect an earlier result. Refresh the snapshot after changing rules. The original five commands still default to `core.agent.v1` for local JSON.
+
+- **Static calls and cleanup.** Follow uniquely bound trait implementations and concrete generic calls. Track active variants, moves, temporaries, overwrites, early exits and implicit `Drop`. A resource that leaves scope still has to satisfy `must_consume`.
+- **Containers and iteration.** Check spare capacity in a standard vector and byte capacity in a string. Writes can invalidate earlier length and borrow facts. An unconsumed `map` leaves its callback dormant. A consuming operation such as `any` can expose an allocation.
+- **Analysis limits.** Supported primitive floating-point operations are checked for panic and allocation effects only. Open dispatch, unsupported aliases and unproven loop invariants can yield `UNKNOWN`.
+- **Evidence.** The [public matrix](docs/v0.6/capabilities.md) matched 199/199 expected outcomes. Of 92 previously unknown roots in the expansion group, 34 gained proofs and six exposed violations, with no new unknowns. The stricter count is 38/92 after excluding two witnesses that depend on inconsistent internal fields. In the Unix byte environment, `pkg-config` P3 can panic. Windows retains `UNKNOWN`.
+- **Acceptance.** [Linux and Windows CI and a separate Mac run](docs/v0.6/RC.md) used the same candidate, workflow revision and joint lock. All three met the required cost gate. The Windows one-edit medians were 628.53 ms for starter and 625.79 ms for concrete, both above the 500 ms stretch target.
+
+### 简体中文
+
+CLI 与 SDK 同步升级至 0.6.0，默认规则改为 `v0.6`。可用 `--rules` 选择 `v0.1` 至 `v0.5`。切换后重新检查并获取快照。原五命令的本地 JSON 仍默认使用 `core.agent.v1`。
+
+- **静态调用和清理。** 沿唯一绑定的 Trait 实现和具体化泛型检查调用，追踪枚举活动变体、移动、临时值、覆盖写、提前退出和隐式析构。离开作用域不会自动解除 `must_consume` 义务。
+- **容器与迭代。** 检查标准向量的剩余容量和字符串的字节容量。写入可能使既有长度与借用事实失效。未消费的 `map` 不执行回调，追加 `any` 等消费操作后可能触发分配。
+- **分析边界。** 对受支持的原生浮点运算只判断恐慌与分配效应。无法绑定的动态派发、子集外别名和未证循环不变量可能产生 `UNKNOWN`。
+- **公开证据。** [能力矩阵](docs/v0.6/capabilities.md) 199/199 项符合预期。扩展组 92 个原未知入口中，34 个获得证明，6 个确认违规，新增未知为 0。扣除两项依赖内部字段不一致的反例后，严格口径为 38/92。Unix 环境变量允许非 Unicode 字节时 `pkg-config` P3 可达恐慌，Windows 保留 `UNKNOWN`。
+- **联合签收。** [Linux、Windows CI 与单独执行的 Mac 验收](docs/v0.6/RC.md)采用同一候选提交、编排和联合锁。三端成本门槛均通过。Windows 单改复查中位数分别为 starter 628.53 ms、concrete 625.79 ms，均未达到 500 ms 挑战目标。
+
 ## 0.5.0
 
 ### English

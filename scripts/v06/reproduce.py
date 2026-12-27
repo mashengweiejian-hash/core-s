@@ -60,6 +60,21 @@ def archives(directories, projects):
     raise ValueError("missing or mismatched pinned archives: " + ", ".join(sorted(pending)))
 
 
+def frozen_sdk(base):
+    """Restore the exact M0 manifests and patch in this disposable directory only."""
+    for name, digest in {
+        "core-spec": "7f058d2995fec77e742cabb19f4499b5176dc6782ec4f77ce2bf15dd8af65004",
+        "core-contracts": "ddaf230ddf7be20ad05395f0a8b62b86a50fa9cd9011c6c3ff14511322d66d31",
+    }.items():
+        manifest = base / "crates" / name / "Cargo.toml"
+        manifest.write_bytes(manifest.read_bytes().replace(b'0.6.0"', b'0.5.0"'))
+        require(sha(manifest) == digest, f"{name}: M0 SDK manifest drift")
+    patch = base / "pkg-config.patch"
+    patch.write_bytes((pkg.HERE / patch.name).read_bytes().replace(b'0.6.0"', b'0.5.0"'))
+    require(sha(patch) == "09ed056a7463c5646e1ce738310d9ab8c483c44716bb67cd4052a6d25196ba3c",
+            "pkg-config: M0 SDK patch drift")
+
+
 def package(base, env, folder, archive):
     """Apply the existing public four-root patch without running the v0.4 oracle."""
     folder.mkdir()
@@ -74,7 +89,7 @@ def package(base, env, folder, archive):
     tests = m0.native(app, env, folder, "native", meta)
     require(m0.inputs(app) == before, "pkg-config native input drift")
     m0.execute(["git", "-c", "core.autocrlf=false", "apply", "--no-index", "--unidiff-zero",
-                pkg.HERE / "pkg-config.patch"], app, env, folder / "patch")
+                base / "pkg-config.patch"], app, env, folder / "patch")
     marked = m0.inputs(app)
     require({k for k in before.keys() | marked.keys() if before.get(k) != marked.get(k)}
             == {source, Path("Cargo.toml"), Path("Cargo.lock")}
@@ -232,6 +247,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="public-") as tmp:
         base = Path(tmp).resolve()
         env = {k: v for k, v in m0.prepare(base, binary).items() if not k.startswith("GIT_")}
+        frozen_sdk(base)
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                    GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
         for name, total in totals.items():

@@ -204,8 +204,8 @@ fn inner(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Result<Outcome> 
     if let Some(record) = result.record.filter(|_| o.preview_target.is_none()) {
         let ce = save(&store, &record)?;
         data["ce_id"] = json!(ce);
-        // The default CLI still selects v0.5. A v0.6 replay must keep
-        // both its explicit rule and its original evidence schema.
+        // Keep v0.6 replay commands bound to their explicit rule and schema,
+        // even when the default matches.
         let selection = match (o.rules, o.agent_v3) {
             (core_engine::Rules::V06, true) => " --rules v0.6 --schema core.agent.v3",
             (core_engine::Rules::V06, false) => " --rules v0.6",

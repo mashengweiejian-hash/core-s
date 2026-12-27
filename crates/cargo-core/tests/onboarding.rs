@@ -223,7 +223,7 @@ fn sdk_via_both_macos_directory_spellings_has_one_plan() {
         .args([
             "init",
             "--rules",
-            "v0.5",
+            "v0.6",
             "--json",
             "--sdk",
             "../core-contracts",
@@ -321,11 +321,23 @@ pub fn plain() {}
 "#,
     )
     .unwrap();
-    let v = r.run("doctor", &[], 0);
+    let v = r.run("doctor", &["--rules", "v0.5"], 0);
     assert_eq!(v["annotated"], 1);
     assert_eq!(v["candidates"], 1);
     assert_eq!(v["recommendation"]["symbol"], "sample::plain");
     assert!(v["blockers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r == "UNPROVEN_HEAP_DROP"));
+
+    // v0.6 recognizes the const function and the standard String destructor.
+    let current = r.run("doctor", &[], 0);
+    assert_eq!(current, r.run("doctor", &["--rules", "v0.6"], 0));
+    assert_eq!(current["annotated"], 1);
+    assert_eq!(current["candidates"], 2);
+    assert_eq!(current["recommendation"]["symbol"], "sample::frozen");
+    assert!(!current["blockers"]
         .as_array()
         .unwrap()
         .iter()
@@ -435,20 +447,20 @@ fn local_proc_macros_and_toolchain_are_inventory_only() {
 }
 
 #[test]
-fn development_inherits_the_sdk_and_survey_but_not_plan_authority() {
+fn default_inherits_the_prior_sdk_and_survey_but_not_plan_authority() {
     let r = repo();
     let before = snap(&r.1);
-    let stable = r.run("init", &[], 0);
-    assert_eq!(stable, r.run("init", &["--rules", "v0.5"], 0));
-    let dev = r.run("init", &["--rules", "v0.6"], 0);
-    assert_eq!(dev["rules"], "v0.6");
-    assert_eq!(dev["patch"], stable["patch"]);
-    assert_eq!(dev["recommendation"], stable["recommendation"]);
+    let previous = r.run("init", &["--rules", "v0.5"], 0);
+    let current = r.run("init", &[], 0);
+    assert_eq!(current, r.run("init", &["--rules", "v0.6"], 0));
+    assert_eq!(current["rules"], "v0.6");
+    assert_eq!(current["patch"], previous["patch"]);
+    assert_eq!(current["recommendation"], previous["recommendation"]);
     let doctor = r.run("doctor", &["--rules", "v0.6"], 0);
     assert_eq!(doctor["rules"], "v0.6");
-    assert_eq!(doctor["inventory"], stable["inventory"]);
-    let v5 = stable["plan_sha256"].as_str().unwrap();
-    let v6 = dev["plan_sha256"].as_str().unwrap();
+    assert_eq!(doctor["inventory"], previous["inventory"]);
+    let v5 = previous["plan_sha256"].as_str().unwrap();
+    let v6 = current["plan_sha256"].as_str().unwrap();
     assert_ne!(v5, v6);
     for (version, token) in [("v0.5", v6), ("v0.6", v5)] {
         let stale = r.run(

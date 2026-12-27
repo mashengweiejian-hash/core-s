@@ -1,6 +1,6 @@
 # Core S
 
-[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.5.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.5.0)
+[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.6.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.6.0)
 
 Core S 是用于审查 Rust 契约变化的 Cargo 子命令。它沿控制流检查已标注入口，在超出支持范围时明确指出证据缺口。
 
@@ -15,12 +15,12 @@ meter::write_page → meter::write_page  [verified → verified]
   head  meter::save → meter::store → meter::write_page
 ```
 
-可在临时 Git 仓库[复现这段终端输出](docs/v0.5/diff.md)。默认比较指定基线与 `HEAD` 的已提交内容，每条调用路径都来自同一个修订。`--json` 供本地自动化使用，`--pr` 生成脱敏 Markdown 摘要，不会自动发评论。L2 只比较声明与绑定（`executed=false`），验证行为请另跑 `verify`。
+可在临时 Git 仓库[复现这段终端输出](docs/v0.5/diff.md#reproduce-a-loss-with-two-passing-roots)。默认比较指定基线与 `HEAD` 的已提交内容，每条调用路径都来自同一个修订。`--json` 供本地自动化使用，`--pr` 生成脱敏 Markdown 摘要，不会自动发评论。L2 只比较声明与绑定（`executed=false`），验证行为请另跑 `verify`。
 
 ## 从一个库开始
 
 1. [安装 CLI](#3-分钟上手)，运行 `cargo core doctor` 只读盘点。候选入口尚未获得证明。
-2. 用 `cargo core init` 预览清单补丁。必要时用 `--sdk` 指向已审阅的 `crates/core-contracts`。确认后执行 `cargo core init --apply`，仅写入清单，重复执行无差异。自行添加契约并检查锁文件。详见[接入指南](docs/v0.5/onboarding.md)。
+2. 用 `cargo core init` 预览清单补丁。必要时用 `--sdk` 指向已审阅的 `crates/core-contracts`。确认后执行 `cargo core init --apply`，仅写入清单，重复执行无差异。自行添加契约并检查锁文件。详见[接入与协议](docs/protocol.md)。
 3. 运行 `cargo core check --json` 取得静态证据。混合工程加 `--schema core.agent.v3`。仅运行可信构建与适配器，工具不提供操作系统沙箱。
 
 ## 公开复现
@@ -31,20 +31,22 @@ meter::write_page → meter::write_page  [verified → verified]
 cargo test --locked -p core-engine --test contracts
 ```
 
-[36 个案例](crates/core-engine/tests/fixtures/manifest.json)分别使用两版规则，[引擎能力矩阵](docs/v0.5/capabilities.md) **72/72 符合预期**，包括违规与子集外案例。无需安装 CLI 或 Python。
+[127 个独立案例](crates/core-engine/tests/fixtures/manifest.json)在[引擎矩阵](docs/v0.6/capabilities.md)中得到 **199/199 项预期结果**。其中 127 项使用 v0.6，[另 72 项](docs/v0.5/capabilities.md)保留 v0.4 和 v0.5 的判定。预期违规与 `UNKNOWN` 也计入匹配数。此测试无需安装 CLI 或 Python。
 
-三个项目保留原函数体，原先未知的 13 个入口中，**9 个获得明确结论，净解决率 69.23%**。其中 8 个独立证明通过，1 个检出真实整数溢出风险。[pkg-config](docs/v0.5/public-baseline.md) 仍有 4 个 `UNKNOWN`。这个比例只描述固定样本，不能据此预测其他项目的覆盖率。
+### 删除容量检查，谁会受影响？
 
-- 支持受审文件级属性、局部类型别名、部分字符串操作，以及宿主目标下的 `#![no_std]` 消费端。未覆盖裸机跨目标认证。
-- 可达的 `panic!("...")` 会触发诊断。空 `vec![]` 与标量 `vec![x; 0]` 无需堆分配。`vec![Box::new(x); 0]` 仍要对元素表达式求值，可能分配。
-- [RC 联合报告](docs/v0.5/RC.md)汇总同提交 Linux 与 Windows CI 和本机 Apple Silicon 独立复验。源码和 CLI 由 GitHub Releases 分发，五包暂未上架 crates.io。
+[有保护的 `enqueue`](crates/core-engine/tests/fixtures/capacity/enqueue/input.rs) 通过泛型调用写入 `Vec<u8>`。缓冲区已满时，`Buffer::put` 提前返回，所以受检路径满足 `no_alloc` 和 `no_panic`。[删去这个判断](crates/core-engine/tests/fixtures/capacity/unguarded/input.rs)，容量为零即可触发扩容。检查器沿 `enqueue → emit::<Buffer> → Buffer::put → Vec::push` 报告 `ALLOC`。换成无法唯一绑定的动态派发时，证据止于 `UNKNOWN`。
+
+- v0.6 还分析带字段枚举、移动、隐式析构、部分闭包和惰性迭代器。受支持的浮点分析只判断分配和恐慌效应，不保证数值精度。
+- [8 个公开库的 97 个入口](docs/v0.6/tables/m5-roots.csv)中，扩展组原有 92 个未知入口。新增 34 个证明和 6 个确认违规，净解决 **40/92（43.478%）**。排除两项依赖内部字段不一致的反例后为 **38/92（41.304%）**。这些比例仅描述固定样本。
+- [联合签收报告](docs/v0.6/RC.md)采用同一候选提交、编排和联合锁。Linux 与 Windows 在 CI 执行，Apple Silicon Mac 另行执行。三端均通过成本门槛，Windows 两项单点改动复查的中位数未达到 500 ms 挑战目标。CLI 与源码通过 GitHub Releases 分发，五包均未上架 crates.io。
 
 ## 3 分钟上手
 
 运行检查需要稳定版 Rust、Cargo 和原生链接器，示例使用 Python 3.11+。**Linux x86_64 GNU、Windows x86_64 MSVC 和 Apple Silicon macOS** 均可安装预编译 CLI。进入标签检出目录后，已安装 cargo-binstall 的用户只需执行最后一行。
 
 ```sh
-git clone --branch v0.5.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.6.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
 ```
@@ -77,7 +79,7 @@ cargo core verify meter::spend --seed 7 --json
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.5.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.6.0" }
 ```
 
 ```rust
@@ -142,7 +144,7 @@ return Err(1);
 
 ## 兼容性
 
-默认规则为 `v0.5`。回看旧判定可用 `--rules` 指定 `v0.1`、`v0.2`、`v0.3` 或 `v0.4`，切换规则后重新检查。原五命令的默认 JSON 保持 `core.agent.v1`。公开过滤、`trusted_boundary`、轻量适配器、预演复用与软门禁详见[协议](docs/protocol.md)。
+默认规则为 `v0.6`。回看旧判定可用 `--rules` 指定 `v0.1`、`v0.2`、`v0.3`、`v0.4` 或 `v0.5`，切换规则后重新检查。原五命令的默认 JSON 保持 `core.agent.v1`。公开过滤、`trusted_boundary`、轻量适配器、预演复用与软门禁详见[协议](docs/protocol.md)。
 
 [架构与边界](docs/architecture.md) · [CLI 与协议](docs/protocol.md) · [构建和验收](docs/build.md) · [变更记录](CHANGELOG.md)
 

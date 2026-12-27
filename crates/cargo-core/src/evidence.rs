@@ -84,7 +84,7 @@ pub fn finish(job: Session, o: &Options) -> ExitCode {
     let db = &job.analysis.database;
     let (mut code, mut body) = job.report.finish(&job.id);
     body["schema"] = json!("core.agent.v3");
-    // An explicit development request must be distinguishable from a v0.5 receipt.
+    // Keep the rule identity on v0.6 receipts and preserve the v0.5 shape.
     if o.rules == core_engine::Rules::V06 {
         body["rules"] = json!(o.rules.name());
     }

@@ -1,6 +1,6 @@
 # Core S
 
-**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.5.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.5.0)
+**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.6.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.6.0)
 
 Core S is a Cargo subcommand for reviewing changes to Rust contracts. It checks annotated roots in a supported subset of Rust and reports where the evidence stops.
 
@@ -15,12 +15,12 @@ meter::write_page → meter::write_page  [verified → verified]
   head  meter::save → meter::store → meter::write_page
 ```
 
-[Reproduce this terminal excerpt](docs/v0.5/diff.md) in a temporary Git repository. The comparison uses committed files only, from the named base to `HEAD` by default. Each revision supplies its own call paths. Use `--json` for local automation or `--pr` for a filtered Markdown summary. No comment is posted. L2 compares declarations and bindings only (`executed=false`). Run `verify` separately.
+[Reproduce this terminal excerpt](docs/v0.5/diff.md#reproduce-a-loss-with-two-passing-roots) in a temporary Git repository. The comparison uses committed files only, from the named base to `HEAD` by default. Each revision supplies its own call paths. Use `--json` for local automation or `--pr` for a filtered Markdown summary. No comment is posted. L2 compares declarations and bindings only (`executed=false`). Run `verify` separately.
 
 ## Start with one library
 
 1. [Install the CLI](#three-minute-quickstart), then run `cargo core doctor` for a read-only inventory. Suggested roots have no proof yet.
-2. Run `cargo core init` to preview the manifest patch. Point `--sdk` at a reviewed `crates/core-contracts` directory if needed. After review, `cargo core init --apply` writes only the manifest. Repeating it yields no change. Add the contract yourself and review the lockfile. [Onboarding guide](docs/v0.5/onboarding.md)
+2. Run `cargo core init` to preview the manifest patch. Point `--sdk` at a reviewed `crates/core-contracts` directory if needed. After review, `cargo core init --apply` writes only the manifest. Repeating it yields no change. Add the contract yourself and review the lockfile. [Onboarding and protocol](docs/protocol.md)
 3. Run `cargo core check --json` for static evidence. Use `--schema core.agent.v3` for a mixed workspace. Only run builds and adapters you trust. Core S provides no OS sandbox.
 
 ## Reproduce the evidence
@@ -31,20 +31,22 @@ With the locked dependencies cached, run this offline from the checkout.
 cargo test --locked -p core-engine --test contracts
 ```
 
-[36 fixtures](crates/core-engine/tests/fixtures/manifest.json) × two rule sets gave **72/72 expected outcomes** in the [engine matrix](docs/v0.5/capabilities.md), including negative and unsupported examples. The engine test needs no Python or installed CLI.
+The [engine matrix](docs/v0.6/capabilities.md) matches **199/199 expected outcomes** across [127 independent fixtures](crates/core-engine/tests/fixtures/manifest.json). Each fixture runs under v0.6. The [other 72 evaluations](docs/v0.5/capabilities.md) preserve v0.4 and v0.5 behavior. Expected violations and `UNKNOWN` results count as matches. This test needs no installed CLI or Python.
 
-On three unchanged codebases, **9 of 13** previously unknown roots reached a definitive result (**69.23%**). Eight were independently verified. One exposed a real integer overflow risk. Four [pkg-config](docs/v0.5/public-baseline.md) roots remain `UNKNOWN`. This is the net resolution rate for the fixed sample. It cannot predict coverage in another project.
+### Who relies on a capacity check?
 
-- The supported subset now includes reviewed file attributes, local aliases, selected string operations and host-target `#![no_std]` consumers. Bare-metal targets remain outside this result.
-- `panic!("...")` is diagnosed on a reachable path. `vec![]` and `vec![x; 0]` for a scalar need no heap allocation. `vec![Box::new(x); 0]` still evaluates the expression and can allocate.
-- The [RC report](docs/v0.5/RC.md) combines the same candidate on Linux and Windows CI with a fresh Apple Silicon run. GitHub Releases distributes the CLI and source. The five packages remain unpublished on crates.io.
+The [guarded `enqueue`](crates/core-engine/tests/fixtures/capacity/enqueue/input.rs) writes to a `Vec<u8>` through a generic function. `Buffer::put` returns early when the buffer is full, so the checked path satisfies `no_alloc` and `no_panic`. [Remove that guard](crates/core-engine/tests/fixtures/capacity/unguarded/input.rs) and even an empty vector with zero capacity can trigger growth. Core S reports `ALLOC` along `enqueue → emit::<Buffer> → Buffer::put → Vec::push`. When dynamic dispatch prevents a unique binding, the result is `UNKNOWN`.
+
+- v0.6 also tracks enum fields, moves, implicit destruction, selected closures and lazy iterators. Floating-point analysis covers allocation and panic effects only. It gives no accuracy guarantee.
+- Among [97 roots in eight public libraries](docs/v0.6/tables/m5-roots.csv), the expansion group had 92 unknowns. New proofs (34) and confirmed violations (6) resolved **40/92 (43.478%)**. Excluding two witnesses that require inconsistent internal fields leaves **38/92 (41.304%)**. These rates describe this fixed sample only.
+- [Joint acceptance](docs/v0.6/RC.md) used one candidate commit, workflow revision and joint lock. Linux and Windows ran in CI. Apple Silicon macOS ran separately. All hosts met the cost gate. Both Windows single-edit medians exceeded the 500 ms stretch target. GitHub Releases distributes the CLI and source. The five packages remain unpublished on crates.io.
 
 ## Three-minute quickstart
 
 Use stable Rust, Cargo and a native linker to check projects. The demos use Python 3.11+. For a prebuilt CLI on **Linux x86_64 GNU**, **Windows x86_64 MSVC** or **Apple Silicon macOS**, enter the tagged checkout and run the last command with cargo-binstall installed.
 
 ```sh
-git clone --branch v0.5.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.6.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
 ```
@@ -77,7 +79,7 @@ Start with a small Cargo workspace containing the library you want to check. Wit
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.5.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.6.0" }
 ```
 
 ```rust
@@ -142,7 +144,7 @@ See the [study design and preregistered decisions](docs/evidence.md). These obse
 
 ## Compatibility
 
-Rules default to `v0.5`. Pin `--rules v0.1`, `v0.2`, `v0.3` or `v0.4` when comparing earlier decisions. Recheck after a rule change. The five existing commands keep their default `core.agent.v1` JSON. See the [protocol](docs/protocol.md) for filtered views, `trusted_boundary`, invariant adapters, preview reuse and advisory checks.
+Rules default to `v0.6`. Pin `--rules v0.1`, `v0.2`, `v0.3`, `v0.4` or `v0.5` when comparing earlier decisions. Recheck after a rule change. The five existing commands keep their default `core.agent.v1` JSON. See the [protocol](docs/protocol.md) for filtered views, `trusted_boundary`, invariant adapters, preview reuse and advisory checks.
 
 [Architecture and boundaries](docs/architecture.md) · [CLI and protocol](docs/protocol.md) · [Build and test](docs/build.md) · [Changelog](CHANGELOG.md) · *Detailed guides are in Chinese.*
 

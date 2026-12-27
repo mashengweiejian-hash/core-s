@@ -285,7 +285,7 @@ def behavior(t):
         case = fail["l2"]["ce_id"]
         selection = ["--rules", RULE] + (["--schema", "core.agent.v3"] if v == 3 else [])
         assert fail["l2"]["command"].split() == ["cargo", "core", "replay", case, *selection, "--json"]
-        # A legacy command would silently use the v0.5 default or another schema.
+        # A replay command must pin its rules even when they match the current default.
         wrong = dict(fail, l2=dict(fail["l2"], command=f"cargo core replay {case} --json"))
         refused(wrong, fail["schema"], ("verify", SPEND, "--seed", "7"), 1)
         other = 3 if v == 1 else 1
