@@ -11,7 +11,7 @@ from urllib.parse import unquote
 from ci import ROOT, call
 
 # Full development checks only, using the same public inputs as the fast lanes.
-M2 = os.environ.get("GITHUB_REF") == "refs/heads/dev/v0.7-m2" and os.environ.get("GITHUB_EVENT_NAME") == "push"
+DEVELOPMENT = os.environ.get("GITHUB_REF") in ("refs/heads/dev/v0.7-m2", "refs/heads/dev/v0.7-m3") and os.environ.get("GITHUB_EVENT_NAME") == "push"
 
 
 def output(*cmd):
@@ -63,6 +63,8 @@ def select(files, packages):
             jobs.add("diff")
         elif path in ("scripts/session_client.py", "scripts/check_session.py", "scripts/check_session_parity.py"):
             jobs.add("session")
+        elif path == "scripts/check_lsp.py" or path.startswith("scripts/lsp_"):
+            jobs.add("lsp")
         elif path == "scripts/check_rules.py":
             jobs.add("rules")
         elif path in ("scripts/check_sdk.py", "scripts/check_m5_protocol.py") or path.startswith("skills/"):
@@ -97,7 +99,7 @@ def select(files, packages):
            for path in files or []):
         jobs.update(("contracts", "diff"))
     if "cargo-core" in touched or "scripts/fast_ci.py" in (files or []):
-        jobs.update(("session", "reuse"))
+        jobs.update(("session", "lsp", "reuse"))
     return sorted(jobs), sorted(touched)
 
 
@@ -105,18 +107,19 @@ def check_selection(packages):
     # Fail closed if the expected reverse edges or fixture-only path disappear.
     for changed_path, want, dependents in [
         ("docs/build.md", set(), set()),
+        ("scripts/check_lsp.py", {"lsp"}, set()),
         ("scripts/check_m2.py", {"reuse"}, set()),
         ("scripts/check_session.py", {"session"}, set()),
         ("scripts/check_session_parity.py", {"session"}, set()),
         ("scripts/session_client.py", {"session"}, set()),
-        ("crates/cargo-core/src/serve/mod.rs", {"fmt", "rules", "rust", "sdk", "session", "reuse", "contracts", "diff"},
+        ("crates/cargo-core/src/serve/mod.rs", {"fmt", "rules", "rust", "sdk", "session", "lsp", "reuse", "contracts", "diff"},
          {"cargo-core"}),
         ("docs/v0.6/capabilities.json", {"contracts"}, set()),
         ("scripts/v05/pkg-config.patch", {"pilot"}, set()),
         ("crates/core-engine/tests/fixtures/panic/dead/input.rs", {"fmt", "contracts"}, set()),
-        ("crates/core-engine/src/rules.rs", {"fmt", "rust", "contracts", "rules", "sdk", "session", "reuse"},
+        ("crates/core-engine/src/rules.rs", {"fmt", "rust", "contracts", "rules", "sdk", "session", "lsp", "reuse"},
          {"core-engine", "cargo-core"}),
-        ("crates/core-spec/src/lib.rs", {"fmt", "rust", "contracts", "rules", "sdk", "session", "reuse"}, set(packages)),
+        ("crates/core-spec/src/lib.rs", {"fmt", "rust", "contracts", "rules", "sdk", "session", "lsp", "reuse"}, set(packages)),
         ("scripts/check_rules.py", {"rules"}, set()),
         ("scripts/check_enqueue.py", {"diff"}, set()),
         ("scripts/check_m5_diff.py", {"diff"}, set()),
@@ -131,9 +134,9 @@ def plan():
     files, packages = changed(), workspace()
     check_selection(packages)
     jobs, selected = select(files, packages)
-    if M2 and "session" in jobs:
+    if DEVELOPMENT and "session" in jobs:
         jobs.append("parity")
-    if M2 and "diff" in jobs:
+    if DEVELOPMENT and "diff" in jobs:
         jobs.append("m5diff")
     # The plan job doubles as the documentation gate. Do not feed PR paths to a shell.
     for rel in (files if files is not None else output("git", "ls-files", "*.md").splitlines()):
@@ -199,21 +202,23 @@ def run(task):
         return call("cargo", "fmt", "--all", "--check")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         call("cargo", "fetch", "--locked")
-        if task in ("sdk", "rules", "pilot", "diff", "session", "reuse", "parity", "m5diff"):
+        if task in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff"):
             call("cargo", "fetch", "--locked", cwd=ROOT / "examples/starter")
     os.environ["CARGO_NET_OFFLINE"] = "true"
     if task == "contracts":
         return matrix()
     if task == "rust":
-        if M2:
+        if DEVELOPMENT:
             call("cargo", "clippy", "--workspace", "--all-targets", "--frozen", "--", "-D", "warnings")
             return call("cargo", "test", "--workspace", "--frozen")
         return rust()
-    if task not in ("sdk", "rules", "pilot", "diff", "session", "reuse", "parity", "m5diff"):
+    if task not in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff"):
         raise ValueError(task)
     call("cargo", "build", "--locked", "-p", "cargo-core")
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
+    if task == "lsp":
+        return call(sys.executable, "-Bu", "scripts/check_lsp.py", "--debug")
     if task == "reuse":
         return call(sys.executable, "-Bu", "scripts/check_m2.py", "--debug")
     if task == "m5diff":
@@ -224,7 +229,7 @@ def run(task):
         return call(sys.executable, "-Bu", "scripts/check_session_parity.py")
     if task == "session":
         call(sys.executable, "-Bu", "scripts/check_session.py", "--debug")
-        if M2:  # In its own parallel lane with the verified release binary.
+        if DEVELOPMENT:  # In its own parallel lane with the verified release binary.
             return
         return call(sys.executable, "-Bu", "scripts/check_session_parity.py")
     if task == "pilot":
@@ -242,7 +247,7 @@ def run(task):
     call(sys.executable, "-Bu", f"scripts/check_{task}.py")
     if task == "diff":
         call(sys.executable, "-Bu", "scripts/check_enqueue.py")
-        if not M2:
+        if not DEVELOPMENT:
             call(sys.executable, "-Bu", "scripts/check_m5_diff.py", "--demo")
     if task == "sdk":
         call(sys.executable, "-Bu", "scripts/check_m5_protocol.py")

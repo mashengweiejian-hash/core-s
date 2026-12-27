@@ -1,6 +1,7 @@
 //! core.session.v1. One owner linearizes revocation, subscription changes
 //! and publication. Only disposable workers hold a cache lease or run Cargo.
 pub(crate) mod inputs;
+pub(crate) mod lsp;
 mod process;
 mod wire;
 pub(crate) mod worker;
@@ -616,10 +617,10 @@ fn revoke(
     Ok(())
 }
 
-fn reader(tx: SyncSender<Event>) {
+fn reader<const LSP: bool>(tx: SyncSender<Event>) {
     let mut input = io::stdin().lock();
     loop {
-        match read(&mut input) {
+        match read::<LSP>(&mut input) {
             Ok(Some(request)) => {
                 if tx.send(Event::Input(request)).is_err() {
                     break;
@@ -638,17 +639,8 @@ pub(crate) fn run() -> ExitCode {
         return ExitCode::from(3);
     }
     let (tx, rx) = mpsc::sync_channel(32);
-    let mut service = Service {
-        out: io::stdout().lock(),
-        tx: tx.clone(),
-        epoch: String::new(),
-        serial: 0,
-        next: 0,
-        stats: Counters::default(),
-        spaces: BTreeMap::new(),
-        ending: false,
-    };
-    thread::spawn(move || reader(tx));
+    let mut service = Service::new(tx.clone(), io::stdout().lock());
+    thread::spawn(move || reader::<false>(tx));
     let clean = loop {
         let sent = match rx.recv() {
             Ok(Event::Input(v)) => service.input(v),
@@ -677,19 +669,37 @@ pub(crate) fn run() -> ExitCode {
         }
     };
     drop(rx);
-    for ws in service.spaces.values() {
-        for d in ws.driver.iter().chain(ws.scan.iter()) {
-            d.stop.store(true, Ordering::Release)
-        }
-    }
-    for ws in service.spaces.into_values() {
-        for d in ws.driver.into_iter().chain(ws.scan) {
-            let _ = d.handle.join();
-        }
-    }
+    service.stop();
     if clean {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(3)
+    }
+}
+
+impl<W: Write> Service<W> {
+    fn new(tx: SyncSender<Event>, out: W) -> Self {
+        Self {
+            out,
+            tx,
+            epoch: String::new(),
+            serial: 0,
+            next: 0,
+            stats: Counters::default(),
+            spaces: BTreeMap::new(),
+            ending: false,
+        }
+    }
+    fn stop(self) {
+        for ws in self.spaces.values() {
+            for d in ws.driver.iter().chain(ws.scan.iter()) {
+                d.stop.store(true, Ordering::Release)
+            }
+        }
+        for ws in self.spaces.into_values() {
+            for d in ws.driver.into_iter().chain(ws.scan) {
+                let _ = d.handle.join();
+            }
+        }
     }
 }

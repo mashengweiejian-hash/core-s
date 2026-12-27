@@ -45,6 +45,8 @@ pub struct Unit {
 #[derive(Default)]
 pub struct Report {
     pub diagnostics: Vec<Value>,
+    /// Opt-in navigation only. Never included in finish(), proofs or cache records.
+    pub diagnostic_index: Option<Value>,
     pub pending: Vec<String>,
     pub roots: usize,
     pub checked: usize,

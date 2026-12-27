@@ -16,7 +16,8 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
     let Some(prior) = process::worker_init(&mut args) else {
         return ExitCode::from(3);
     };
-    if args.len() != 2 {
+    let editor = args.get(2).is_some_and(|a| a == "--editor");
+    if args.len() != 2 + usize::from(editor) {
         return ExitCode::from(3);
     }
     let Some(rules) = Rules::parse(&args[1]) else {
@@ -32,6 +33,12 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
         serving: true,
         ..Session::default()
     };
+    if editor {
+        if !env::current_dir().is_ok_and(|root| super::lsp::allowed(&root)) {
+            return ExitCode::from(2);
+        }
+        job.report.diagnostic_index = Some(Value::Null);
+    }
     job.run.prior = prior;
     if let Err(e) = job.run(&o) {
         job.error(e)
@@ -43,12 +50,15 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
         return ExitCode::from(3);
     }
     let measure = crate::reuse::measuring().then(|| job.run.summary(&job));
+    let symbols = job.report.diagnostic_index.take();
     let (code, mut report) = job.report.finish(&job.id);
     if rules == Rules::V06 {
         report["rules"] = json!(rules.name())
     }
     let db = if code == 0 {
         job.analysis.database
+    } else if let Some(rows) = symbols.filter(Value::is_object) {
+        json!({"symbols":rows})
     } else {
         Value::Null
     };
@@ -69,6 +79,12 @@ pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
         .arg(scope["rules"].as_str().ok_or(FAILED)?)
         .current_dir(root)
         .env("CARGO_TARGET_DIR", root.join("target"));
+    if scope["editor"] == true {
+        if !super::lsp::allowed(root) {
+            return Err(STALE);
+        }
+        cmd.arg("--editor").env("CARGO_NET_OFFLINE", "true");
+    }
     let start = std::time::Instant::now();
     let output = process::capture(&mut cmd, stop, prior).map_err(|_| FAILED)?;
     let process_ns = start.elapsed().as_nanos() as u64;

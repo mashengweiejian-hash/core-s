@@ -235,6 +235,10 @@ impl Index {
             };
         }
         if !pass.failed.is_empty() {
+            if let Some(index) = &mut r.diagnostic_index {
+                // No failed or partial proof can contribute evidence or inferred edges.
+                *index = summaries(nodes, &Ledger::default());
+            }
             return Analysis {
                 root_ids,
                 public_symbols,

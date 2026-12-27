@@ -181,11 +181,12 @@ fn main() -> ExitCode {
     let argv = args.strip_prefix(&["core".to_owned()]).unwrap_or(&args);
     if argv
         .first()
-        .is_some_and(|s| s == "serve" || s == "__session_check")
+        .is_some_and(|s| matches!(s.as_str(), "serve" | "lsp" | "__session_check"))
     {
         // Session failures never print process arguments, panics or source.
         std::panic::set_hook(Box::new(|_| {}));
         return match argv[0].as_str() {
+            "lsp" if argv.len() == 1 => serve::lsp::run(),
             "serve" if argv.len() == 2 && argv[1] == "--stdio" => serve::run(),
             "__session_check" => serve::worker::entry(argv.to_vec()),
             _ => ExitCode::from(3),
