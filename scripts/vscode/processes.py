@@ -1,6 +1,7 @@
 """Read-only sampling of one isolated editor tree. No names, argv or environment in evidence."""
 import ctypes as C
 import errno
+import json
 import os
 from pathlib import Path
 import struct
@@ -37,7 +38,9 @@ def darwin():
     size = 4096
     while True:
         ids = (C.c_int * size)()
+        C.set_errno(0)
         length = lib.proc_listpids(4, os.getuid(), ids, C.sizeof(ids))
+        native_errno = C.get_errno()
         if length <= 0 or length % C.sizeof(C.c_int):
             raise RuntimeError("Cannot enumerate editor processes")
         if length < C.sizeof(ids):
@@ -48,17 +51,20 @@ def darwin():
     for pid in ids[:length // C.sizeof(C.c_int)]:
         if pid <= 0:
             continue
+        actual = ppid = birth = None  # Never attribute an earlier row to a failed read.
         C.set_errno(0)
         n = lib.proc_pidinfo(pid, 3, C.c_uint64(0), buf, header.size)
+        native_errno = C.get_errno()
         if n != header.size:
-            if n <= 0 and C.get_errno() in (errno.ESRCH, errno.ENOENT):
+            if n <= 0 and native_errno in (errno.ESRCH, errno.ENOENT):
                 continue
             raise RuntimeError("Cannot identify editor process")
         actual, ppid, sec, usec = header.unpack(buf)
+        birth = sec * 1_000_000 + usec
         if actual != pid:
             raise RuntimeError("Inconsistent editor process identity")
         try:
-            yield pid, Row(sec * 1_000_000 + usec, ppid, os.getsid(pid))
+            yield pid, Row(birth, ppid, os.getsid(pid))
         except ProcessLookupError:
             continue
 
@@ -108,6 +114,47 @@ def snapshot():
     return rows
 
 
+def monitor_error(exc):
+    # Only static observer messages or OS error text. str(exc) can contain paths or argv.
+    number = getattr(exc, "errno", None)
+    if type(number) is not int:
+        number = None
+    message = "<redacted>"
+    if isinstance(exc, OSError) and number in errno.errorcode:
+        message = os.strerror(number)
+    elif isinstance(exc, RuntimeError) and str(exc) in {
+        "Cannot enumerate editor processes", "Cannot identify editor process",
+        "Inconsistent editor process identity", "Requires native 64-bit Python",
+        "Process table exceeds limit", "Incomplete process table",
+        "Process table self-check failed", "Missing child creation time",
+    }:
+        message = str(exc)
+
+    fields = dict(pid=None, n=None, birth=None)
+    frames = []
+    tb = exc.__traceback__
+    while tb:
+        frame = tb.tb_frame
+        if frame.f_globals is globals():
+            name = frame.f_code.co_name
+            frames.append(dict(function=name, line=tb.tb_lineno))
+            local = frame.f_locals
+            for key in ("pid", "n", "birth", "actual", "ppid", "length", "status", "native_errno"):
+                if type(local.get(key)) is int:
+                    fields[key] = local[key]
+            if name == "darwin" and "header" in local:
+                fields["expected"] = local["header"].size
+            if name == "_sample" and "row" in local:
+                fields["birth"] = local["row"].birth
+            if name == "snapshot" and local.get("own") is not None:
+                fields.update(pid=os.getpid(), birth=local["own"].birth)
+        tb = tb.tb_next
+    if number is None and fields.get("native_errno"):
+        number = fields["native_errno"]
+    return dict(type=type(exc).__name__, message=message, errno=number, frames=frames,
+                function=frames[-1]["function"] if frames else None, **fields)
+
+
 class Tracker:
     """Start immediately after Popen (start_new_session=True on Unix).
     Call verify once, after leaving the context and waiting for editor exit.
@@ -140,18 +187,23 @@ class Tracker:
         self.thread.start()
         return self
 
-    def __exit__(self, *_):
+    def __exit__(self, exc_type, exc, tb):
         self.stop.set()
         self.thread.join()
-        if self.failed:
+        # An existing timeout or driver error must remain the primary failure.
+        if self.failed and exc_type is None:
             raise RuntimeError("Lost editor process coverage")
 
     def _monitor(self):
         try:
             while not self.stop.wait(0.075):
                 self._sample(snapshot())
-        except Exception:
+        except Exception as exc:
             self.failed = True
+            # The first fault ends sampling. Flush it even if the host is still waiting.
+            detail = monitor_error(exc)
+            detail.update(editor_pid=self.pid, samples=self.samples)
+            print("G4 monitor failure", json.dumps(detail, sort_keys=True), flush=True)
 
     def _sample(self, rows):
         self.samples += 1

@@ -225,6 +225,7 @@ def exercise(base, bundle):
     common = [binary, *flags, "--skip-welcome", "--skip-release-notes", "--disable-gpu",
               "--disable-crash-reporter", "--password-store=basic", "--use-inmemory-secretstorage"]
     if MAC:
+        common.remove("--disable-gpu")
         common.extend(["--log", "trace"])
     # Only the hosted, disposable xvfb runner. Do not change host settings
     # or pass test flags to a user installation.
