@@ -58,9 +58,6 @@ impl Editor {
             return Ok(());
         };
         f.restrict(&mut self.peer)?;
-        if !location::safe(&f.root) || !f.root.is_dir() {
-            return Ok(());
-        }
         let root = f.root.clone();
         let mut overlap = false;
         for other in self.folders.values_mut() {
@@ -69,7 +66,7 @@ impl Editor {
                 overlap = true;
             }
         }
-        if overlap {
+        if overlap || !location::safe(&root) || !root.is_dir() {
             return Ok(());
         }
         let n = self.peer.next();
@@ -84,7 +81,12 @@ impl Editor {
         if self.folders.contains_key(uri) {
             return Ok(());
         }
-        if let Some(path) = location::path(uri).filter(|_| self.folders.len() < LIMIT) {
+        if self.folders.len() >= LIMIT {
+            // An untracked root could overlap an authorised one. Reconnect
+            // with a bounded, complete set instead of silently ignoring it.
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if let Some(path) = location::path(uri) {
             self.folders
                 .insert(uri.into(), Folder::new(path, uri.into()));
             return self.ask(uri);
@@ -153,22 +155,43 @@ impl Editor {
             .max_by_key(|f| f.root.components().count())
     }
 
+    // The challenge response is exact. Withdrawal also accepts equivalent
+    // spellings, e.g. a drive letter, percent encoding or trailing slash.
+    fn withdraw_keys(&self, uri: &str) -> Vec<String> {
+        let path = location::path(uri);
+        self.folders
+            .iter()
+            .filter(|(k, f)| {
+                k.as_str() == uri || path.as_ref().is_some_and(|p| {
+                    p == &f.root
+                        || matches!((p.canonicalize(),f.root.canonicalize()),(Ok(a),Ok(b)) if a==b)
+                })
+            })
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+
     fn notice(&mut self, m: &str, p: &Value) -> io::Result<()> {
         let uri = p["uri"].as_str().unwrap_or("");
         match m {
             "core/revalidateTrust" => return self.ask(uri),
             "core/revokeTrust" | "core/cancel" => {
-                if let Some(f) = self.folders.get_mut(uri) {
+                for key in self.withdraw_keys(uri) {
+                    let f = self.folders.get_mut(&key).unwrap();
                     if m == "core/revokeTrust" {
-                        return f.restrict(&mut self.peer);
+                        f.restrict(&mut self.peer)?
+                    } else {
+                        f.invalidate(&mut self.peer, "STALE", false)?
                     }
-                    return f.invalidate(&mut self.peer, "STALE", false);
                 }
             }
             "workspace/didChangeWorkspaceFolders" => {
                 for uri in uris(&p["event"]["removed"]) {
-                    if let Some(mut folder) = self.folders.remove(uri) {
-                        folder.restrict(&mut self.peer)?
+                    for key in self.withdraw_keys(uri) {
+                        self.folders
+                            .remove(&key)
+                            .unwrap()
+                            .restrict(&mut self.peer)?;
                     }
                 }
                 for uri in uris(&p["event"]["added"]) {
@@ -217,11 +240,16 @@ impl Editor {
                         );
                     }
                 }
-                // Never let an undecodable or aliased document inherit evidence.
+                // No root owns the edit. It might be an alias. Fail closed until
+                // the client closes the ambiguous document or reconnects.
+                let name = p["textDocument"]["uri"].as_str().unwrap_or("");
                 for f in self.folders.values_mut() {
-                    if f.key.is_some() {
-                        f.invalidate(&mut self.peer, "STALE", false)?
+                    if m == "textDocument/didClose" {
+                        f.unresolved.remove(name);
+                    } else {
+                        f.unresolved.insert(name.to_owned());
                     }
+                    f.invalidate(&mut self.peer, "STALE", false)?;
                 }
             }
             _ => {}

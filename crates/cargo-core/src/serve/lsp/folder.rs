@@ -21,6 +21,7 @@ pub(super) struct Folder {
     pub(super) challenge: Option<String>,
     pub(super) key: Option<String>,
     docs: BTreeMap<PathBuf, Doc>,
+    pub(super) unresolved: BTreeSet<String>,
     displayed: BTreeSet<String>,
     generation: u64,
     due: Option<Instant>,
@@ -36,6 +37,7 @@ impl Folder {
             challenge: None,
             key: None,
             docs: BTreeMap::new(),
+            unresolved: BTreeSet::new(),
             displayed: BTreeSet::new(),
             generation: 0,
             due: None,
@@ -76,7 +78,14 @@ impl Folder {
     }
 
     fn diagnostics(&self, peer: &mut Peer, uri: &str, list: Vec<Value>) -> io::Result<()> {
-        let mut body = json!({"uri":uri,"diagnostics":list});
+        let snapshot = self
+            .key
+            .as_ref()
+            .and_then(|key| peer.session.spaces.get(key))
+            .and_then(|ws| ws.current.as_ref())
+            .map(|v| &v.data["report"]["snapshot"]);
+        let mut body = json!({"uri":uri,"diagnostics":list,"core":{"epoch":peer.session.epoch,
+            "generation":self.generation,"snapshot":snapshot,"root":self.uri}});
         if let Some(d) = location::path(uri).and_then(|p| self.docs.get(&p)) {
             body["version"] = json!(d.version)
         }
@@ -143,12 +152,13 @@ impl Folder {
     }
 
     fn matches_disk(&self) -> bool {
-        self.docs.iter().all(|(path, d)| {
-            !d.dirty
-                && !d.lost
-                && location::safe(path)
-                && fs::read(path).is_ok_and(|v| v == d.text.as_bytes())
-        })
+        self.unresolved.is_empty()
+            && self.docs.iter().all(|(path, d)| {
+                !d.dirty
+                    && !d.lost
+                    && location::safe(path)
+                    && fs::read(path).is_ok_and(|v| v == d.text.as_bytes())
+            })
     }
 
     pub(super) fn document(
@@ -160,10 +170,13 @@ impl Folder {
     ) -> io::Result<()> {
         let id = &p["textDocument"];
         if method == "textDocument/didClose" {
+            self.unresolved.remove(id["uri"].as_str().unwrap_or(""));
             self.docs.remove(&path);
             return self.invalidate(peer, "STALE", false);
         }
         if self.key.is_some() && !location::safe(&path) {
+            self.unresolved
+                .insert(id["uri"].as_str().unwrap_or("").to_owned());
             return self.restrict(peer);
         }
         let version = id["version"].as_u64().filter(|v| *v <= i32::MAX as u64);
@@ -171,7 +184,7 @@ impl Folder {
             let (Some(version), Some(text)) = (version, id["text"].as_str()) else {
                 return self.restrict(peer);
             };
-            let dirty = self.key.is_none() || !fs::read(&path).is_ok_and(|v| v == text.as_bytes());
+            let dirty = self.key.is_some() && !fs::read(&path).is_ok_and(|v| v == text.as_bytes());
             self.docs.insert(
                 path,
                 Doc {
@@ -189,6 +202,8 @@ impl Folder {
             return self.invalidate(peer, state, false);
         }
         let Some(d) = self.docs.get_mut(&path) else {
+            self.unresolved
+                .insert(id["uri"].as_str().unwrap_or("").to_owned());
             return self.restrict(peer);
         };
         if method == "textDocument/didChange" {
@@ -213,6 +228,9 @@ impl Folder {
             d.dirty = p
                 .get("text")
                 .is_some_and(|x| x.as_str() != Some(d.text.as_str()));
+            // A failed save remains a draft even if an external write later
+            // happens to restore those bytes before some other document saves.
+            d.dirty |= self.key.is_none() || !fs::read(&path).is_ok_and(|b| b == d.text.as_bytes());
             let saved = self.key.is_some() && self.matches_disk();
             return self.invalidate(peer, if saved { "STALE" } else { "DRAFT" }, saved);
         }
@@ -346,7 +364,7 @@ impl Folder {
         }
         if !hover {
             let Some(v) = answer.as_mut() else {
-                return Ok(Err(super::INVALID));
+                return Ok(Err(-32803));
             };
             v["generation"] = json!(self.generation);
             v["epoch"] = json!(peer.session.epoch);

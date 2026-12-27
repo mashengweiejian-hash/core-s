@@ -132,6 +132,7 @@ pub fn send(out: &mut impl Write, id: &Value, reply: Reply) -> io::Result<()> {
                 -32601 => "Method not found",
                 INVALID => "Invalid params",
                 -32801 => "Content modified",
+                -32803 => "No unique bound location or witness",
                 STALE => "STALE",
                 DENIED => "DENIED",
                 BUSY => "BUSY",

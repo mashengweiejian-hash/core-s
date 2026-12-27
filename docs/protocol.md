@@ -2,6 +2,8 @@
 
 [开发分支的本地会话协议 core.session.v1](v0.7/SESSION.md) 单独协商，沿用下述 CLI 的证明规则。
 
+[编辑器协议与工作区信任](v0.7/LSP.md) 说明开发版 `cargo core lsp` 的授权、诊断及导航边界。
+
 ## Core S 0.6.0
 
 ### Install a prebuilt CLI · 安装预编译工具

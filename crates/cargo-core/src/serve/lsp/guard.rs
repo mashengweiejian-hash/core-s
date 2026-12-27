@@ -106,12 +106,57 @@ fn confined(v: &toml::Value, dir: &Path, root: &Path, name: &str) -> bool {
             name,
             "members" | "default-members" | "path" | "build" | "readme" | "license-file"
         ) {
-            // Reject absolute, upward or platform-dependent spellings.
-            return !s.contains([':', '\\'])
-                && !s.starts_with('/')
-                && !s.split('/').any(|part| part == "..")
-                && dir.join(s).starts_with(root);
+            // Cargo paths may name a sibling, but never an unscanned tree.
+            if s.contains([':', '\\', '*', '?', '[', ']']) || s.starts_with('/') {
+                return false;
+            }
+            let mut here = dir.to_path_buf();
+            for part in s.split('/') {
+                match part {
+                    "" | "." => (),
+                    ".." if here != root => {
+                        here.pop();
+                    }
+                    ".." => return false,
+                    _ if part.eq_ignore_ascii_case(".git")
+                        || part.eq_ignore_ascii_case("target") =>
+                    {
+                        return false
+                    }
+                    _ => here.push(part),
+                }
+            }
+            return here.starts_with(root);
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn include_only_scanned_workspace_members() {
+        let root = Path::new("workspace");
+        for name in ["members", "path", "build", "default-members"] {
+            for (s, ok) in [
+                ("../peer", true),
+                ("../../other", false),
+                ("../target/tmp", false),
+                ("../.git/ignored", false),
+                ("../*", false),
+                ("/external", false),
+            ] {
+                assert_eq!(
+                    confined(
+                        &toml::Value::String(s.into()),
+                        &root.join("one"),
+                        root,
+                        name
+                    ),
+                    ok
+                );
+            }
+        }
+    }
 }

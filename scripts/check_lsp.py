@@ -17,6 +17,14 @@ from e2e import ROOT, stage
 from session_client import encode, frame, receive
 
 COUNTS = Counter()
+LATENCY = []
+
+
+def accepts(state, msg):
+    current = state.get(msg["core"]["root"], {})
+    return (current.get("status") in ("REJECT", "UNKNOWN") and
+            all(msg["core"].get(k) == current.get(k) for k in ("epoch", "generation", "snapshot")))
+
 FIX = ROOT / "crates/core-engine/tests/fixtures/capacity"
 FINAL = {"PASS", "REJECT", "UNKNOWN", "ERROR"}
 CHECK = "textDocument/publishDiagnostics"
@@ -48,6 +56,7 @@ class Editor:
         self.roots = roots
         self.seq = 0
         self.start_save = {}
+        self.saved_ns, self.started_ns = {}, {}
 
     def start(self):
         init = dict(processId=None, rootUri=None, workspaceFolders=list(map(folder, self.roots)),
@@ -86,11 +95,23 @@ class Editor:
                 assert params["snapshot"]
             else:
                 assert not params.get("snapshot")
+            if params["status"] == "CHECKING":
+                self.started_ns[uri] = time.monotonic_ns()
             self.state[uri] = params
             self.events.append(params)
             COUNTS[params["status"].lower()] += 1
         else:
             assert method == CHECK and "id" not in msg
+            if params["diagnostics"]:
+                assert accepts(self.state, params)
+                root = params["core"]["root"]
+                now = time.monotonic_ns()
+                saved, started = self.saved_ns[root], self.started_ns[root]
+                assert saved <= started <= now
+                # Per-event wall times in microseconds, no new builds or timing runs.
+                LATENCY.append([(now - saved) // 1000, (now - started) // 1000, (started - saved) // 1000])
+            else:
+                assert params["core"]["snapshot"] is None
             self.diagnostics[uri] = params
             COUNTS["nonempty_diagnostics"] += bool(params["diagnostics"])
         return None
@@ -131,6 +152,7 @@ class Editor:
 
     def save(self, src):
         self.start_save[src.parent.parent] = len(self.events)
+        self.saved_ns[src.parent.parent.as_uri()] = time.monotonic_ns()
         self.notify("textDocument/didSave", dict(textDocument=dict(uri=src.as_uri())))
 
     def close(self, src):
@@ -209,6 +231,7 @@ def inspect(c, src, version, text, event):
         h = c.call(HOVER, lookup)
         assert h and h["range"] == name
         assert all(term in h["contents"]["value"] for term in ("no_alloc", "no_panic", "v0.6", "Scope", "L1"))
+        c.call(NAV, args, -32803)
         got = c.call("core/impact", args)
         for tier, symbol in (("direct", "direct"), ("transitive", "outer")):
             caller, = got[tier]
@@ -282,6 +305,8 @@ def lifecycle(base, root, env, full):
         rejected = c.complete(root, "REJECT")
         assert sum(x["status"] == "CHECKING" for x in c.events[first:]) == 1
         inspect(c, src, 2, bad, rejected)
+        delayed = c.diagnostics[src.as_uri()]
+        assert accepts(c.state, delayed)
         c.call(NAV, nav(src, 1, rejected), -32801)
         c.call(NAV, dict(nav(src, 2, rejected), epoch="retired"), -32801)
         missing = nav(src, 2, rejected)
@@ -295,6 +320,8 @@ def lifecycle(base, root, env, full):
         replace(c, src, 4, bad)
         redone = c.complete(root, "REJECT")
         assert redone["generation"] != rejected["generation"]
+        assert not accepts(c.state, delayed)
+        COUNTS["late_refused"] += 1
         c.call(NAV, nav(src, 4, rejected), -32801)
 
         replace(c, src, 5, good)
@@ -323,6 +350,17 @@ def lifecycle(base, root, env, full):
         c.close(aux)
         c.expect(root, "STALE")
 
+        # A non-canonical document stays unresolved across an adjacent save.
+        unknown_id = {"uri": root.as_uri() + "/src%2Fsecond.rs"}
+        c.notify("textDocument/didOpen", {"textDocument": dict(unknown_id, languageId="rust",
+                                                              version=1, text="// draft")})
+        c.expect(root, "STALE")
+        c.save(src)
+        time.sleep(.25)
+        c.expect(root, "DRAFT")
+        c.notify("textDocument/didClose", {"textDocument": unknown_id})
+        c.expect(root, "STALE")
+        COUNTS["unresolved_draft"] += 1
         c.change(src, 6, good)
         c.expect(root, "STALE")
         c.save(src)
@@ -527,6 +565,17 @@ def trust(base, app, env):
         c.expect(isolated, "RESTRICTED")
     clean(bucket, isolated)
     COUNTS["trust_escape"] += 1
+    # A grant on a nested root would overlap its parent. Adding it also
+    # invalidates a pending approval for the parent.
+    with editor(base, restricted, isolated.parent) as c:
+        old = c.trust.pop(isolated.parent.as_uri())
+        c.notify("workspace/didChangeWorkspaceFolders", dict(event=dict(added=[folder(isolated)], removed=[])))
+        c.expect(isolated, "RESTRICTED")
+        c.send(id=old, result=dict(uri=isolated.parent.as_uri(), trusted=True))
+        c.expect(isolated.parent, "RESTRICTED")
+        assert not c.trust
+        clean(bucket, isolated)
+    COUNTS["overlap"] += 1
     # One native spy handles both roots. Observe a real authorized invocation
     # while the denied root has no tool, wrapper, build or macro invocation.
     allowed = dict(watched, G3_ALLOW=str(app))
@@ -560,7 +609,8 @@ def trust(base, app, env):
         pid, child = int(hit.read_bytes()), int((gate / "cargo-pid").read_bytes())
         assert pid > 1 and child > 1 and c.p.pid not in (pid, child)
         c.expect(app, "CHECKING")
-        c.notify("core/revokeTrust", dict(uri=app.as_uri()))
+        # An equivalent URI spell-out must not miss the running session.
+        c.notify("core/revokeTrust", dict(uri=app.as_uri().replace("%E4", "%e4") + "/"))
         c.expect(app, "RESTRICTED")
         gone(pid)
         gone(child)
@@ -581,10 +631,19 @@ def trust(base, app, env):
         c.open(file, 2)
         c.save(file)
         c.complete(app, "PASS")
+        removed = dict(uri=app.as_uri() + "/", name=app.name)
+        c.notify("workspace/didChangeWorkspaceFolders", dict(event=dict(removed=[removed], added=[])))
+        c.expect(app, "RESTRICTED")
+        c.save(file)
+        time.sleep(.25)
+        c.expect(app, "RESTRICTED")
+        assert not c.visible(app)
+        COUNTS["alias_removal"] += 1
     clean(bucket)
     COUNTS["trust_revoke"] += 1
     for field in ("tool", "metadata", "build", "build_script", "proc_macro", "version", "l2", "download", "wrapper"):
         COUNTS["unauthorized_" + field] = int((bucket / field).exists())
+    assert all(not n for k, n in COUNTS.items() if k.startswith("unauthorized_"))
     print("G3 trust: default, deny, added, escape, mixed, in-flight revoke and restore OK", flush=True)
 
 
@@ -629,6 +688,8 @@ def run(base, mac):
     if not mac:
         cancel_draft(base, app, env)
     trust(base, app, env)
+    assert len(LATENCY) == 4
+    print("G3 latency_us", json.dumps(LATENCY), flush=True)
     print("G3 totals", json.dumps(COUNTS, sort_keys=True), flush=True)
 
 
