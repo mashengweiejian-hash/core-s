@@ -14,14 +14,25 @@ const LIMIT: u64 = 32 * 1024 * 1024;
 const DEADLINE: Duration = Duration::from_secs(180);
 const POLL: Duration = Duration::from_millis(5);
 
-pub(crate) fn worker_init(args: &mut Vec<String>) -> bool {
+// Transfer only bounded, proof-neutral observations through the private
+// start pipe. Nothing is placed in the command line or Cargo environment.
+const MAX_HINT: usize = 2048;
+pub(crate) fn worker_init(args: &mut Vec<String>) -> Option<serde_json::Value> {
     if args.pop().as_deref() != Some(WORKER) {
-        return false;
+        return None;
     }
-    let mut gate = [0; START.len()];
-    io::stdin().read_exact(&mut gate).is_ok()
-        && gate.as_slice() == START
-        && platform::watch_parent()
+    let mut gate = [0; 4];
+    io::stdin().read_exact(&mut gate).ok()?;
+    let len = u16::from_be_bytes([gate[2], gate[3]]) as usize;
+    if &gate[..2] != START || len > MAX_HINT {
+        return None;
+    }
+    let mut data = vec![0; len];
+    io::stdin().read_exact(&mut data).ok()?;
+    if !platform::watch_parent() {
+        return None;
+    }
+    serde_json::from_slice(&data).ok()
 }
 
 fn bounded(reader: impl Read, max: u64) -> io::Result<Vec<u8>> {
@@ -66,11 +77,20 @@ impl Worker {
 
 /// Use a fresh Command for each worker. Only the private startup pipe is
 /// inherited as stdin. Neither client input nor child stderr is forwarded.
-pub(super) fn capture(cmd: &mut Command, cancel: &AtomicBool) -> io::Result<Output> {
+pub(super) fn capture(
+    cmd: &mut Command,
+    cancel: &AtomicBool,
+    prior: &serde_json::Value,
+) -> io::Result<Output> {
     if cancel.load(Ordering::Acquire) {
         return Err(io::ErrorKind::Interrupted.into());
     }
     let start = Instant::now();
+    let mut data = prior.to_string().into_bytes();
+    if data.len() > MAX_HINT {
+        data = b"null".to_vec();
+    }
+    let length = (data.len() as u16).to_be_bytes();
     cmd.arg(WORKER)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -91,6 +111,8 @@ pub(super) fn capture(cmd: &mut Command, cancel: &AtomicBool) -> io::Result<Outp
             Err(io::ErrorKind::Interrupted.into())
         } else {
             gate.write_all(START)
+                .and_then(|_| gate.write_all(&length))
+                .and_then(|_| gate.write_all(&data))
                 .and_then(|_| worker.monitor(cancel, &failed, start))
         };
         let status = worker.finish();
@@ -304,7 +326,7 @@ mod tests {
     #[test]
     fn pre_cancelled_never_spawns() {
         let mut cmd = Command::new("");
-        let err = capture(&mut cmd, &AtomicBool::new(true)).unwrap_err();
+        let err = capture(&mut cmd, &AtomicBool::new(true), &serde_json::Value::Null).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::Interrupted);
         assert_eq!(cmd.get_args().count(), 0);
     }

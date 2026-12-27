@@ -75,6 +75,7 @@ struct Workspace {
     scan: Option<Driver>,
     root: PathBuf,
     scope: Value,
+    probes: Value,
     saved: bool,
     // At most one live cohort. During cancellation it waits for the retiring
     // driver to reap its tree. Overwritten generations never acquire a lease.
@@ -175,13 +176,19 @@ struct Service<W> {
     ending: bool,
 }
 
-fn drive(tx: &SyncSender<Event>, key: &str, scope: &Value, stop: &AtomicBool) -> Reply {
+fn drive(
+    tx: &SyncSender<Event>,
+    key: &str,
+    scope: &Value,
+    probes: &Value,
+    stop: &AtomicBool,
+) -> Reply {
     barrier("queued", Some(stop));
     if stop.load(Ordering::Acquire) {
         return Err(CANCEL);
     }
     tx.send(Event::Started(key.into())).map_err(|_| FAILED)?;
-    let data = worker::run(scope, stop)?;
+    let data = worker::run(scope, probes, stop)?;
     barrier("prepublish", Some(stop));
     Ok(data)
 }
@@ -193,11 +200,12 @@ fn launch(tx: &SyncSender<Event>, key: &str, ws: &mut Workspace) {
     let stop = Arc::new(AtomicBool::new(false));
     let token = stop.clone();
     let scope = ws.scope.clone();
+    let probes = ws.probes.clone();
     let tx = tx.clone();
     let key = key.to_owned();
     let handle = thread::spawn(move || {
-        let outcome =
-            std::panic::catch_unwind(|| drive(&tx, &key, &scope, &token)).unwrap_or(Err(FAILED));
+        let outcome = std::panic::catch_unwind(|| drive(&tx, &key, &scope, &probes, &token))
+            .unwrap_or(Err(FAILED));
         let _ = tx.send(Event::Done(key, outcome));
     });
     ws.driver = Some(Driver { stop, handle });
@@ -295,6 +303,7 @@ impl<W: Write> Service<W> {
             Workspace {
                 root: root.into(),
                 scope: scope.clone(),
+                probes: Value::Null,
                 saved: true,
                 batch: None,
                 driver: None,
@@ -499,11 +508,16 @@ impl<W: Write> Service<W> {
             if stamp.as_ref() != Ok(&batch.stamp) {
                 return Err(STALE);
             }
-            let body = json!({"report":data["report"],"scope":ws.scope,
+            let mut body = json!({"report":data["report"],"scope":ws.scope,
                 "snapshot":data["report"]["snapshot"],"exit_code":data["code"]});
+            if crate::reuse::measuring() {
+                body["measure"] = data["measure"].clone();
+            }
             if body.to_string().len() > 15 * MAX {
                 return Err(FAILED);
             }
+            // Only the final, current-generation reply may refresh observations.
+            ws.probes = data["observations"].clone();
             ws.current = Some(Published {
                 stamp: batch.stamp,
                 data,

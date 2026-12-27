@@ -123,7 +123,14 @@ impl Channel {
             .open(&owned.path)
             .map_err(io_err)?;
         io::Write::write_all(&mut dst, &source).map_err(io_err)?;
-        dst.sync_all().map_err(io_err)?;
+        // This image is consumed only in this boot, under this lease.
+        // Closing the writer and comparing every byte through the pinned
+        // read handle below is mandatory. Forcing the image to stable
+        // storage is not: no restart ever adopts an interrupted slot.
+        // Durable state and evidence use their own, unchanged sync path.
+        if !crate::reuse::enabled("native") {
+            dst.sync_all().map_err(io_err)?;
+        }
         drop(dst);
         let mut image = File::options()
             .read(true)

@@ -17,6 +17,32 @@ fn io<T>(v: std::io::Result<T>) -> Result<T> {
     v.map_err(|_| Fault("CACHE_IO"))
 }
 impl Store {
+    /// Speculative acquisition is deliberately non-creating and non-blocking.
+    /// A miss takes the normal Cargo discovery path including its writer lock.
+    pub fn existing(target: &Path, root: &Path) -> Option<Self> {
+        let dir = target
+            .join("core/v1")
+            .join(digest(root.as_os_str().as_encoded_bytes()));
+        storage::directory(&dir, false).ok()?;
+        let path = dir.join("writer.lock");
+        if !storage::regular(&path).ok()? {
+            return None;
+        }
+        let mut opts = File::options();
+        opts.read(true).write(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            opts.custom_flags(0x0020_0000).share_mode(3);
+        }
+        let lock = opts.open(path).ok()?;
+        if storage::redirected(&lock.metadata().ok()?) {
+            return None;
+        }
+        lock.try_lock().ok()?;
+        Some(Self { dir, _lock: lock })
+    }
+
     pub fn open(target: &Path, root: &Path) -> Result<Self> {
         let dir = target
             .join("core/v1")

@@ -135,7 +135,9 @@ pub fn stamp(root: &Path, stop: &AtomicBool) -> Result<String, i32> {
             }
         }
     }
-    Ok(digest(serde_json::to_vec(&files).map_err(|_| STALE)?))
+    Ok(digest(
+        serde_json::to_vec(&(files, crate::reuse::tool_stamp())).map_err(|_| STALE)?,
+    ))
 }
 
 pub(crate) fn pins(project: &Project, s: &Snapshot) -> crate::Result<Value> {

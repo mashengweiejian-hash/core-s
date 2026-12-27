@@ -14,38 +14,7 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
-  windows-profile:
-    if: github.ref == 'refs/heads/dev/v0.7-m2' && startsWith(github.event.head_commit.message, 'probe(m2):')
-    runs-on: windows-latest
-    timeout-minutes: 9
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - name: Public wrapper timings in a disposable copy
-        shell: pwsh
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw 'MSVC installation missing' }
-          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
-          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
-          $env:PATH = "$bin;" + $env:PATH
-          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
-          cargo fetch --locked
-          if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          cargo fetch --locked --manifest-path examples/starter/Cargo.toml
-          if ($LASTEXITCODE) {exit $LASTEXITCODE}
-          rustup run stable python -Bu scripts/check_m2_windows.py --probe --out "$env:RUNNER_TEMP/windows.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: m2-windows-initial
-          path: ${{ runner.temp }}/windows.json
-          if-no-files-found: error
-
   plan:
-    if: github.ref != 'refs/heads/dev/v0.7-m2' || !startsWith(github.event.head_commit.message, 'probe(m2):')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
@@ -60,7 +29,8 @@ jobs:
       - name: Check links and select affected crates and consumers
         id: paths
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          M2_SMOKE: ${{ github.ref == 'refs/heads/dev/v0.7-m2' && startsWith(github.event.head_commit.message, 'smoke(m2):') }}
+          BASE_SHA: ${{ github.ref == 'refs/heads/dev/v0.7-m2' && startsWith(github.event.head_commit.message, 'measure(m2):') && '847eb6237207f3ab954ceb9f5d049e930e7ca938' || github.event.pull_request.base.sha || github.event.before }}
         run: python3 -B scripts/fast_ci.py plan
 
   fast:
@@ -81,11 +51,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Run selected fast gate
-        if: runner.os != 'Windows' || (matrix.task != 'diff' && matrix.task != 'session')
+        if: runner.os != 'Windows' || (matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse')
         shell: bash
         run: '"$PY" -B scripts/fast_ci.py "$TASK"'
       - name: Run Git or session checks with the native linker in the isolated test account
-        if: runner.os == 'Windows' && (matrix.task == 'diff' || matrix.task == 'session')
+        if: runner.os == 'Windows' && (matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse')
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'

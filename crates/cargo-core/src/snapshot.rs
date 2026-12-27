@@ -50,12 +50,16 @@ pub struct Toolchain {
 }
 impl Toolchain {
     pub fn detect(o: &Options) -> Result<Self> {
+        Self::observed(o, &mut crate::reuse::Run::default())
+    }
+    pub(crate) fn observed(o: &Options, meter: &mut crate::reuse::Run) -> Result<Self> {
         #[cfg(windows)]
         let compiler = crate::native::compiler()?;
         #[cfg(windows)]
         let rustc = || Command::new(&compiler);
         #[cfg(not(windows))]
         let rustc = || Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
+        let probe=meter.probes(||{
         let version = output(rustc(), &["-vV"])?;
         let host = version
             .lines()
@@ -69,6 +73,8 @@ impl Toolchain {
             Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into())),
             &["-Vv"],
         )?;
+        Ok(json!({"host":host,"compiler":digest(&version),"cargo":digest(cargo),"cfg":digest(cfg)}))
+        })?;
         let mut flags = BTreeMap::new();
         for (k, v) in env::vars_os() {
             let key = k.to_string_lossy();
@@ -101,11 +107,11 @@ impl Toolchain {
             "driver_identity".into(),
             digest(compiler.as_os_str().as_encoded_bytes()),
         );
-        let exe = hash_file(&env::current_exe().map_err(|_| Fault("SELF"))?)?;
+        let exe = meter.image(|| hash_file(&env::current_exe().map_err(|_| Fault("SELF"))?))?;
         Ok(Self {
             rules: o.rules,
-            binding: json!({"rules":o.rules.name(),"engine":env!("CARGO_PKG_VERSION"),"binary":exe,"compiler":digest(&version),"cargo":digest(cargo),
-            "host":host,"cfg":digest(cfg),"flags":digest(json!(flags).to_string()),"select":o.selection()}),
+            binding: json!({"rules":o.rules.name(),"engine":env!("CARGO_PKG_VERSION"),"binary":exe,"compiler":probe["compiler"],"cargo":probe["cargo"],
+            "host":probe["host"],"cfg":probe["cfg"],"flags":digest(json!(flags).to_string()),"select":o.selection()}),
         })
     }
 }

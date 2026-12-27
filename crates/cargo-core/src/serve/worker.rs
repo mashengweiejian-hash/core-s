@@ -13,7 +13,10 @@ use std::{
 };
 
 pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
-    if !process::worker_init(&mut args) || args.len() != 2 {
+    let Some(prior) = process::worker_init(&mut args) else {
+        return ExitCode::from(3);
+    };
+    if args.len() != 2 {
         return ExitCode::from(3);
     }
     let Some(rules) = Rules::parse(&args[1]) else {
@@ -29,6 +32,7 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
         serving: true,
         ..Session::default()
     };
+    job.run.prior = prior;
     if let Err(e) = job.run(&o) {
         job.error(e)
     }
@@ -38,6 +42,7 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
     if job.pins.is_null() || job.report.fault {
         return ExitCode::from(3);
     }
+    let measure = crate::reuse::measuring().then(|| job.run.summary(&job));
     let (code, mut report) = job.report.finish(&job.id);
     if rules == Rules::V06 {
         report["rules"] = json!(rules.name())
@@ -49,12 +54,12 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
     };
     println!(
         "{}",
-        json!({"pins":job.pins,"report":report,"code":code,"database":db,"change":job.change})
+        json!({"measure":measure,"observations":job.run.next,"pins":job.pins,"report":report,"code":code,"database":db,"change":job.change})
     );
     ExitCode::SUCCESS
 }
 
-pub fn run(scope: &Value, stop: &AtomicBool) -> Reply {
+pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
     let root = Path::new(scope["root"].as_str().ok_or(FAILED)?);
     if !inputs::same_image() || !inputs::root_ok(root) {
         return Err(STALE);
@@ -64,13 +69,18 @@ pub fn run(scope: &Value, stop: &AtomicBool) -> Reply {
         .arg(scope["rules"].as_str().ok_or(FAILED)?)
         .current_dir(root)
         .env("CARGO_TARGET_DIR", root.join("target"));
-    let output = process::capture(&mut cmd, stop).map_err(|_| FAILED)?;
+    let start = std::time::Instant::now();
+    let output = process::capture(&mut cmd, stop, prior).map_err(|_| FAILED)?;
+    let process_ns = start.elapsed().as_nanos() as u64;
     match output.status.code() {
         Some(0) => {}
         Some(2) => return Err(STALE),
         _ => return Err(FAILED),
     }
-    let doc: Value = serde_json::from_slice(&output.stdout).map_err(|_| FAILED)?;
+    let mut doc: Value = serde_json::from_slice(&output.stdout).map_err(|_| FAILED)?;
+    if crate::reuse::measuring() {
+        doc["measure"]["ns"]["process"] = json!(process_ns);
+    }
     let report = &doc["report"];
     let code = doc["code"].as_u64().ok_or(FAILED)?;
     if report["schema"] != "core.agent.v1"

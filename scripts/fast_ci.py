@@ -43,6 +43,8 @@ def select(files, packages):
         parts = path.split("/")
         if path.startswith(("docs/v0.5/capabilities.", "docs/v0.6/capabilities.")):
             jobs.add("contracts")
+        elif path == "scripts/check_m2.py":
+            jobs.add("reuse")
         elif path.startswith("scripts/v05/"):
             jobs.add("pilot")
         elif path.endswith(".md") or path.startswith("docs/"):
@@ -92,7 +94,7 @@ def select(files, packages):
            for path in files or []):
         jobs.update(("contracts", "diff"))
     if "cargo-core" in touched or "scripts/fast_ci.py" in (files or []):
-        jobs.add("session")
+        jobs.update(("session", "reuse"))
     return sorted(jobs), sorted(touched)
 
 
@@ -100,17 +102,18 @@ def check_selection(packages):
     # Fail closed if the expected reverse edges or fixture-only path disappear.
     for changed_path, want, dependents in [
         ("docs/build.md", set(), set()),
+        ("scripts/check_m2.py", {"reuse"}, set()),
         ("scripts/check_session.py", {"session"}, set()),
         ("scripts/check_session_parity.py", {"session"}, set()),
         ("scripts/session_client.py", {"session"}, set()),
-        ("crates/cargo-core/src/serve/mod.rs", {"fmt", "rules", "rust", "sdk", "session", "contracts", "diff"},
+        ("crates/cargo-core/src/serve/mod.rs", {"fmt", "rules", "rust", "sdk", "session", "reuse", "contracts", "diff"},
          {"cargo-core"}),
         ("docs/v0.6/capabilities.json", {"contracts"}, set()),
         ("scripts/v05/pkg-config.patch", {"pilot"}, set()),
         ("crates/core-engine/tests/fixtures/panic/dead/input.rs", {"fmt", "contracts"}, set()),
-        ("crates/core-engine/src/rules.rs", {"fmt", "rust", "contracts", "rules", "sdk", "session"},
+        ("crates/core-engine/src/rules.rs", {"fmt", "rust", "contracts", "rules", "sdk", "session", "reuse"},
          {"core-engine", "cargo-core"}),
-        ("crates/core-spec/src/lib.rs", {"fmt", "rust", "contracts", "rules", "sdk", "session"}, set(packages)),
+        ("crates/core-spec/src/lib.rs", {"fmt", "rust", "contracts", "rules", "sdk", "session", "reuse"}, set(packages)),
         ("scripts/check_rules.py", {"rules"}, set()),
         ("scripts/check_enqueue.py", {"diff"}, set()),
         ("scripts/check_m5_diff.py", {"diff"}, set()),
@@ -125,6 +128,8 @@ def plan():
     files, packages = changed(), workspace()
     check_selection(packages)
     jobs, selected = select(files, packages)
+    if os.environ.get("M2_SMOKE") == "true":
+        jobs, selected = ["reuse"], ["cargo-core"]
     # The plan job doubles as the documentation gate. Do not feed PR paths to a shell.
     for rel in (files if files is not None else output("git", "ls-files", "*.md").splitlines()):
         path = ROOT / rel
@@ -189,18 +194,20 @@ def run(task):
         return call("cargo", "fmt", "--all", "--check")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         call("cargo", "fetch", "--locked")
-        if task in ("sdk", "rules", "pilot", "diff", "session"):
+        if task in ("sdk", "rules", "pilot", "diff", "session", "reuse"):
             call("cargo", "fetch", "--locked", cwd=ROOT / "examples/starter")
     os.environ["CARGO_NET_OFFLINE"] = "true"
     if task == "contracts":
         return matrix()
     if task == "rust":
         return rust()
-    if task not in ("sdk", "rules", "pilot", "diff", "session"):
+    if task not in ("sdk", "rules", "pilot", "diff", "session", "reuse"):
         raise ValueError(task)
     call("cargo", "build", "--locked", "-p", "cargo-core")
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
+    if task == "reuse":
+        return call(sys.executable, "-Bu", "scripts/check_m2.py", "--debug")
     if task == "session":
         call(sys.executable, "-Bu", "scripts/check_session.py", "--debug")
         return call(sys.executable, "-Bu", "scripts/check_session_parity.py")

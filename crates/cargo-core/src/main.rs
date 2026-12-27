@@ -11,6 +11,7 @@ mod options;
 mod paths;
 mod preview;
 mod project;
+mod reuse;
 mod serve;
 mod snapshot;
 mod store;
@@ -30,6 +31,7 @@ type Result<T> = std::result::Result<T, Error>;
 #[derive(Default)]
 struct Session {
     serving: bool,
+    run: reuse::Run,
     pins: Value,
     id: String,
     report: Report,
@@ -42,31 +44,10 @@ struct Session {
 }
 impl Session {
     fn run(&mut self, o: &Options) -> Result<()> {
-        let mut p = build::metadata(o)?;
-        if self.serving {
-            let cwd = std::env::current_dir().map_err(|_| Error::Fault("CWD"))?;
-            if !paths::same_dir(&p.root, &cwd)
-                || p.target != p.root.join("target")
-                || !serve::inputs::root_ok(&p.root)
-            {
-                return Err(Error::Blocked("STALE"));
-            }
-        }
-        let store = if o.cold || o.agent_v3 {
-            None
-        } else {
-            Some(store::Store::open(&p.target, &p.root)?)
-        };
-        if self.serving {
-            serve::barrier("locked", None);
-        }
-        // A waiting writer must refresh metadata after acquiring the lease.
-        let next = build::metadata(o)?;
-        if p.target != next.target || p.root != next.root {
-            return Err(Error::Blocked("STALE"));
-        }
-        p = next;
-        let tools = snapshot::Toolchain::detect(o)?;
+        self.run.start();
+        let (p, store) = self.run.project(o, self.serving)?;
+        self.run.bind(o, &p, self.serving);
+        let tools = snapshot::Toolchain::observed(o, &mut self.run)?;
         let s = p.snapshot(&tools)?;
         if self.serving {
             self.pins = serve::inputs::pins(&p, &s)?;
@@ -81,7 +62,7 @@ impl Session {
             None => ("cold", Value::Null),
         };
         let r = &mut self.report;
-        if build::check(&p, o, &s.id, r)? {
+        if self.run.compile(|| build::check(&p, o, &s.id, r))? {
             self.analysis = core_engine::check_with_operations(
                 &p.root,
                 p.units.values().cloned().collect(),
@@ -124,7 +105,7 @@ impl Session {
         if self.serving {
             serve::barrier("snapshot", None);
         }
-        let end = build::metadata(o).map_err(|_| Error::Blocked("STALE"))?;
+        let end = self.run.metadata(o).map_err(|_| Error::Blocked("STALE"))?;
         if end.target != p.target
             || end
                 .snapshot(&tools)
@@ -134,6 +115,7 @@ impl Session {
         {
             return Err(Error::Blocked("STALE"));
         }
+        self.run.validate(o, &end)?;
         let a = &mut self.analysis;
         let success = (!o.agent_v3 || a.database["inventory"]["coverage"]["U"] == 0)
             && !a.database.is_null()
@@ -244,6 +226,12 @@ fn main() -> ExitCode {
     };
     if o.agent_v3 {
         return evidence::finish(job, &o);
+    }
+    if o.command == "check" && reuse::measuring() {
+        let mut measure = job.run.summary(&job);
+        // Raw cache records contain local symbols. CLI profiling never emits them.
+        measure.as_object_mut().unwrap().remove("cache");
+        eprintln!("core-m2 {measure}");
     }
     let (mut code, mut body) = job.report.finish(&job.id);
     if o.agent_v2 {

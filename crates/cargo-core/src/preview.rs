@@ -365,6 +365,8 @@ impl Preview<'_> {
 /// Per-command counters. Never serialize the meter into the proof store.
 #[derive(Default)]
 pub struct Output {
+    pub checks: usize,
+    pub builds: usize,
     pub stages: Vec<Value>,
     pub advice: Option<Value>,
 }
@@ -395,7 +397,16 @@ pub fn verify(
     if preview.cost.attempts > 0 {
         a.stats["previews"] = json!(preview.cost.attempts);
     }
-    let mut output = Output::default();
+    let mut output = Output {
+        checks: preview.cost.checks,
+        builds: preview
+            .meter
+            .rows
+            .iter()
+            .filter(|row| row["source"] == "built")
+            .count(),
+        ..Output::default()
+    };
     if o.preview_stats {
         output.stages = preview.meter.rows;
     }
