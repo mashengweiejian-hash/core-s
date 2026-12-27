@@ -6,6 +6,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,21 @@ def denied(codes, f, *args, **kwargs):
         assert e.code in codes, (f.__name__, e.code, codes)
         return
     raise AssertionError(("guard failed", f.__name__, codes))
+
+
+def expect_pass(report):
+    # Retain machine categories in CI, never the raw report or command line.
+    def codes(value):
+        if isinstance(value, dict):
+            for key, leaf in value.items():
+                if key in ("code", "reason", "kind", "status", "category") and isinstance(leaf, str):
+                    if re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", leaf):
+                        yield leaf
+                yield from codes(leaf)
+        elif isinstance(value, list):
+            for item in value:
+                yield from codes(item)
+    assert report["status"] == "PASS", sorted(set(codes(report)))
 
 
 def wire(cwd, env):
@@ -134,6 +150,20 @@ def workspaces(parent, app, sibling, env):
         for root in (app, sibling):
             assert list((root / "target/core/v1").glob("*/state.json"))
 
+        if os.name == "nt":
+            native = app / "target/core/v1/native"
+            original_slot = native / ws.visible["snapshot"]
+            sentinels = []
+            for i in (0, 1):
+                slot = native / (ws.visible["snapshot"] + f"-s{i}")
+                slot.mkdir()
+                file = slot / "core-rustc.exe"
+                file.write_bytes(b"stranded")
+                sentinels.append(file)
+            expect_pass(c.check(ws))
+            assert not original_slot.exists() and all(f.read_bytes() == b"stranded" for f in sentinels)
+            print("isolated Windows wrapper slots: two stranded images preserved", flush=True)
+
         # Restore exactly the original A bytes before delivering generation A0.
         old = c.begin(ws)
         delayed = c.wait(old)
@@ -165,7 +195,7 @@ def workspaces(parent, app, sibling, env):
             alias.symlink_to(sibling, target_is_directory=True)
         denied([-32002, -32602], c.call, "open", dict(root=str(alias), trusted=True))
         c.close(other)
-    assert c.counters["executed"] == 4 and c.counters["merged"] == 0
+    assert c.counters["executed"] == 4 + int(os.name == "nt") and c.counters["merged"] == 0
     print("two roots: same package, shared target, altered scope, nested root, alias, A-B-A", flush=True)
 
 
@@ -277,6 +307,25 @@ def merge(cwd, app, env):
     print("merge: 8 live, 9th busy, 7 individually cancelled, final subscriber passed, group stopped", flush=True)
 
 
+def replace_image(cwd, app, env):
+    # Unix permits atomic replacement of a running executable. Even a
+    # same-length, same-mtime copy has a new identity and requires restart.
+    with tempfile.TemporaryDirectory(dir=cwd) as directory:
+        path = Path(directory) / "cargo-core"
+        shutil.copy2(shutil.which("cargo-core", path=env["PATH"]), path)
+        replacement = path.with_suffix(".new")
+        shutil.copy2(path, replacement)
+        with session(cwd, dict(env, PATH=directory + os.pathsep + env["PATH"])) as c:
+            ws = c.open(app)
+            expect_pass(c.check(ws))
+            os.replace(replacement, path)
+            denied([-32001], c.lookup, ws, "query", "meter::spend")
+            denied([-32001], c.check, ws)
+            assert ws.visible is None
+        assert c.counters["executed"] == 1 and c.counters["published"] == 1
+        print("CLI replaced during session: query and check refused", flush=True)
+
+
 def silent_edit(cwd, app, env):
     """A missed file event must not allow a stale merge or a stale publish."""
     src = app / "src/lib.rs"
@@ -334,7 +383,8 @@ def inject(cwd, app, env, phase, action):
         if delayed:
             # Received in the transport, not yet accepted for display.
             reply = c.wait(key)
-            assert reply["report"]["status"] == "PASS" and ws.visible is None
+            expect_pass(reply["report"])
+            assert ws.visible is None
             arm.unlink()
 
         if action == "disconnect":
@@ -359,7 +409,7 @@ def inject(cwd, app, env, phase, action):
                 # Delay processing of the old terminal response until a
                 # later saved generation is already visible.
                 newest = c.check(ws)
-                assert newest["status"] == "PASS"
+                expect_pass(newest)
             if delayed:
                 denied([-32001], ws.render, key, reply)
             else:
@@ -437,6 +487,8 @@ def main(parent, debug):
     app = stage(parent / "a", "starter")
     sibling = stage(parent / "b", "starter")
     workspaces(parent, app, sibling, env)
+    if os.name == "posix":
+        replace_image(parent, app, env)
     if debug:
         merge(parent, app, env)
         silent_edit(parent, app, env)

@@ -424,6 +424,11 @@ impl<W: Write> Service<W> {
 
     fn scanned(&mut self, key: String, stamp: Result<String, i32>) -> io::Result<()> {
         let ws = self.spaces.get_mut(&key).unwrap();
+        let stamp = if inputs::same_image() {
+            stamp
+        } else {
+            Err(STALE)
+        };
         let scan = ws.scan.take().unwrap();
         let _ = scan.handle.join();
         if ws.closed {
@@ -615,6 +620,9 @@ fn reader(tx: SyncSender<Event>) {
 }
 
 pub(crate) fn run() -> ExitCode {
+    if !inputs::same_image() {
+        return ExitCode::from(3);
+    }
     let (tx, rx) = mpsc::sync_channel(32);
     let mut service = Service {
         out: io::stdout().lock(),

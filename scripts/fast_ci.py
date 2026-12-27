@@ -87,6 +87,10 @@ def select(files, packages):
     if broad or any(path.startswith((".github/workflows/ci.yml", "crates/cargo-core/src/diff/", "scripts/check_diff.py",
                                     "skills/core-rust/scripts/agent.py")) for path in files or []):
         jobs.add("diff")
+    # Check CLI coexistence and frozen evidence whenever session isolation changes.
+    if any(path.startswith(("crates/cargo-core/src/serve/", "crates/cargo-core/src/native/"))
+           for path in files or []):
+        jobs.update(("contracts", "diff"))
     if "cargo-core" in touched or "scripts/fast_ci.py" in (files or []):
         jobs.add("session")
     return sorted(jobs), sorted(touched)
@@ -99,7 +103,8 @@ def check_selection(packages):
         ("scripts/check_session.py", {"session"}, set()),
         ("scripts/check_session_parity.py", {"session"}, set()),
         ("scripts/session_client.py", {"session"}, set()),
-        ("crates/cargo-core/src/serve/mod.rs", {"fmt", "rules", "rust", "sdk", "session"}, {"cargo-core"}),
+        ("crates/cargo-core/src/serve/mod.rs", {"fmt", "rules", "rust", "sdk", "session", "contracts", "diff"},
+         {"cargo-core"}),
         ("docs/v0.6/capabilities.json", {"contracts"}, set()),
         ("scripts/v05/pkg-config.patch", {"pilot"}, set()),
         ("crates/core-engine/tests/fixtures/panic/dead/input.rs", {"fmt", "contracts"}, set()),

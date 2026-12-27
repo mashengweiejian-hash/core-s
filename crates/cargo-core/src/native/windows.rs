@@ -78,17 +78,26 @@ impl Channel {
         let dir = target.join("core/v1/native");
         storage::directory(&dir, true).map_err(|_| Blocked("NATIVE_CHANNEL_DIRECTORY"))?;
         let lease = storage::lock(&target.join("core/v1/native.lock")).map_err(io_err)?;
-        // A killed session may leave its immutable wrapper behind. Never
-        // adopt or delete that slot. The snapshot remains part of the key.
-        let slot = if std::env::args_os().nth(1).as_deref() == Some("__session_check".as_ref())
-            && dir.join(id).try_exists().map_err(io_err)?
-        {
-            dir.join(format!("{}-{}", id, process::id()))
+        // Reserve a private session slot under the lease. A forced shutdown
+        // may strand a wrapper. Neither PID reuse nor a later ordinary CLI
+        // check may cause us to open, replace or remove a stranded image.
+        let slot = if env::args_os().nth(1).as_deref() == Some("__session_check".as_ref()) {
+            let mut index = 0;
+            loop {
+                let candidate = dir.join(format!("{id}-s{index}"));
+                match fs::create_dir(&candidate) {
+                    Ok(()) => break candidate,
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists && index < 1023 => {
+                        index += 1
+                    }
+                    Err(_) => return Err(Blocked("NATIVE_CHANNEL_DIRECTORY")),
+                }
+            }
         } else {
-            dir.join(id)
+            let candidate = dir.join(id);
+            fs::create_dir(&candidate).map_err(|_| Blocked("NATIVE_CHANNEL_DIRECTORY"))?;
+            candidate
         };
-        // A slot from an interrupted run is not ours. Never adopt its executable.
-        fs::create_dir(&slot).map_err(|_| Blocked("NATIVE_CHANNEL_DIRECTORY"))?;
         let handle = File::options()
             .read(true)
             .custom_flags(DIR_FLAGS)

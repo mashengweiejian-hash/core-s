@@ -56,7 +56,7 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
 
 pub fn run(scope: &Value, stop: &AtomicBool) -> Reply {
     let root = Path::new(scope["root"].as_str().ok_or(FAILED)?);
-    if !inputs::root_ok(root) {
+    if !inputs::same_image() || !inputs::root_ok(root) {
         return Err(STALE);
     }
     let mut cmd = Command::new(env::current_exe().map_err(|_| FAILED)?);

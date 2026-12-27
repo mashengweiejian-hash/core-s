@@ -12,6 +12,46 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+// Bind the server to the executable selected at launch. A rebuild at
+// the same path must not silently change the worker between requests.
+// This fence supplements (never replaces) the full per-check CLI hash.
+#[derive(PartialEq)]
+struct Image {
+    path: PathBuf,
+    length: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    inode: (u64, u64, i64, i64),
+    #[cfg(windows)]
+    created: std::time::SystemTime,
+}
+
+fn image() -> Option<Image> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    let path = env::current_exe().ok()?;
+    let m = fs::metadata(&path).ok()?;
+    Some(Image {
+        path,
+        length: m.len(),
+        modified: m.modified().ok()?,
+        #[cfg(unix)]
+        inode: (m.dev(), m.ino(), m.ctime(), m.ctime_nsec()),
+        #[cfg(windows)]
+        created: m.created().ok()?,
+    })
+}
+
+pub fn same_image() -> bool {
+    static ORIGINAL: std::sync::OnceLock<Option<Image>> = std::sync::OnceLock::new();
+    static CHANGED: AtomicBool = AtomicBool::new(false);
+    let first = ORIGINAL.get_or_init(image);
+    if first.is_none() || first != &image() {
+        CHANGED.store(true, Ordering::Release);
+    }
+    !CHANGED.load(Ordering::Acquire)
+}
+
 pub fn root_ok(root: &Path) -> bool {
     root.is_absolute()
         && root.parent().is_some()
@@ -71,7 +111,7 @@ fn collect(
     Ok(())
 }
 pub fn stamp(root: &Path, stop: &AtomicBool) -> Result<String, i32> {
-    if !root_ok(root) {
+    if !same_image() || !root_ok(root) {
         return Err(STALE);
     }
     let mut files = BTreeMap::new();
