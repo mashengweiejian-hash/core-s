@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 
-from check_diff import BROKER, Lab, ROOT, files
+from check_diff import BROKER, Lab, ROOT, assert_unchanged, files
 
 F = ROOT / 'crates/core-engine/tests/fixtures/capacity'
 CHAIN = ['meter::enqueue', 'meter::emit::<meter::Buffer>',
@@ -57,7 +57,7 @@ pub fn outer(xs: &[u8]) { direct(xs); }
         ids = [versions[before], versions[after]]
         prior = files(repo)
         doc = invoke('diff', '--base', ids[0], '--head', ids[1], rc=rc)
-        assert prior == files(repo), 'diff modified the working tree or Git index'
+        assert_unchanged(prior, files(repo), rc)
         public = project(doc, ids, {'symbols': set()}, rc, 'v0.6')
         assert not public['changes'] and not public['l2_executed']
         assert doc['graph_complete'] and not doc['incomplete'], doc['incomplete']
@@ -85,6 +85,7 @@ def main(temp):
     def git(*args):
         return subprocess.check_output(
             ['git', '-c', 'core.autocrlf=false', '-c', 'user.name=Fixture',
+             '-c', 'gc.auto=0', '-c', 'maintenance.auto=false',
              '-c', 'user.email=fixture@example.invalid', *args],
             cwd=repo, env=env, text=True).strip()
 
@@ -134,7 +135,7 @@ pub fn empty_buffer() {
     for index, rc in [(1, 1), (2, 0)]:
         prior = files(repo)
         doc = invoke('diff', '--base', commits[0], '--head', commits[index], rc=rc)
-        assert prior == files(repo)
+        assert_unchanged(prior, files(repo), rc)
         project = runpy.run_path(str(BROKER))['diff_projection']
         public = project(doc, [commits[0], commits[index]], {'symbols': set()}, rc, 'v0.6')
         assert not any(value in json.dumps(public) for value in CHAIN)

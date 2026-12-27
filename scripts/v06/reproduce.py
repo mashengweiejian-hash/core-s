@@ -23,7 +23,7 @@ sys.path.insert(0, str(DOC))
 import baseline as m0
 from v05 import public as pkg
 from v05.public import require, sha
-from check_diff import files
+from check_diff import assert_unchanged, files
 
 RULE = "v0.6"
 SCHEMA = "core.agent.v3"
@@ -167,6 +167,7 @@ def revisions(app, env, folder, doc):
     def git(*args):
         return subprocess.check_output(
             ["git", "-c", "core.autocrlf=false", "-c", "user.name=Fixture",
+             "-c", "gc.auto=0", "-c", "maintenance.auto=false",
              "-c", "user.email=fixture@example.invalid", *args],
             cwd=repo, env=env, text=True, timeout=30).strip()
 
@@ -182,7 +183,7 @@ def revisions(app, env, folder, doc):
     before = files(repo)
     args = ["cargo", "core", "diff", "--base", base, "--head", head, "--rules", RULE, "--json"]
     diff = json.loads(m0.execute(args, work, env, folder / "diff", (2,)))
-    require(before == files(repo), "Git tree or index changed")
+    assert_unchanged(before, files(repo), int((folder / "diff.rc").read_text()))
     require(diff["schema"] == "core.diff.v1" and diff["rules"] == RULE
             and diff["status"] == "INCOMPARABLE" and diff["exit_code"] == 2
             and diff["includes_uncommitted"] is False and diff["graph_complete"] is False

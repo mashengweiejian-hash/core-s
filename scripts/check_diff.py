@@ -27,6 +27,26 @@ def files(root):
             for p in root.rglob("*") if p.is_file()}
 
 
+def assert_unchanged(before, after, returncode):
+    """Report only relative fixture paths, never contents or local roots."""
+    if before == after:
+        return
+    changed = {"added": [], "removed": [], "mtime_only": [], "content": []}
+    for path in sorted(before.keys() | after.keys()):
+        if path not in before:
+            kind = "added"
+        elif path not in after:
+            kind = "removed"
+        elif before[path][1] != after[path][1]:
+            kind = "content"
+        elif before[path][0] != after[path][0]:
+            kind = "mtime_only"
+        else:
+            continue
+        changed[kind].append(path.as_posix())
+    raise AssertionError(f"Git tree or index written: returncode={returncode} {json.dumps(changed)}")
+
+
 def main(temp):
     lab = Lab(temp / "lab", Path(shutil.which("cargo-core")))
     repo = lab.work / "repo"
@@ -41,6 +61,7 @@ def main(temp):
 
     def git(*args):
         return subprocess.check_output(["git", "-c", "core.autocrlf=false", "-c", "user.name=Fixture",
+                                        "-c", "gc.auto=0", "-c", "maintenance.auto=false",
                                         "-c", "user.email=fixture@example.invalid", *args],
                                        cwd=repo, env=env, text=True).strip()
 
@@ -55,7 +76,7 @@ def main(temp):
         before = files(repo)
         p = subprocess.run([*(cli or [lab.cli]), *args], cwd=cwd, env=env,
                            capture_output=True, timeout=90)
-        assert before == files(repo), "Git tree or index written"
+        assert_unchanged(before, files(repo), p.returncode)
         assert p.returncode == rc, (rc, p.returncode, p.stdout[-480:], p.stderr[-160:])
         return p.stdout
 

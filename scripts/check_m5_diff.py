@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 
-from check_diff import BROKER, Lab, QUOTE, ROOT, encode, files, sha, tree
+from check_diff import BROKER, Lab, QUOTE, ROOT, assert_unchanged, encode, files, sha, tree
 from check_enqueue import CHAIN, F
 
 RULES = "v0.6"
@@ -99,6 +99,7 @@ class Suite:
     def git(self, *args, cwd=None):
         return subprocess.check_output(
             ["git", "-c", "core.autocrlf=false", "-c", "user.name=Fixture",
+             "-c", "gc.auto=0", "-c", "maintenance.auto=false",
              "-c", "user.email=fixture@example.invalid", *args],
             cwd=cwd or self.repo, env=self.env, text=True).strip()
 
@@ -113,7 +114,7 @@ class Suite:
         before = files(tree_root or self.repo)
         p = subprocess.run([*(cli or [self.lab.cli]), *args], cwd=cwd or self.app,
                            env=self.env, capture_output=True, timeout=90)
-        assert before == files(tree_root or self.repo), "working tree or Git index changed"
+        assert_unchanged(before, files(tree_root or self.repo), p.returncode)
         assert p.returncode == rc, (rc, p.returncode, p.stdout[-800:], p.stderr[-220:])
         return p.stdout
 
