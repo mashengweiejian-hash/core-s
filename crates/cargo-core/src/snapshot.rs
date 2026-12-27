@@ -59,21 +59,21 @@ impl Toolchain {
         let rustc = || Command::new(&compiler);
         #[cfg(not(windows))]
         let rustc = || Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
-        let probe=meter.probes(||{
-        let version = output(rustc(), &["-vV"])?;
-        let host = version
-            .lines()
-            .find_map(|s| s.strip_prefix("host: "))
-            .ok_or(Fault("NO_HOST"))?;
-        if o.target.as_deref().is_some_and(|t| t != host) {
-            return Err(Blocked("NON_HOST_TARGET"));
-        }
-        let cfg = output(rustc(), &["--print", "cfg", "--target", host])?;
-        let cargo = output(
-            Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into())),
-            &["-Vv"],
-        )?;
-        Ok(json!({"host":host,"compiler":digest(&version),"cargo":digest(cargo),"cfg":digest(cfg)}))
+        let probe = meter.probes(|| {
+            let version = output(rustc(), &["-vV"])?;
+            let host = version
+                .lines()
+                .find_map(|s| s.strip_prefix("host: "))
+                .ok_or(Fault("NO_HOST"))?;
+            if o.target.as_deref().is_some_and(|t| t != host) {
+                return Err(Blocked("NON_HOST_TARGET"));
+            }
+            let cfg = output(rustc(), &["--print", "cfg", "--target", host])?;
+            let cargo = output(
+                Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into())),
+                &["-Vv"],
+            )?;
+            Ok(json!({"host":host,"compiler":digest(&version),"cargo":digest(cargo),"cfg":digest(cfg)}))
         })?;
         let mut flags = BTreeMap::new();
         for (k, v) in env::vars_os() {
@@ -134,9 +134,7 @@ impl Project {
         files.insert(self.root.join("Cargo.toml"));
         let mut configs = Vec::new();
         let cwd = env::current_dir().map_err(|_| Fault("CWD"))?;
-        let home = env::var_os("CARGO_HOME")
-            .map(PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(|x| PathBuf::from(x).join(".cargo")));
+        let home = crate::reuse::cargo_home(&cwd);
         for base in cwd.ancestors().map(|p| p.join(".cargo")).chain(home) {
             for name in ["config.toml", "config"] {
                 let path = base.join(name);

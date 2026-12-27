@@ -45,6 +45,7 @@ fn elapsed(t: Instant) -> u64 {
 
 fn tool_key(o: &Options, p: &Project) -> Option<String> {
     let identity = identity::tools()?;
+    let home = cargo_home(&p.root)?;
     // Cargo just resolved this graph under the writer lock. Bind the probe
     // to selection, all effective settings, feature resolution and manifests.
     let mut manifests = Vec::new();
@@ -60,12 +61,7 @@ fn tool_key(o: &Options, p: &Project) -> Option<String> {
             digest(fs::read(path).ok()?),
         ));
     }
-    for base in p
-        .root
-        .ancestors()
-        .map(|p| p.join(".cargo"))
-        .chain(env::var_os("CARGO_HOME").map(Into::into))
-    {
+    for base in p.root.ancestors().map(|p| p.join(".cargo")).chain([home]) {
         for key in ["config", "config.toml"] {
             let path = base.join(key);
             if path.try_exists().ok()? {
@@ -100,8 +96,51 @@ fn tool_key(o: &Options, p: &Project) -> Option<String> {
     ))
 }
 
-pub(crate) fn tool_stamp() -> Option<String> {
-    identity::tools()
+pub(crate) fn cargo_home(root: &Path) -> Option<std::path::PathBuf> {
+    match env::var_os("CARGO_HOME").filter(|x| !x.is_empty()) {
+        Some(home) => Some(root.join(home)),
+        None => env::home_dir().map(|home| home.join(".cargo")),
+    }
+}
+
+pub(crate) fn image_stamp() -> Option<String> {
+    identity::file(&env::current_exe().ok()?)
+}
+
+// Publication is stricter than admission to the memo. Also fence paths
+// which cannot be memoized, including proxies selected through PATH.
+pub(crate) fn tool_stamp(root: &Path) -> Option<String> {
+    let mut stamps = Vec::new();
+    for (key, name) in [("CARGO", "cargo"), ("RUSTC", "rustc")] {
+        let mut tool = std::path::PathBuf::from(env::var_os(key).unwrap_or_else(|| name.into()));
+        if cfg!(windows) && tool.extension().is_none() {
+            tool.set_extension("exe");
+        }
+        let selected = if tool.components().count() > 1 {
+            root.join(tool)
+        } else {
+            env::split_paths(&env::var_os("PATH")?)
+                .map(|dir| root.join(dir).join(&tool))
+                .find(|p| {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        p.metadata()
+                            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                    }
+                    #[cfg(not(unix))]
+                    p.is_file()
+                })?
+        };
+        let actual = selected.canonicalize().ok()?;
+        stamps.push((
+            digest(selected.as_os_str().as_encoded_bytes()),
+            identity::file(&actual)?,
+        ));
+    }
+    Some(digest(
+        serde_json::to_vec(&(stamps, identity::tools())).ok()?,
+    ))
 }
 
 impl Run {
@@ -190,7 +229,7 @@ impl Run {
     pub fn bind(&mut self, o: &Options, p: &Project, serving: bool) {
         self.next["root"] = json!(digest(p.root.as_os_str().as_encoded_bytes()));
         let start = Instant::now();
-        self.exe = env::current_exe().ok().and_then(|p| identity::file(&p));
+        self.exe = image_stamp();
         self.guard = if serving && enabled("tools") {
             tool_key(o, p)
         } else {
@@ -210,8 +249,8 @@ impl Run {
 
     pub fn validate(&mut self, o: &Options, p: &Project) -> Result<()> {
         let start = Instant::now();
-        let ok = self.exe == env::current_exe().ok().and_then(|x| identity::file(&x))
-            && (self.guard.is_none() || self.guard == tool_key(o, p));
+        let ok =
+            self.exe == image_stamp() && (self.guard.is_none() || self.guard == tool_key(o, p));
         self.revalidate += elapsed(start);
         if ok {
             Ok(())

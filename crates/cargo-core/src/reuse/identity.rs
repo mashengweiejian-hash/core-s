@@ -10,7 +10,7 @@ use std::{
 #[cfg(unix)]
 fn token(_: &Path, m: &fs::Metadata) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
-    // ctime is the kernel change counter, independent of restored mtimes.
+    // ctime tracks inode changes independently of a caller-restored mtime.
     Some(format!(
         "{}:{}:{}:{}:{}:{}:{}",
         m.dev(),
@@ -148,7 +148,8 @@ pub(crate) fn tools() -> Option<String> {
         return None;
     }
     let mut files = BTreeMap::new();
-    for p in [&cargo, &rustc] {
+    let manifest = sys.join("lib/rustlib/multirust-channel-manifest.toml");
+    for p in [&cargo, &rustc, &manifest] {
         files.insert(p.clone(), file(p)?);
     }
     // Include dynamically loaded compiler components, not just the rustc stub.

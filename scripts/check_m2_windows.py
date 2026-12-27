@@ -161,8 +161,6 @@ def summarize(case, samples):
 
 def windows_controls(base, cli, mode):
     """All fault injection stays in the private, instrumented copy."""
-    from unittest.mock import patch
-    from check_native import windows_dispatch
     from e2e import stage
     from session_client import Client
 
@@ -230,8 +228,26 @@ def windows_controls(base, cli, mode):
     extended = Path("\\\\?\\" + str(folder))
     extended.mkdir(parents=True)
     try:
-        with patch.dict(os.environ, PATH=env["PATH"]):
-            windows_dispatch(extended)
+        # Name the image explicitly for CreateProcessW. Parsing argv[0] out
+        # of a command line alone is subject to the MAX_PATH module limit.
+        wrapper = extended / "core-rustc.exe"
+        shutil.copy2(cli, wrapper)
+        assert len(str(wrapper)) > 260 and sha(wrapper.read_bytes()) == sha(cli.read_bytes())
+        driver = Path(shutil.which("rustc.exe", path=env["PATH"])).absolute()
+        run_env = dict(env, CORE_S_WRAPPER_DRIVER=str(driver), RUSTC=str(driver))
+
+        def dispatch(*args):
+            return subprocess.run([wrapper, *args], executable=str(wrapper),
+                                  env=run_env, capture_output=True, timeout=30)
+
+        for args, ok in [(["--print", "cfg", "--cfg", 'witness="a b 测试"'], True),
+                         (["--not-a-core-flag"], False)]:
+            direct = subprocess.run([driver, *args], env=run_env, capture_output=True, timeout=30)
+            via = dispatch(driver, *args)
+            assert (direct.returncode == 0) == ok
+            assert (direct.returncode, direct.stdout, direct.stderr) == (via.returncode, via.stdout, via.stderr)
+        wrong = dispatch(extended / "other.exe")
+        assert wrong.returncode == 3 and not wrong.stdout
     finally:
         shutil.rmtree(extended)
     print("Windows controls", mode, "unicode + spaces, pinned writer, interrupted slot,",

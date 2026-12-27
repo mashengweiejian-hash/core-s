@@ -7,46 +7,20 @@ use core_verify::storage;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
-    env, fs, io,
+    fs, io,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
 
 // Bind the server to the executable selected at launch. A rebuild at
 // the same path must not silently change the worker between requests.
-// This fence supplements (never replaces) the full per-check CLI hash.
-#[derive(PartialEq)]
-struct Image {
-    path: PathBuf,
-    length: u64,
-    modified: std::time::SystemTime,
-    #[cfg(unix)]
-    inode: (u64, u64, i64, i64),
-    #[cfg(windows)]
-    created: std::time::SystemTime,
-}
-
-fn image() -> Option<Image> {
-    #[cfg(unix)]
-    use std::os::unix::fs::MetadataExt;
-    let path = env::current_exe().ok()?;
-    let m = fs::metadata(&path).ok()?;
-    Some(Image {
-        path,
-        length: m.len(),
-        modified: m.modified().ok()?,
-        #[cfg(unix)]
-        inode: (m.dev(), m.ino(), m.ctime(), m.ctime_nsec()),
-        #[cfg(windows)]
-        created: m.created().ok()?,
-    })
-}
-
+// Compare the same OS identity as the worker, including Windows volume,
+// file id and change time. If it cannot be established, fail closed.
 pub fn same_image() -> bool {
-    static ORIGINAL: std::sync::OnceLock<Option<Image>> = std::sync::OnceLock::new();
+    static ORIGINAL: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     static CHANGED: AtomicBool = AtomicBool::new(false);
-    let first = ORIGINAL.get_or_init(image);
-    if first.is_none() || first != &image() {
+    let first = ORIGINAL.get_or_init(crate::reuse::image_stamp);
+    if first.is_none() || first != &crate::reuse::image_stamp() {
         CHANGED.store(true, Ordering::Release);
     }
     !CHANGED.load(Ordering::Acquire)
@@ -116,10 +90,8 @@ pub fn stamp(root: &Path, stop: &AtomicBool) -> Result<String, i32> {
     }
     let mut files = BTreeMap::new();
     collect(root, root, &mut files, 0, stop)?;
-    let home = env::var_os("CARGO_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|s| PathBuf::from(s).join(".cargo")));
-    for base in root.ancestors().map(|p| p.join(".cargo")).chain(home) {
+    let home = crate::reuse::cargo_home(root).ok_or(STALE)?;
+    for base in root.ancestors().map(|p| p.join(".cargo")).chain([home]) {
         for name in ["config", "config.toml"] {
             let path = base.join(name);
             if storage::regular(&path).map_err(|_| STALE)? {
@@ -136,7 +108,8 @@ pub fn stamp(root: &Path, stop: &AtomicBool) -> Result<String, i32> {
         }
     }
     Ok(digest(
-        serde_json::to_vec(&(files, crate::reuse::tool_stamp())).map_err(|_| STALE)?,
+        serde_json::to_vec(&(files, crate::reuse::tool_stamp(root).ok_or(STALE)?))
+            .map_err(|_| STALE)?,
     ))
 }
 

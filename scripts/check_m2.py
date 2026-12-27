@@ -256,15 +256,17 @@ fn main() {
     with Client(base, proxy) as c:
         ws = c.open(app)
         a = check(app, proxy, c, ws)
+        prior = a
         for index in (1, 0):
-            c.invalidate(ws)
             new = tools / "next"
             new.write_bytes(versions[index])
             new.chmod(0o700)
             os.utime(new, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
             os.replace(new, current)
             assert current.stat().st_mtime_ns == stamp.st_mtime_ns
-            doc = check(app, proxy, c, ws)
+            stale(c, ws.scope, prior["snapshot"], ROOT)
+            c.invalidate(ws)
+            prior = doc = check(app, proxy, c, ws)
             if index:
                 assert doc["snapshot"] != a["snapshot"]
                 b = doc
@@ -340,6 +342,10 @@ def races(base, app, env):
         trace("race-" + phase)
         with gate(base, env, phase) as (client, reached, arm):
             ws = client.open(app)
+            marker = arm.read_bytes()
+            arm.unlink()
+            check(app, env, client, ws)
+            arm.write_bytes(marker)
             key = client.begin(ws)
             reached()
             if phase == "compile":
@@ -358,7 +364,7 @@ def races(base, app, env):
             client.invalidate(ws)
             restored = check(app, env, client, ws)
             assert restored["snapshot"] != c_snapshot
-        assert client.counters["published"] == 2
+        assert client.counters["published"] == 3
         TOTAL["race_refusals"] += 1
 
 
