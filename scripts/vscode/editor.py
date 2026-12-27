@@ -10,11 +10,13 @@ import shutil
 import sqlite3
 import subprocess as sp
 import sys
+import time
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
 import package
+import shutdown
 from processes import Tracker
 
 HERE = Path(__file__).resolve().parent
@@ -218,10 +220,12 @@ def exercise(base, bundle):
         "telemetry.telemetryLevel": "off", "chat.disableAIFeatures": True,
         "extensions.autoUpdate": False, "extensions.autoCheckUpdates": False,
         "update.mode": "none", "window.restoreWindows": "none", "workbench.startupEditor": "none",
-        "git.enabled": False, "files.eol": "\n", "files.autoSave": "off", "files.trimFinalNewlines": False,
+        "window.confirmBeforeClose": "never", "git.enabled": False, "files.eol": "\n", "files.autoSave": "off", "files.trimFinalNewlines": False,
     }
     common = [binary, *flags, "--skip-welcome", "--skip-release-notes", "--disable-gpu",
               "--disable-crash-reporter", "--password-store=basic", "--use-inmemory-secretstorage"]
+    if MAC:
+        common.extend(["--log", "trace"])
     # Only the hosted, disposable xvfb runner. Do not change host settings
     # or pass test flags to a user installation.
     if HOST == "linux" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
@@ -241,15 +245,12 @@ def exercise(base, bundle):
         before = tree(public, root, writable)
         extra = ["--disable-extension", EXT] if phase == "disabled" else []
         with (ctl / (phase + ".log")).open("xb") as log:
+            started = time.time_ns()
             proc = sp.Popen([*common, *extra, root], cwd=base, env=env, stdout=log, stderr=log,
                             start_new_session=not WINDOWS)
             with Tracker(proc.pid) as tracker:
-                try:
-                    rc = proc.wait(timeout=345 if writable else 95)
-                except sp.TimeoutExpired:
-                    proc.terminate()
-                    proc.wait(timeout=15)
-                    raise RuntimeError("EDITOR_TIMEOUT") from None
+                rc = shutdown.wait(proc, tracker, binary, ctl, phase, data, bundle,
+                                   345 if writable else 95, started)
         pids = []
         for key in ([phase, "reload"] if writable else [phase]):
             path = ctl / (key + ".json")

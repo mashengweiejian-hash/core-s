@@ -333,6 +333,9 @@ async function drive() {
         result.trusted = workspace.isTrusted;
         result.observed = lastState?.();
     }
+    // Let the native app finish its first window startup before asking it
+    // to quit. The enclosing host deadline includes this settling interval.
+    if (process.platform === 'darwin' && phase !== 'edit') await delay(2500);
     result.pids = [...pids];
     fs.writeFileSync(out, JSON.stringify(result), { flag: 'wx', mode: 0o600 });
     await commands.executeCommand(result.ok && phase === 'edit' ? 'workbench.action.reloadWindow' : 'workbench.action.quit');
