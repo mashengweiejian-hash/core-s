@@ -21,6 +21,11 @@ const reasons = {
     RESTRICTED: 'Workspace access is restricted. No current proof.'
 };
 
+function trusted() {
+    // A disabled Workspace Trust feature is not an affirmative decision.
+    return workspace.isTrusted && workspace.getConfiguration('security.workspace.trust').get('enabled') === true;
+}
+
 function configured() {
     return workspace.getConfiguration('coreS').inspect('executable')?.globalValue;
 }
@@ -45,7 +50,7 @@ function activate(context) {
 
     function state(uri) {
         const f = folder(uri);
-        const status = !workspace.isTrusted || revoked ? 'RESTRICTED' : (f?.status || fallback);
+        const status = !trusted() || revoked ? 'RESTRICTED' : (f?.status || fallback);
         const doc = f?.docs.get(url(uri));
         return { status, text: label(status), pid: client?.pid, version: doc?.version,
             epoch: f?.epoch, generation: f?.generation, snapshot: terminal.has(status) ? f?.snapshot : null };
@@ -56,7 +61,8 @@ function activate(context) {
         if (!uri || !folder(uri) || !uri.fsPath.endsWith('.rs')) return bar.hide();
         const s = state(uri);
         bar.text = s.text;
-        bar.tooltip = reasons[s.status] || 'Evidence for this saved workspace only · L1 · rules v0.6';
+        bar.tooltip = reasons[s.status] || (terminal.has(s.status)
+            ? 'Saved workspace only · L1 · rules v0.6' : 'No current proof. Save all related documents.');
         bar.show();
     }
 
@@ -96,14 +102,14 @@ function activate(context) {
 
     function sync(method, doc) {
         const f = folder(doc.uri);
-        if (!f?.ready || !client || !workspace.isTrusted || !/(?:\.rs|[\\/](?:Cargo\.toml|Cargo\.lock|rust-toolchain(?:\.toml)?|config(?:\.toml)?))$/i.test(doc.uri.fsPath)) return;
+        if (!f?.ready || !client || !trusted() || !/(?:\.rs|[\\/](?:Cargo\.toml|Cargo\.lock|rust-toolchain(?:\.toml)?|config(?:\.toml)?))$/i.test(doc.uri.fsPath)) return;
         const prior = f.docs.get(url(doc.uri));
         if (method === 'didOpen' ? prior : prior !== doc) return;
         transmit(f, method, doc);
     }
 
     function current(f, token) {
-        return !!client && workspace.isTrusted && !revoked && token && f.token === token &&
+        return !!client && trusted() && !revoked && token && f.token === token &&
             token.client === client && token.revision === f.revision &&
             [...f.docs.values()].every(d => !d.isDirty && !d.isClosed &&
                 token.versions[path.relative(f.path, d.uri.fsPath).split(path.sep).join('/')] === d.version);
@@ -131,8 +137,11 @@ function activate(context) {
             }
             return;
         }
-        if (!terminal.has(p.status)) return clear(f, p.status);
-        if (f.status !== 'CHECKING' || !p.snapshot || !p.versions ||
+        if (!terminal.has(p.status)) {
+            f.checking = p.status === 'CHECKING' ? p.generation : null;
+            return clear(f, p.status);
+        }
+        if (f.status !== 'CHECKING' || f.checking !== p.generation || !p.snapshot || !p.versions ||
             Object.keys(p.versions).length !== f.docs.size) return clear(f, 'STALE');
         f.token = { client, revision: f.revision, versions: p.versions };
         if (!current(f, f.token)) return clear(f, 'STALE');
@@ -202,6 +211,8 @@ function activate(context) {
     async function choose(method) {
         const editor = window.activeTextEditor;
         if (!editor) return;
+        const f = folder(editor.document.uri);
+        const token = f?.token;
         const result = await lookup(editor.document.uri, editor.selection.active, method);
         if (!result) return window.showInformationMessage('Core S: no current, uniquely located result here.');
         const choices = [];
@@ -210,8 +221,7 @@ function activate(context) {
                 label: item.symbol, description: [group, item.reason].filter(Boolean).join(' · '), item
             });
         }
-        const f = folder(editor.document.uri);
-        if (!f || !current(f, f.token)) return;
+        if (!f || !current(f, token) || editor !== window.activeTextEditor) return;
         f.picker?.cancel();
         const picker = f.picker = new vscode.CancellationTokenSource();
         let pick;
@@ -245,15 +255,16 @@ function activate(context) {
         for (const r of folders) roots.set(url(r.uri), { uri: url(r.uri), name: r.name, path: r.uri.fsPath,
             docs: new Map(), shown: new Set(), revision: 0, generation: 0, status: 'RESTRICTED' });
         render();
-        if (!workspace.isTrusted || revoked) return;
-        const allowed = uri => ticket === lifecycle && workspace.isTrusted && !revoked && roots.has(uri);
+        if (!trusted() || revoked) return;
+        if (!configured()) return drop('UNAVAILABLE');
+        const allowed = uri => ticket === lifecycle && trusted() && !revoked && roots.has(uri);
         function failed(code) {
             if (ticket !== lifecycle) return;
             drop(code);
             window.showWarningMessage('Core S: ' + reasons[code]);
         }
         const conn = new Client(configured(), [...roots.values()], (method, params) => {
-            if (ticket !== lifecycle || conn !== client || !workspace.isTrusted || revoked) return;
+            if (ticket !== lifecycle || conn !== client || !trusted() || revoked) return;
             if (method === 'core/status') status(params);
             else publish(params);
         }, failed);
@@ -266,7 +277,8 @@ function activate(context) {
     watch(workspace.onDidGrantWorkspaceTrust(restart));
     watch(workspace.onDidChangeWorkspaceFolders(restart));
     watch(workspace.onDidChangeConfiguration(e => {
-        if (e.affectsConfiguration('coreS.executable')) return restart();
+        if (e.affectsConfiguration('coreS.executable') ||
+            e.affectsConfiguration('security.workspace.trust.enabled')) return restart();
     }));
     watch(workspace.onDidOpenTextDocument(doc => sync('didOpen', doc)));
     watch(workspace.onDidChangeTextDocument(e => {

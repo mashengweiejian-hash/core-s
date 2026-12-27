@@ -316,6 +316,7 @@ async function drive() {
                 }, 'LIMITED_STATE');
                 await delay(400);
                 check(!s.snapshot && s.text && api.state(uri).status === status, 'LIMITED_DISPLAY');
+                if (phase === 'restricted') check(!workspace.isTrusted, 'AUTHORITY_CHANGED');
                 if (!result.trusted) check(!s.pid, 'UNTRUSTED_PROCESS');
                 check(!diagnostics(uri).length, 'LIMITED_DIAGNOSTICS');
                 check(!(await hover(uri, range(doc, 'enqueue').start)).includes('Evidence: L1'), 'LIMITED_HOVER');
