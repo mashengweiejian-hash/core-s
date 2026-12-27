@@ -130,7 +130,18 @@ impl<'a> View<'a> {
             .filter(|d| d["source"] == "core" && contains(&d["span"]) == Some(true));
         let hit = matches.next()?;
         let id = hit["symbol"].as_str()?;
-        (rows.contains_key(id) && matches.next().is_none()).then_some((id, &hit["span"]))
+        if matches.next().is_some() || !rows.contains_key(id) {
+            return None;
+        }
+        // At the failing call site, ask who reaches the innermost observed
+        // local frame. Do not skip an unknown edge to reach a later frame.
+        if method == "core/impact" {
+            let owner = stack(rows, hit)
+                .map_while(|label| definition(rows, label))
+                .last()?;
+            return Some((owner, &hit["span"]));
+        }
+        Some((id, &hit["span"]))
     }
 }
 

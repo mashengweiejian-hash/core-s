@@ -29,7 +29,7 @@ jobs:
       - name: Check links and select affected crates and consumers
         id: paths
         env:
-          BASE_SHA: ${{ github.ref == 'refs/heads/dev/v0.7-m3' && startsWith(github.event.head_commit.message, 'verify(m3):') && 'bdb05978b1c81d2dd108d39c38abded03774fda3' || github.ref == 'refs/heads/dev/v0.7-m2' && startsWith(github.event.head_commit.message, 'measure(m2):') && '847eb6237207f3ab954ceb9f5d049e930e7ca938' || github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.ref == 'refs/heads/dev/v0.7-m4' && startsWith(github.event.head_commit.message, 'verify(m4):') && '64d7bad7d0ff5e8d7e184c897e7ec0365ea3f87b' || github.ref == 'refs/heads/dev/v0.7-m3' && startsWith(github.event.head_commit.message, 'verify(m3):') && 'bdb05978b1c81d2dd108d39c38abded03774fda3' || github.ref == 'refs/heads/dev/v0.7-m2' && startsWith(github.event.head_commit.message, 'measure(m2):') && '847eb6237207f3ab954ceb9f5d049e930e7ca938' || github.event.pull_request.base.sha || github.event.before }}
         run: python3 -B scripts/fast_ci.py plan
 
   fast:
@@ -50,11 +50,16 @@ jobs:
         with:
           persist-credentials: false
       - name: Run selected fast gate
-        if: runner.os != 'Windows' || (matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse' && matrix.task != 'parity' && matrix.task != 'm5diff' && matrix.task != 'lsp')
+        if: runner.os != 'Windows' || (matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse' && matrix.task != 'parity' && matrix.task != 'm5diff' && matrix.task != 'lsp' && matrix.task != 'vscode')
         shell: bash
-        run: '"$PY" -B scripts/fast_ci.py "$TASK"'
+        run: |
+          if [[ "$TASK" == "vscode" ]]; then
+            xvfb-run -a "$PY" -Bu scripts/fast_ci.py "$TASK"
+          else
+            "$PY" -B scripts/fast_ci.py "$TASK"
+          fi
       - name: Run Git or session checks with the native linker in the isolated test account
-        if: runner.os == 'Windows' && (matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse' || matrix.task == 'parity' || matrix.task == 'm5diff' || matrix.task == 'lsp')
+        if: runner.os == 'Windows' && (matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse' || matrix.task == 'parity' || matrix.task == 'm5diff' || matrix.task == 'lsp' || matrix.task == 'vscode')
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -66,6 +71,18 @@ jobs:
           $env:PATH = "$bin;" + $env:PATH
           if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
           & python -Bu scripts/fast_ci.py $env:TASK
+
+      - name: Retain verified public editor bundle and aggregate receipts
+        if: matrix.task == 'vscode' && github.event_name == 'push' && github.ref == 'refs/heads/dev/v0.7-m4'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: g4-${{ runner.os }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            target/g4/core-s-0.7.0.vsix
+            target/g4/SHA256SUMS
+            target/g4/receipt.json
 
   release-bundle:
     if: >-

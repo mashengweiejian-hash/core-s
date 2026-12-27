@@ -11,7 +11,7 @@ from urllib.parse import unquote
 from ci import ROOT, call
 
 # Full development checks only, using the same public inputs as the fast lanes.
-DEVELOPMENT = os.environ.get("GITHUB_REF") in ("refs/heads/dev/v0.7-m2", "refs/heads/dev/v0.7-m3") and os.environ.get("GITHUB_EVENT_NAME") == "push"
+DEVELOPMENT = os.environ.get("GITHUB_REF") in ("refs/heads/dev/v0.7-m2", "refs/heads/dev/v0.7-m3", "refs/heads/dev/v0.7-m4") and os.environ.get("GITHUB_EVENT_NAME") == "push"
 
 
 def output(*cmd):
@@ -50,6 +50,8 @@ def select(files, packages):
             jobs.add("reuse")
         elif path.startswith("scripts/v05/"):
             jobs.add("pilot")
+        elif path.startswith(("editors/vscode/", "scripts/vscode/")):
+            jobs.add("vscode")
         elif path.endswith(".md") or path.startswith("docs/"):
             continue
         elif path.startswith(("crates/core-engine/tests/fixtures/", "crates/core-engine/tests/bindings/",
@@ -100,6 +102,9 @@ def select(files, packages):
         jobs.update(("contracts", "diff"))
     if "cargo-core" in touched or "scripts/fast_ci.py" in (files or []):
         jobs.update(("session", "lsp", "reuse"))
+    if broad or any(path.startswith(("crates/cargo-core/src/serve/lsp/", "scripts/fast_ci.py",
+                                     ".github/workflows/ci.yml")) for path in files or []):
+        jobs.add("vscode")
     return sorted(jobs), sorted(touched)
 
 
@@ -107,6 +112,8 @@ def check_selection(packages):
     # Fail closed if the expected reverse edges or fixture-only path disappear.
     for changed_path, want, dependents in [
         ("docs/build.md", set(), set()),
+        ("editors/vscode/client.js", {"vscode"}, set()),
+        ("scripts/vscode/driver.js", {"vscode"}, set()),
         ("scripts/check_lsp.py", {"lsp"}, set()),
         ("scripts/check_m2.py", {"reuse"}, set()),
         ("scripts/check_session.py", {"session"}, set()),
@@ -202,7 +209,7 @@ def run(task):
         return call("cargo", "fmt", "--all", "--check")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         call("cargo", "fetch", "--locked")
-        if task in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff"):
+        if task in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff", "vscode"):
             call("cargo", "fetch", "--locked", cwd=ROOT / "examples/starter")
     os.environ["CARGO_NET_OFFLINE"] = "true"
     if task == "contracts":
@@ -212,11 +219,19 @@ def run(task):
             call("cargo", "clippy", "--workspace", "--all-targets", "--frozen", "--", "-D", "warnings")
             return call("cargo", "test", "--workspace", "--frozen")
         return rust()
-    if task not in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff"):
+    if task not in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff", "vscode"):
         raise ValueError(task)
     call("cargo", "build", "--locked", "-p", "cargo-core")
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
+    if task == "vscode":
+        call("rustc", "-vV")
+        call("cargo", "-V")
+        for name in ("client", "extension"):
+            call("node", "--check", "editors/vscode/" + name + ".js")
+        call("node", "--check", "scripts/vscode/driver.js")
+        call(sys.executable, "-B", "scripts/vscode/package.py", "--out", target / "g4")
+        return call(sys.executable, "-Bu", "scripts/vscode/editor.py", "--bundle", target / "g4")
     if task == "lsp":
         return call(sys.executable, "-Bu", "scripts/check_lsp.py", "--debug")
     if task == "reuse":

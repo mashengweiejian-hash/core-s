@@ -23,6 +23,9 @@ pub(super) struct Folder {
     docs: BTreeMap<PathBuf, Doc>,
     pub(super) unresolved: BTreeSet<String>,
     displayed: BTreeSet<String>,
+    // Opaque client-side edit fence. It can only restrict display, never
+    // grant permission, identify a proof or affect a cache key.
+    client_revision: Option<u64>,
     generation: u64,
     due: Option<Instant>,
     checking: bool,
@@ -40,6 +43,7 @@ impl Folder {
             unresolved: BTreeSet::new(),
             displayed: BTreeSet::new(),
             generation: 0,
+            client_revision: None,
             due: None,
             checking: false,
             poll: None,
@@ -70,11 +74,12 @@ impl Folder {
         snapshot: Value,
         reasons: Value,
     ) -> io::Result<()> {
-        peer.notify(
-            "core/status",
-            json!({"uri":self.uri,"generation":self.generation,"epoch":peer.session.epoch,
-            "status":status,"snapshot":snapshot,"versions":self.versions(),"reasons":reasons}),
-        )
+        let mut body = json!({"uri":self.uri,"generation":self.generation,"epoch":peer.session.epoch,
+            "status":status,"snapshot":snapshot,"versions":self.versions(),"reasons":reasons});
+        if let Some(revision) = self.client_revision {
+            body["coreRevision"] = json!(revision);
+        }
+        peer.notify("core/status", body)
     }
 
     fn diagnostics(&self, peer: &mut Peer, uri: &str, list: Vec<Value>) -> io::Result<()> {
@@ -168,6 +173,7 @@ impl Folder {
         method: &str,
         p: &Value,
     ) -> io::Result<()> {
+        self.client_revision = p["coreRevision"].as_u64();
         let id = &p["textDocument"];
         if method == "textDocument/didClose" {
             self.unresolved.remove(id["uri"].as_str().unwrap_or(""));

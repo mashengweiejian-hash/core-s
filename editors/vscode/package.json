@@ -1,0 +1,42 @@
+{
+  "name": "core-s",
+  "publisher": "core-s",
+  "displayName": "Core S",
+  "description": "Check Rust contracts on save and navigate current evidence with a trusted local Core S CLI.",
+  "version": "0.7.0",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "extensionKind": ["ui"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Core S stays restricted. Trust the folder before starting any tools.",
+      "restrictedConfigurations": ["coreS.executable"]
+    }
+  },
+  "contributes": {
+    "configuration": {
+      "title": "Core S",
+      "properties": {
+        "coreS.executable": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path to your trusted cargo-core executable outside the workspace. Leave empty to keep checks off."
+        }
+      }
+    },
+    "commands": [
+      {"command": "coreS.witness", "title": "Show Contract Witness", "category": "Core S"},
+      {"command": "coreS.impact", "title": "Show Affected Entrypoints", "category": "Core S"},
+      {"command": "coreS.restart", "title": "Restart Language Server", "category": "Core S"},
+      {"command": "coreS.revoke", "title": "Revoke Core S Trust", "category": "Core S"}
+    ]
+  }
+}

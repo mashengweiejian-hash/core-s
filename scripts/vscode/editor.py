@@ -1,0 +1,271 @@
+"""G4 real local VS Code host. Only public fixtures and temporary profiles."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import sqlite3
+import subprocess as sp
+import sys
+from tempfile import TemporaryDirectory
+from urllib.parse import unquote, urlsplit
+from zipfile import ZipFile
+
+import package
+from processes import Tracker
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from e2e import stage
+
+HOST = sys.platform
+WINDOWS = HOST == "win32"
+MAC = HOST == "darwin"
+SUFFIX = ".exe" if WINDOWS else ""
+EXT = "core-s.core-s"
+CANDIDATE = "core-s-0.7.0.vsix"
+FIX = HERE.parents[1] / "crates/core-engine/tests"
+
+
+def require(condition, code):
+    if not condition:
+        raise RuntimeError(code)
+
+
+def sha(file):
+    h = hashlib.sha256()
+    with file.open("rb") as f:
+        for data in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(data)
+    return h.hexdigest()
+
+
+def run(command, *, env=None, timeout=120):
+    p = sp.run(command, env=env, timeout=timeout, capture_output=True)
+    require(p.returncode == 0, "PROCESS_" + Path(command[0]).stem + "_" + str(p.returncode))
+    return p.stdout.decode("utf-8", "replace").strip()
+
+
+def editor(base):
+    key = {"win32": "win32-x64-archive", "linux": "linux-x64", "darwin": "darwin-arm64"}[HOST]
+    require(platform.machine().lower() in (["arm64"] if MAC else ["amd64", "x86_64"]), "ARCH")
+    pin = json.loads((HERE / "editor.json").read_bytes())[key]
+    archive = base / pin["url"].rsplit("/", 1)[1]
+    print("G4 obtaining pinned desktop", key, pin["name"], flush=True)
+    run(["curl", "--fail", "--location", "--silent", "--show-error", "--retry", "2",
+         "--max-time", "140", "-o", archive, pin["url"]], timeout=310)
+    require(sha(archive) == pin["sha256hash"], "EDITOR_DIGEST")
+    if MAC:
+        run(["ditto", "-x", "-k", archive, base])
+        contents = base / "Visual Studio Code.app/Contents"
+        binary, resources = contents / "MacOS/Electron", contents / "Resources/app"
+    elif WINDOWS:
+        with ZipFile(archive) as z:
+            z.extractall(base)
+        binary, resources = base / "Code.exe", base / "resources/app"
+    else:
+        run(["tar", "-xzf", archive, "-C", base])
+        binary, resources = base / "VSCode-linux-x64/code", base / "VSCode-linux-x64/resources/app"
+    require(binary.is_file() and json.loads((resources / "product.json").read_bytes())["commit"]
+            == pin["version"], "EDITOR_BUILD")
+    return binary, resources / "out/cli.js", pin
+
+
+def driver(base):
+    # Test-only extension, installed locally just like the product.
+    pkg = dict(name="g4-driver", publisher="core-s-tests", displayName="G4 isolated test",
+               version="0.0.1", description="Exercise a public fixture", categories=["Other"],
+               main="./driver.js", engines={"vscode": "^1.85.0"}, extensionKind=["ui"],
+               activationEvents=["onStartupFinished"],
+               capabilities={"untrustedWorkspaces": {"supported": True}})
+    file = base / "driver.vsix"
+    with ZipFile(file, "x") as z:
+        z.writestr(package.MANIFEST, package.manifest(pkg))
+        z.writestr(package.TYPES, package.types())
+        z.writestr("extension/package.json", json.dumps(pkg))
+        z.writestr("extension/README.md", pkg["description"])
+        z.write(package.SOURCE / "LICENSE", "extension/LICENSE")
+        z.write(HERE / "driver.js", "extension/driver.js")
+    return file
+
+
+def controls(base):
+    native = (FIX / "contracts/native.rs").read_text(encoding="utf8")
+    samples = {}
+    control = []
+    for key, case in (("good", "enqueue"), ("bad", "unguarded"), ("dynamic", "dynamic-helper")):
+        text = (FIX / "fixtures/capacity" / case / "input.rs").read_text(encoding="utf8")
+        samples[key] = text
+        if key != "dynamic":
+            witness = native.split('"capacity/' + case + '" => {', 1)[1].split('r#"', 1)[1].split('"#', 1)[0]
+            body = "\n".join(line for line in text.splitlines() if not line.startswith("#[core_contracts"))
+            control.append("mod " + key + " {\n" + body + "\npub fn test() {" + witness + "}\n}")
+    samples["both"] = (samples["dynamic"] + "\n#[core_contracts::contract(no_alloc)]\n"
+                       "fn independent(v: &mut Vec<u8>) { v.push(9); }\n")
+    path = base / "capacity.rs"
+    path.write_text("\n".join(control) + "\nfn main() { good::test(); bad::test(); }", encoding="utf8")
+    exe = base / ("capacity" + SUFFIX)
+    run(["rustc", "--edition=2021", path, "-o", exe])
+    run([exe])
+    return samples
+
+
+def user_grant(shared, root):
+    # Pre-authorize ONLY the public test root in the stopped disposable host.
+    # Do not disable Workspace Trust or touch a personal trust store.
+    db = shared / "sharedStorage/state.vscdb"
+    require(db.is_file() and db.resolve() == db and db.stat().st_nlink == 1, "NO_ISOLATED_STORE")
+    key = "content.trust.model.key"
+    uri = dict(scheme="file", path=unquote(urlsplit(root.as_uri()).path))
+    grant = {"uriTrustInfo": [{"uri": uri, "trusted": True}]}
+    conn = sqlite3.connect(db)
+    try:
+        with conn:
+            prior = conn.execute("SELECT value FROM ItemTable WHERE key=?", (key,)).fetchone()
+            require(not prior or not json.loads(prior[0]).get("uriTrustInfo"), "NOT_EMPTY")
+            conn.execute("INSERT OR REPLACE INTO ItemTable (key,value) VALUES (?,?)",
+                         (key, json.dumps(grant).encode()))
+    finally:
+        conn.close()
+
+
+def tree(public, root, writable):
+    # The only authorized editor writes are recorded changes to lib.rs and
+    # build/cache output in the test target. Include empty directories.
+    result = {}
+    for p in public.rglob("*"):
+        if writable and ((root / "target") in (p, *p.parents) or p == root / "src/lib.rs"):
+            continue
+        require(not p.is_symlink(), "UNEXPECTED_LINK")
+        result[p.relative_to(public)] = (p.stat().st_mtime_ns, sha(p)) if p.is_file() else None
+    return result
+
+
+def exercise(base, bundle):
+    product = bundle / CANDIDATE
+    digest = sha(product)
+    require((bundle / "SHA256SUMS").read_text().strip().split() == [digest, CANDIDATE], "VSIX_DIGEST")
+    package.verify(product.read_bytes(), package.metadata(), reproduce=False)
+    cli = Path(shutil.which("cargo-core")).resolve(strict=True)
+    version = run([cli, "core", "--version"])
+    require("0.6.0" in version and "v0.6" in version, "CLI_ID")
+    report = dict(host=HOST, cli=version, cli_sha256=sha(cli), vsix=digest, phases=[], exits=[])
+    binary, js, pin = editor(base)
+    report.update(editor=pin["name"], commit=pin["version"], editor_sha256=pin["sha256hash"])
+    data, ext, shared, home, ctl, fake = [base / name for name in
+                                         ("profile", "extensions", "shared", "home", "control", "probe")]
+    for path in (data, ext, shared, home, ctl, fake):
+        path.mkdir(mode=0o700)
+    user = data / "User"
+    user.mkdir()
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith(("VSCODE_", "ELECTRON_", "GITHUB_", "ACTIONS_"))
+           and k.upper() not in ("CARGO_TARGET_DIR", "NODE_OPTIONS", "NODE_PATH")}
+    env.update(HOME=str(home), USERPROFILE=str(home), CFFIXED_USER_HOME=str(home),
+               XDG_CONFIG_HOME=str(home / "config"), XDG_CACHE_HOME=str(home / "cache"),
+               XDG_DATA_HOME=str(home / "data"), CORE_G4=str(ctl),
+               CARGO_HOME=os.environ.get("CARGO_HOME", str(Path.home() / ".cargo")),
+               RUSTUP_HOME=os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")),
+               CARGO_NET_OFFLINE="true", RUSTUP_TOOLCHAIN="stable",
+               RUSTC=run(["rustup", "which", "--toolchain", "stable", "rustc"]),
+               CARGO=run(["rustup", "which", "--toolchain", "stable", "cargo"]))
+    if WINDOWS:
+        env.update(APPDATA=str(home / "AppData/Roaming"), LOCALAPPDATA=str(home / "AppData/Local"))
+    flags = ["--user-data-dir", str(data), "--extensions-dir", str(ext), "--shared-data-dir", str(shared),
+             "--disable-telemetry", "--disable-updates"]
+
+    def code(*args):
+        return run([binary, js, *flags, *args], env=dict(env, ELECTRON_RUN_AS_NODE="1"))
+
+    print("G4 isolated install", digest, flush=True)
+    code("--install-extension", product, "--force")
+    code("--install-extension", driver(base), "--force")
+    require(EXT + "@0.7.0" in code("--list-extensions", "--show-versions").splitlines(), "INSTALL")
+    installed = ext / (EXT + "-0.7.0")
+    for name in ("extension.js", "client.js"):
+        require(sha(installed / name) == sha(package.SOURCE / name), "INSTALL_BYTES")
+    fixtures = controls(base)
+    report["capacity"] = {"guarded_calls": 18, "unguarded_growth": 1}
+    canary = fake / cli.name
+    run(["rustc", "--edition=2021", HERE / "incompatible.rs", "-o", canary])
+    marker = ctl / "launched"
+    public = base / "public"
+    root = stage(public, "starter").resolve()
+    src = root / "src/lib.rs"
+    src.write_bytes((fixtures["good"] + "\n").encode())
+    settings = {
+        "security.workspace.trust.enabled": True, "security.workspace.trust.startupPrompt": "never",
+        "telemetry.telemetryLevel": "off", "chat.disableAIFeatures": True,
+        "extensions.autoUpdate": False, "extensions.autoCheckUpdates": False,
+        "update.mode": "none", "window.restoreWindows": "none", "workbench.startupEditor": "none",
+        "git.enabled": False, "files.eol": "\n", "files.autoSave": "off", "files.trimFinalNewlines": False,
+    }
+    common = [binary, *flags, "--skip-welcome", "--skip-release-notes", "--disable-gpu",
+              "--disable-crash-reporter", "--password-store=basic", "--use-inmemory-secretstorage"]
+    for phase in ("restricted", "edit", "incompatible", "disabled", "removed"):
+        print("G4 phase", phase, flush=True)
+        writable = phase == "edit"
+        if writable:
+            require(not marker.exists() and not (root / "target").exists(), "UNTRUSTED_LAUNCH")
+            user_grant(shared, root)
+        if phase == "removed":
+            code("--uninstall-extension", EXT)
+            require(EXT not in code("--list-extensions").splitlines(), "UNINSTALL")
+        settings["coreS.executable"] = str(cli if writable else canary)
+        (user / "settings.json").write_text(json.dumps(settings), encoding="utf8")
+        (ctl / "input.json").write_text(json.dumps(dict(fixtures, phase=phase, root=str(root))), encoding="utf8")
+        before = tree(public, root, writable)
+        extra = ["--disable-extension", EXT] if phase == "disabled" else []
+        with (ctl / (phase + ".log")).open("xb") as log:
+            proc = sp.Popen([*common, *extra, root], cwd=base, env=env, stdout=log, stderr=log,
+                            start_new_session=not WINDOWS)
+            with Tracker(proc.pid) as tracker:
+                try:
+                    rc = proc.wait(timeout=345 if writable else 95)
+                except sp.TimeoutExpired:
+                    proc.terminate()
+                    proc.wait(timeout=15)
+                    raise RuntimeError("EDITOR_TIMEOUT") from None
+        pids = []
+        for key in ([phase, "reload"] if writable else [phase]):
+            path = ctl / (key + ".json")
+            require(path.exists(), "NO_RECEIPT_" + key)
+            receipt = json.loads(path.read_bytes())
+            require(receipt["ok"], f"{key}_{receipt.get('code')}_driver_{receipt.get('line')}")
+            require(receipt["version"] == pin["name"] and receipt["phase"] == key, "EDITOR_ID")
+            pids.extend(receipt["pids"])
+            report["phases"].append(receipt)
+        require(rc == 0, "EDITOR_EXIT")
+        report["exits"].append(dict(phase=phase, exit=rc, **tracker.verify(pids)))
+        require(tree(public, root, writable) == before, "UNAUTHORIZED_WRITE_" + phase)
+        if writable:
+            require(src.read_bytes() == fixtures["good"].encode(), "RESTORE")
+        expected = 0 if phase in ("restricted", "edit") else 1
+        require((len(marker.read_bytes()) if marker.exists() else 0) == expected, "PROBE_COUNT")
+        print("G4 passed", phase, "remaining=0", flush=True)
+    require(sha(cli) == report["cli_sha256"] and sha(product) == digest, "INPUT_CHANGED")
+    report.update(untrusted_launches=0, incompatible_launches=1, unauthorized_writes=0)
+    with (bundle / "receipt.json").open("x", encoding="utf8") as f:
+        json.dump(report, f, sort_keys=True, indent=2)
+    print("G4 totals", pin["name"], digest, "6/6 phases 5/5 clean exits")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--bundle", type=Path, required=True)
+    options = ap.parse_args()
+    if not __debug__:
+        raise SystemExit("checks require Python assertions")
+    try:
+        with TemporaryDirectory(prefix="g4-") as tmp:
+            exercise(Path(tmp).resolve(), options.bundle.resolve(strict=True))
+    except Exception as error:
+        # Never print editor output, launch arguments, local paths or service logs.
+        import traceback
+        frames = traceback.extract_tb(error.__traceback__)
+        where = " ".join(f"{Path(f.filename).name}:{f.lineno}" for f in frames[-4:])
+        import re
+        why = str(error) if re.fullmatch(r"[A-Za-z0-9_ -]{1,100}", str(error)) else type(error).__name__
+        raise SystemExit(f"G4 failed {where} {why}") from None

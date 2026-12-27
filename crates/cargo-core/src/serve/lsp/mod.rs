@@ -144,7 +144,7 @@ impl Editor {
         self.peer.reply(id,Ok(json!({"capabilities":{
             "positionEncoding":encoding,"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":true}},
             "hoverProvider":true,"workspace":{"workspaceFolders":{"supported":true,"changeNotifications":true}},
-            "experimental":{"core":{"trust":"core/requestTrust","status":"core/status","witness":"core/witness","impact":"core/impact"}}
+            "experimental":{"core":{"revision":true,"trust":"core/requestTrust","status":"core/status","witness":"core/witness","impact":"core/impact"}}
         },"serverInfo":{"name":"Core S","version":env!("CARGO_PKG_VERSION")}})))
     }
 

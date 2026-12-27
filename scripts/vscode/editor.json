@@ -1,0 +1,20 @@
+{
+  "darwin-arm64": {
+    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/VSCode-darwin-arm64.zip",
+    "sha256hash": "c802ae7f615d363eb5c1b7e69618b8abf5d7423be6cf513966054431a018e643",
+    "name": "1.151.1",
+    "version": "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d"
+  },
+  "linux-x64": {
+    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/code-stable-x64-1797643138.tar.gz",
+    "sha256hash": "c1deb877948ed2fc6245ed022871e965c75111387ca7a379006008d5386e8255",
+    "name": "1.151.1",
+    "version": "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d"
+  },
+  "win32-x64-archive": {
+    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/VSCode-win32-x64-1.151.1.zip",
+    "sha256hash": "4e6ab3d7468ea9c0aeb743c81a38af44031605be9e410f62d6f830ed5e46d75a",
+    "name": "1.151.1",
+    "version": "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d"
+  }
+}
