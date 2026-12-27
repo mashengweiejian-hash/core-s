@@ -1,0 +1,306 @@
+"""One native RC cost stage. No replay, trimming, network or fallback measurement."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+
+ROOT = Path.cwd().resolve(strict=True)
+sys.path.insert(0, str(ROOT / "scripts"))
+import m2_bench as bench
+from m2_measure import HOST, RULE, RELEASE, Site, output, preflight, require, sha, tools
+
+LOCKS = {
+    "docs/v0.7/GATES.md": "7d55ca1887d6e01ef8f53b29da49c815ac6f1fdd82c8f11a20804e0ac9e1c328",
+    "docs/v0.6/cost/check.py": "5eaade41407d3e5c5f0b8c4015ca5f29ff73b5c733fe856dc2710823cdda973f",
+    "scripts/v05/public.py": "b3c567e8e6a751565dff547f063c79a3ba9d4f862cb75cf01a13ae9f4091abaa",
+    "scripts/m2_measure.py": "a8ce76ddf353904f932f5f0b9dedb6f23ac8eecb284f5760608c33466d7331eb",
+    "scripts/m2_bench.py": "111e259ddc28814176221f06cf579ab37f65bf381855a116564c13af0ac1fa04",
+    "scripts/session_client.py": "284a5218166a6a6b020b43529ec61aa71846cba4a2491984faae5cc8241e0957",
+}
+LIMITS = {
+    "x86_64-unknown-linux-gnu": {"starter": (140, 280), "concrete": (140, 430)},
+    "x86_64-pc-windows-msvc": {"starter": (470, 850), "concrete": (450, 600)},
+    "aarch64-apple-darwin": {"starter": (330, 660), "concrete": (350, 570)},
+}
+ARGS = ["core", "check", "--rules", "v0.6", "--schema", "core.agent.v2",
+        "--json", "--stats", "--preview-stats"]
+POSITION = {"stage": "cost", "phase": "identity"}
+
+
+def digest(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def append(stream, row):
+    stream.write(json.dumps(row, sort_keys=True, allow_nan=False) + "\n")
+    stream.flush()
+
+
+def bind():
+    # Site also binds these paths in each isolated Cargo home. Never rely on PATH shims.
+    for key in ("CARGO_TARGET_DIR", "CORE_SESSION_TEST_BARRIER", "CORE_S_MEASURE", "CORE_S_REUSE",
+                "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_TARGET", "CARGO_BUILD_RUSTC",
+                "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"):
+        os.environ.pop(key, None)
+    os.environ.update(CARGO_NET_OFFLINE="true", RUSTUP_TOOLCHAIN="stable")
+    paths = tools()
+    home = paths["rustc"].parents[3]
+    sysroot = paths["rustc"].parents[1]
+    require(sysroot.name == "stable-" + HOST and
+            (sysroot / "lib/rustlib/multirust-channel-manifest.toml").is_file(),
+            "direct stable host toolchain required")
+    os.environ.update(RUSTUP_HOME=str(home), RUSTC=str(paths["rustc"]), CARGO=str(paths["cargo"]))
+    require(tools() == paths, "toolchain selection changed")
+    return paths
+
+
+def identify(args, paths):
+    require(__debug__ and sys.version_info >= (3, 12) and ROOT == bench.ROOT, "uncontrolled driver")
+    require(RULE == "v0.6" and bench.CASES == ("starter", "concrete")
+            and bench.GROUPS == {"reuse": ("off", "all"), "published": ("release", "all")},
+            "unexpected arms")
+    require({p: sha(ROOT / p) for p in LOCKS} == LOCKS, "frozen cost driver changed")
+    require(tools() == paths, "direct tools changed")
+    if sys.platform == "darwin":
+        require(os.environ.get("MAC_DEV_QUEUE") == "1" and platform.machine() == "arm64",
+                "native queue required")
+    else:
+        require(platform.machine().lower() in ("x86_64", "amd64"), "x86_64 required")
+    binaries = dict(candidate=sha(args.candidate), release=sha(args.release))
+    require(binaries["release"] == RELEASE and binaries["candidate"] != RELEASE
+            and binaries["candidate"] == os.getenv("CORE_RC_CLI_SHA256", binaries["candidate"]),
+            "incorrect CLI")
+    probes = {name: digest(subprocess.check_output([paths[tool], *flags], timeout=30, stderr=subprocess.PIPE))
+              for name, tool, flags in (("compiler", "rustc", ["-vV"]), ("cargo", "cargo", ["-Vv"]),
+                                       ("cfg", "rustc", ["--print", "cfg", "--target", HOST]))}
+    return dict(host=HOST, rules=RULE, frozen=bench.LOCK_SHA, binaries=binaries, probes=probes,
+                tool_sha256={k: sha(v) for k, v in paths.items()},
+                tool_versions={k: output(v, "-V").split()[1] for k, v in paths.items()},
+                driver_sha256=sha(Path(__file__)), input_sha256=LOCKS,
+                service_order={name: bench.orders(name, 40) for name in bench.CASES},
+                cli_order={name: bench.orders(name, 9) for name in bench.CASES},
+                groups=list(bench.GROUPS), arms=bench.GROUPS, limits_ms=LIMITS[HOST],
+                cli_phases=["warm", "edit"], cli_args=ARGS, service_ablation=bench.MODES,
+                cli_ablation=["off", "all"], samples_per_cell=40, smoke=False,
+                service_phase_order=["initial", "warm", "edit", "restore"], delta="B-A",
+                service_queue_to_notice="overlaps exclusive_ns", cli_pairs_per_cell=9)
+
+
+def service(dest, folder, inputs, binaries, paths, plan):
+    """Invoke the frozen M2 primitives in their original order. Decide at every cell."""
+    dest.mkdir(mode=0o700)
+    bench.dump(dest / "plan.json", plan)
+    summary = {"ablation": {}, "groups": {}}
+    results = {}
+    with (dest / "raw.jsonl").open("x", encoding="utf-8", newline="\n") as stream:
+        exp = bench.Experiment(stream, inputs, binaries, paths)
+        try:
+            for name in bench.CASES:
+                POSITION.update(phase="ablation", case=name)
+                summary["ablation"][name] = exp.ablate(folder, name)
+                require(all(exp.binding[k] == h for k, h in plan["probes"].items()), "probe mismatch")
+            for group in bench.GROUPS:
+                cells = summary["groups"][group] = {}
+                metrics = results[group] = {}
+                for name in bench.CASES:
+                    POSITION.update(phase="service", case=name, group=group)
+                    schedule = plan["service_order"][name]
+                    cell = cells[name] = exp.pairs(folder, name, group, schedule)
+                    pairs = cell["pairs"]
+                    require(len(pairs) == 40 and [p["order"] for p in pairs] == schedule
+                            and schedule.count("AB") == schedule.count("BA") == 20,
+                            "service pairing incomplete")
+                    values = sorted(p["B"]["ns"] for p in pairs)
+                    p50, p95 = values[19], values[37]
+                    require([cell["B"][k] for k in ("p50_ns", "p95_ns", "max_ns")]
+                            == [p50, p95, values[-1]], "quantile mismatch")
+                    limits = LIMITS[HOST][name]
+                    blocked = p50 > limits[0] * 1_000_000 or p95 > limits[1] * 1_000_000
+                    verdict = metrics[name] = dict(pairs=40, p50_ns=p50, p95_ns=p95, max_ns=values[-1],
+                        reduced_checks=cell["B"]["reduced_checks"], limits_ms=limits, blocked=blocked,
+                        challenge=(p50 <= 500_000_000 if os.name == "nt" else p50 < 1_000_000_000))
+                    bench.dump(dest / f"{group}-{name}.json", dict(verdict=verdict, samples=cell))
+                    print("B", group, name, "P50/P95 ns", p50, p95, "limit ms", *limits, flush=True)
+                    require(not blocked, f"{group} {name} P50/P95 {p50}/{p95} ns exceeds {limits} ms")
+            expected = 2 * (4 * (len(bench.MODES) + 2) + 1) + 8 * (2 + 2 * 40)
+            require(exp.count == expected, "incomplete service checks")
+        except BaseException:
+            POSITION.update({k: exp.last[k] for k in ("case", "group", "pair", "side", "event", "mode")
+                             if k in exp.last})
+            if "phase" in exp.last:
+                POSITION["last_event_phase"] = exp.last["phase"]
+            raise
+    bench.dump(dest / "summary.json", dict(**summary, status="COMPLETE", checks=exp.count,
+               gates=results, raw_sha256=sha(dest / "raw.jsonl"), binding=exp.binding))
+    return dict(checks=exp.count, pairs=160, gates=results), exp.binding
+
+
+class CliSite(Site):
+    """Independent warmed sites and a process clock for the v0.6 CLI control."""
+    def __init__(self, base, name, side, inputs, binaries, paths, binding, stream):
+        mode = "release" if side == "A" else "all"
+        super().__init__(base, name, inputs, binaries, paths, mode, False, lambda *_a, **_k: None)
+        self.binding, self.side, self.stream = binding, side, stream
+        self.env.pop("CORE_S_MEASURE", None)
+        self.env.pop("CORE_S_REUSE", None)
+        self.measure("initial")
+        self.measure("warm")
+
+    def measure(self, phase, pair=None):
+        POSITION.update(stage="cli", case=self.name, side=self.side, phase=phase, pair=pair)
+        edited = phase == "edit"
+        self.verify_inputs(edited)
+        timed = pair is not None and phase in ("warm", "edit")
+        argv = [self.env["CARGO"], *ARGS]
+        row = dict(**POSITION, timed=timed)
+        append(self.stream, dict(**row, event="attempt"))
+        tick = time.perf_counter_ns()
+        try:
+            proc = subprocess.run(argv, cwd=self.app, env=self.env, capture_output=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            append(self.stream, dict(**row, event="timeout", elapsed_ns=time.perf_counter_ns() - tick))
+            raise
+        elapsed = time.perf_counter_ns() - tick
+        row.update(elapsed_ns=elapsed, exit=proc.returncode, stdout_sha256=digest(proc.stdout),
+                   stderr_sha256=digest(proc.stderr))
+        append(self.stream, dict(**row, event="exit"))
+        require(proc.returncode == 0 and elapsed > 0, "CLI did not complete successfully")
+        doc = json.loads(proc.stdout)
+        root, visited = self.case["root"], sorted(self.case["visited"])
+        require(doc["schema"] == "core.agent.v2" and doc["command"] == "check"
+                and doc["rules"] == RULE and doc["status"] == "PASS" and not doc["diagnostics"]
+                and doc["coverage"] == dict(roots=1, checked=len(visited), unknown=0), "CLI verdict")
+        cache = doc.pop("cache")
+        advice = {k: cache["advice"][k] for k in ("attempts", "cargo_checks", "adapter_builds")}
+        require(cache["published"] is True and not cache.get("previews") and doc.pop("preview_cache") == []
+                and all(v == 0 for v in advice.values()), "CLI preview work")
+        if phase == "warm":
+            require(cache["read"] == "same" and cache["reused"] == {root: "footprint"}
+                    and not cache["executed"] and not cache["visited"] and not cache["invalidated"],
+                    "CLI footprint hit missing")
+        else:
+            require(cache["executed"] == [root] and cache["visited"] == visited
+                    and not cache["reused"], "CLI reanalysis missing")
+            if phase == "initial":
+                require(cache["read"] == "empty", "proof store not empty")
+            else:
+                require(cache["read"] == "changed" and set(cache["invalidated"]) == set(visited),
+                        "CLI invalidation mismatch")
+        snap = doc.pop("snapshot")
+        require(self.identities.setdefault(edited, snap) == snap
+                and len(set(self.identities.values())) == len(self.identities), "CLI generation changed")
+        proof = self.inspect(snap)
+        state, = (self.app / "target/core/v1").glob("*/state.json")
+        data = state.read_bytes()
+        ledger = json.loads(data)["payload"]["database"]["ledger"]["roots"][root]
+        require(ledger["visited"] == visited and len(ledger.get("instances", {})) == proof["local_instances"],
+                "proof scope changed")
+        self.verify_inputs(edited)
+        self.checks += 1
+        row.update(snapshot=snap, visited=cache["visited"], executed=cache["executed"], read=cache["read"],
+                   invalidated=cache["invalidated"], footprint_hit=bool(cache["reused"]), advice=advice,
+                   proof_sha256=digest(data), proof_visited=ledger["visited"], **proof,
+                   verdict_sha256=digest(json.dumps(doc, sort_keys=True).encode()))
+        append(self.stream, dict(**row, event="check"))
+        return row
+
+    def next_pair(self, phase, n):
+        if phase == "warm":
+            return self.measure(phase, n)
+        self.source.write_bytes(self.changed)
+        try:
+            edit = self.measure("edit", n)
+        finally:
+            self.source.write_bytes(self.clean)
+        self.measure("restore", n)
+        return edit
+
+
+def cli_cost(dest, folder, inputs, binaries, paths, plan, binding):
+    POSITION.clear()
+    POSITION.update(stage="cli", phase="setup")
+    dest.mkdir(mode=0o700)
+    bench.dump(dest / "schedule.json", plan)
+    result = {}
+    with (dest / "samples.jsonl").open("x", encoding="utf-8", newline="\n") as stream:
+        for name in bench.CASES:
+            with tempfile.TemporaryDirectory(dir=folder) as d:
+                sites = {s: CliSite(Path(d) / s, name, s, inputs, binaries, paths, binding, stream)
+                         for s in "AB"}
+                case = result[name] = {}
+                for phase in plan["cli_phases"]:
+                    series = []
+                    for n, order in enumerate(plan["cli_order"][name], 1):
+                        rows = {s: sites[s].next_pair(phase, n) for s in order}
+                        bench.compare(rows["A"], rows["B"])
+                        series.append(dict(pair=n, order=order, samples=rows))
+                    require(len(series) == 9, "incomplete CLI cell")
+                    stats = {k: bench.quantiles([p["samples"][k]["elapsed_ns"] for p in series])
+                             for k in "AB"}
+                    a, b = (stats[k]["p50_ns"] for k in "AB")
+                    blocked = phase == "warm" and (b - a) * 5 > a and b - a > 100_000_000
+                    POSITION.update(phase=phase, pair=9)
+                    verdict = case[phase] = dict(stats=stats, delta_ns=b-a, blocked=blocked)
+                    bench.dump(dest / f"{name}-{phase}.json", dict(verdict=verdict, pairs=series))
+                    print("CLI", name, phase, "A/B median ns", a, b, flush=True)
+                    require(not blocked, f"{name} warm regression {a} to {b} ns")
+                require(all(s.checks == 29 and s.binding == binding for s in sites.values()),
+                        "CLI count or tool binding")
+    checks = [x for line in (dest / "samples.jsonl").read_bytes().splitlines()
+              if (x := json.loads(line))["event"] == "check"]
+    expected = [(name, phase, n, s) for name in bench.CASES for phase in plan["cli_phases"]
+                for n, order in enumerate(plan["cli_order"][name], 1) for s in order]
+    actual = [(x["case"], x["phase"], x["pair"], x["side"]) for x in checks if x["timed"]]
+    require(len(checks) == 116 and actual == expected and len(actual) == 72, "CLI sequence mismatch")
+    summary = dict(cases=result, formal_pairs=36, measured_checks=72, checks=116, extra_compilations=0,
+                   pool_builds=0, samples_sha256=sha(dest / "samples.jsonl"))
+    bench.dump(dest / "result.json", summary)
+    return summary
+
+
+def run(args):
+    paths, inputs = bind(), preflight()
+    plan = identify(args, paths)
+    bench.dump(args.out / "plan.json", plan)
+    with tempfile.TemporaryDirectory(prefix="c7-") as d:
+        folder = Path(d).resolve(strict=True)
+        if sys.platform == "darwin":
+            require(folder.stat().st_dev == ROOT.stat().st_dev, "temporary volume mismatch")
+        binaries = bench.pin(folder, args)
+        require({k: h for k, (_, h) in binaries.items()} == plan["binaries"], "pin mismatch")
+        stats, binding = service(args.out / "service", folder, inputs, binaries, paths, plan)
+        require(identify(args, paths) == plan and preflight() == inputs, "post-service identity changed")
+        cli = cli_cost(args.out / "cli", folder, inputs, binaries, paths, plan, binding)
+        require(all(h == sha(p) for p, h in binaries.values()), "temporary binary changed")
+        require(identify(args, paths) == plan and preflight() == inputs, "final identity changed")
+    bench.dump(args.out / "result.json", dict(status="PASS", host=HOST, rules=RULE, service=stats,
+               cli=cli, binaries=plan["binaries"], plan_sha256=sha(args.out / "plan.json")))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cli", dest="candidate", type=Path, required=True)
+    parser.add_argument("--release", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    args.out.mkdir(mode=0o700)
+    try:
+        run(args)
+    except Exception as exc:
+        frames = [f"{Path(f.filename).name}:{f.lineno}" for f in traceback.extract_tb(exc.__traceback__)
+                  if Path(f.filename).name in ("run.py", "m2_measure.py", "m2_bench.py", "session_client.py")]
+        reason = type(exc).__name__
+        if type(exc) is ValueError and traceback.extract_tb(exc.__traceback__)[-1].name == "require":
+            # Fixed assertion text only. Never forward subprocess errors or a local path.
+            reason = str(exc)
+        issue = dict(status="HOLD", error=type(exc).__name__, at=POSITION, detail=reason, frames=frames)
+        bench.dump(args.out / "HOLD.json", issue)
+        print("cost HOLD", json.dumps(issue, sort_keys=True), flush=True)
+        raise SystemExit(1) from None

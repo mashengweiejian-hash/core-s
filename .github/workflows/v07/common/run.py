@@ -1,0 +1,189 @@
+"""Run once per native host after joint G0. No retry or score import."""
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import threading
+import subprocess as sp
+import sys
+import time
+
+from freeze import HERE, OS, ROOT, EXE, check, read, save, sha
+
+WORK, OUT = [Path(s).resolve() for s in sys.argv[1:]]
+PY = [sys.executable, "-Bu"]
+CLI = WORK / "candidate" / EXE
+BASE = WORK / "release" / EXE
+
+LOCK = read(WORK/"seal/seal.json")
+ME = LOCK["receipts"][OS]
+T0 = time.monotonic()
+OUT.mkdir(mode=0o700)
+(OUT/"logs").mkdir()
+PHASE = "G0"
+os.environ.update(PATH=str(CLI.parent)+os.pathsep+os.environ["PATH"],
+                  PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", CARGO_TERM_COLOR="never")
+if OS == "darwin":
+    sys.path.insert(0,str(Path(os.environ["E"])/"tools"))
+    import local
+
+
+
+sys.path.insert(0,str(ROOT/"scripts/rc_guard"))
+import control
+import watch
+GUARD=Path(os.environ["E"]) if OS=="darwin" else OUT
+os.environ["STOP_ROOT"]=str(GUARD)
+HOST={"darwin":"mac","linux":"linux","win32":"windows"}[OS]
+for n in ["exits","watch","g5"]: (OUT/n).mkdir(mode=0o700)
+ID=sha(WORK/"seal/seal.json")
+results={}
+metrics={}
+def guard():
+    if (GUARD/"STOP").exists(): raise InterruptedError("STOP")
+    if OS=="darwin":
+        if time.time()-(GUARD/"review/monitor").stat().st_mtime>100:
+            control.stop(GUARD,"link","lost")
+            raise RuntimeError("lost monitor")
+
+def sig(*args):
+    control.stop(GUARD,PHASE,"interrupt")
+    raise InterruptedError()
+for name in ("INT","TERM","HUP"):
+    if hasattr(signal,"SIG"+name): signal.signal(getattr(signal,"SIG"+name),sig)
+
+def pulse():
+    while True:
+        try:
+            if OS=="darwin":
+                (OUT/"pulse").touch()
+                guard()
+        except BaseException:
+            control.stop(GUARD,PHASE,"loss")
+        time.sleep(1)
+if OS=="darwin": threading.Thread(target=pulse,daemon=True).start()
+
+def event(label, **details):
+    record = dict(stage=PHASE, state=label, epoch=time.time(), seconds=round(time.monotonic()-T0,3), **details)
+    with (OUT/"events.jsonl").open("a",encoding="utf-8") as f:
+        print(json.dumps(record,sort_keys=True),file=f)
+    print(OS, PHASE, label, record["seconds"], flush=True)
+
+
+
+def step(name,*args,limit=1200,debug=False,**env):
+    global PHASE
+    PHASE=name
+    guard()
+    if OS=="darwin":
+        control.quiet(GUARD,name,guard,sample=local.snapshot)
+    guard()
+    assert sha(CLI)==ME["binary"]
+    if debug:
+        assert sha(WORK/"instrumented"/EXE)==ME["instrumented"]
+        env.update(PATH=str(WORK/"instrumented")+os.pathsep+os.environ["PATH"])
+    before=dict(os.environ)
+    os.environ.update({k:str(v) for k,v in env.items()})
+    event("start")
+    log=OUT/"logs"/(name+".log")
+    cmd=tuple(map(str,[*PY,HERE/"adapter.py",OUT,name,*args]))
+    try:
+        result=watch.watch(OUT/"watch"/name,ID,[watch.Stage(HOST,name,cmd,limit,40)])
+    finally:
+        for k in env:
+            if k in before: os.environ[k]=before[k]
+            else: os.environ.pop(k,None)
+    if result["verdict"]!="complete":
+        control.stop(GUARD,name,result["reason"])
+        raise RuntimeError(name+" "+result["reason"])
+    item=read(OUT/"exits"/(name+".json"))
+    assert item["exit"]==0 and item["log_sha256"]==sha(log)
+    assert result["peers"][0]["receipt"] and result["peers"][0]["drained"]
+    results[name]=item
+    event("exit",rc=item["exit"],log_sha256=item["log_sha256"])
+    guard()
+    assert sha(CLI)==ME["binary"]
+    if debug: assert sha(WORK/"instrumented"/EXE)==ME["instrumented"]
+    return log
+
+def capture(label):
+    folder=OUT/"matrix"/label
+    folder.parent.mkdir(exist_ok=True)
+    shutil.move(ROOT/"target/capabilities",folder)
+    for v,rel,n,k in [("v0.5","",36,72),("v0.6","v0.6",127,199)]:
+        for ext in ("md","json"):
+            f="capabilities."+ext
+            assert (folder/rel/f).read_bytes()==(ROOT/"docs"/v/f).read_bytes(),(v,f)
+        j=read(folder/rel/"capabilities.json")
+        assert j["cases"]==n and j["evaluations"]==len(j["rows"])==k and j["failed"]==0
+
+
+def main():
+    global PHASE
+    guard()
+    assert LOCK["run"]==os.environ["GITHUB_RUN_ID"] and LOCK["controller"]==os.environ["GITHUB_SHA"]
+    assert CLI.samefile(shutil.which("cargo-core"))
+    assert not (ROOT/"target").exists()
+    check(LOCK,WORK)
+    save(OUT/"lock.json",LOCK)
+    assert sha(OUT/"lock.json")==ID
+    step("cost",*PY,HERE.parent/"cost/run.py","--release",BASE,"--cli",CLI,"--out",OUT/"cost",
+         CORE_RC_CLI_SHA256=ME["binary"],limit=2700)
+    assert sha(BASE)==ME["baseline"]
+    rules=step("rules",*PY,"scripts/check_rules.py").read_bytes()
+    for key in [b"60 stale lookups",b"30 cross-rule and 12 tamper refusals",b"6 cross-rule refusals"]:
+        assert key in rules
+    step("p2",*PY,HERE/"p2.py",CLI,ME["binary"],ME["host"])
+    save(OUT/"rules.json",dict(stale=60,protocol1=dict(same=6,cross=30,tamper=12),
+          sdk=dict(same=3,cross=6),protocol2=dict(same=3,cross=6,tamper=6,restored=3)))
+    step("fmt","cargo","fmt","--all","--check")
+    step("clippy","cargo","clippy","--workspace","--all-targets","--frozen","--","-D","warnings")
+    assert not (ROOT/"target/capabilities").exists()
+    step("workspace","cargo","test","--workspace","--frozen")
+    capture("first")
+    step("matrix","cargo","test","--frozen","-p","core-engine","--test","contracts","public_contracts","--","--exact")
+    capture("second")
+    step("wire",*PY,"scripts/check_m5_protocol.py")
+    step("git",*PY,"scripts/check_m5_diff.py","--historical","--cli",CLI,limit=2700)
+    step("enqueue",*PY,"scripts/check_enqueue.py")
+    for phase,script in (("session","session"),("reuse","m2"),("lsp","lsp")):
+        data=step(phase,*PY,"scripts/check_"+script+".py","--debug",debug=True,limit=2400).read_text()
+        if phase=="session":
+            assert "controlled races 48" in data and data.count("fresh epoch after crash")==3
+            metrics.update(races=48,crashes=3)
+        for prefix in ("G2 controls","G3 latency_us","G3 totals","session totals (disconnections excluded from server counters)"):
+            for line in data.splitlines():
+                if line.startswith(prefix+" "): metrics[prefix]=json.loads(line[len(prefix):])
+    data=step("parity",*PY,"scripts/check_session_parity.py",CORE_SESSION_RELEASE=BASE,limit=1800).read_text()
+    metrics["parity_cycles"]=data.count("cold fields and exit OK")
+    assert metrics["parity_cycles"]==11 and "six explicit rules" in data
+    env=dict(CORE_G5_ARCHIVES=WORK/"archives",CORE_G5_OUT=OUT/"g5")
+    for phase,script in (("guard","rc_guard/check"),("pr","check_pr_gate"),("readonly","check_readonly"),("public","g5_public/check")):
+        step(phase,*PY,"scripts/"+script+".py",limit=2400,**env)
+    if OS=="darwin":
+        local.extra(step,PY,CLI,ME["binary"])
+    if OS=="linux":
+        step("p3",*PY,HERE.parent/"unix/p3.py",WORK/"archives/pkg-config-0.3.34.crate",OUT/"p3")
+    step("native",*PY,HERE.parent/"native/run.py","--cli",CLI,"--out",OUT/"native",limit=4200)
+    step("editor",*PY,HERE.parent/"native/editor.py","--cli",CLI,"--vsix",WORK/"bundle/core-s-0.7.0.vsix",
+         "--out",OUT/"editor",limit=1500)
+    if OS in ("darwin","linux"):
+        step("history",*PY,HERE.parent/"unix/history.py","--cli",CLI,"--sha256",ME["binary"],"--out",OUT/"history",
+             "--raw",OUT/"history-raw",limit=12000)
+    PHASE="final"
+    guard()
+    check(LOCK,WORK)
+    save(OUT/"summary.json",metrics)
+    save(OUT/"result.json",dict(binary=ME["binary"],platform=OS,lock=ID,completed=list(results),
+         seconds=time.monotonic()-T0,unix=OS!="win32"))
+    event("PASS")
+
+
+try:
+    main()
+except BaseException as error:
+    control.stop(GUARD,PHASE,"failure")
+    save(OUT/"HOLD.json",dict(phase=PHASE,failure=type(error).__name__,binary=ME["binary"]))
+    event("HOLD")
+    raise
