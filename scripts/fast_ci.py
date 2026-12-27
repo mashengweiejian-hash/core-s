@@ -54,7 +54,7 @@ def select(files, packages):
         parts = path.split("/")
         if path.startswith(("docs/v0.5/capabilities.", "docs/v0.6/capabilities.")):
             jobs.add("contracts")
-        elif path.startswith("scripts/rc_guard/"):
+        elif path.startswith(("scripts/rc_guard/", "docs/v0.7/research/")):
             jobs.add("guard")
         elif path.startswith("scripts/g5_public/"):
             jobs.add("public97")
@@ -135,6 +135,7 @@ def check_selection(packages):
         ("docs/v0.7/pr-gate.yml", {"pr"}, set()),
         ("scripts/check_readonly.py", {"readonly"}, set()),
         ("scripts/g5_public/cohort.py", {"public97"}, set()),
+        ("docs/v0.7/research/probe.rs", {"guard"}, set()),
         ("scripts/rc_guard/control.py", {"guard"}, set()),
         ("editors/vscode/client.js", {"vscode"}, set()),
         ("scripts/vscode/driver.js", {"vscode"}, set()),

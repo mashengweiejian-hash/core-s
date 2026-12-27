@@ -4,10 +4,12 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from textwrap import dedent
 from unittest.mock import patch
 
 from check_m5_diff import Suite, F, encode, files, assert_unchanged
@@ -24,7 +26,29 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def template():
+    root = Path(__file__).resolve().parents[1]
+    yml = (root / "docs/v0.7/pr-gate.yml").read_text(encoding="utf-8")
+    assert "on:\n  pull_request:\npermissions:\n  contents: read\n" in yml
+    assert not any(token in yml for token in ("pull_request_target", "push:", "secrets.", "write:",
+                                                "pull_request.title", "pull_request.body", "uses: ./"))
+    pins = re.findall(r"uses: (\S+)", yml)
+    assert pins == ["actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd"] * 2
+    assert yml.count("persist-credentials: false") == len(pins)
+    assert re.search(r"ref: [0-9a-f]{40}\n", yml)
+    for block in re.findall(r"run: \|\n((?:          [^\n]*\n?)+)", yml):
+        assert "${{" not in block
+        if os.name != "nt":
+            subprocess.run(["bash", "-n"], input=dedent(block).encode(), check=True)
+    preamble = yml[yml.index("          set -euo"):yml.index("          umask")]
+    return dedent(preamble + yml[yml.index("          status=0"):])
+
+
 def fixture(temp):
+    final_step = template()
+    if os.name != "nt":
+        (temp / "control").symlink_to(Path(__file__).resolve().parents[1], target_is_directory=True)
+
     cli = Path(shutil.which("cargo-core")).resolve()
     s = Suite(temp, cli)
 
@@ -54,8 +78,17 @@ def fixture(temp):
         variables = dict(env, BASE_SHA=a, HEAD_SHA=b, **extra)
         variables = {k: v for k, v in variables.items() if v is not None}
         before = files(root)
-        p = subprocess.run([sys.executable, "-IB", str(Path(gate.__file__).resolve())],
-                           env=variables, cwd=root, capture_output=True, timeout=330)
+        # On Linux also exercise the actual summary/exit tail of the copyable template.
+        if os.name != "nt" and label in {"guard-deleted", "restored", "unknown", "missing-base"}:
+            view = temp / ("step-" + label)
+            variables.update(GITHUB_WORKSPACE=str(temp), GITHUB_STEP_SUMMARY=str(view), stage=str(temp))
+            p = subprocess.run(["bash", "-c", final_step], env=variables, cwd=root, capture_output=True,
+                               timeout=330)
+            assert not p.stdout and view.stat().st_size > 0
+            p.stdout = view.read_bytes()
+        else:
+            p = subprocess.run([sys.executable, "-IB", str(Path(gate.__file__).resolve())],
+                               env=variables, cwd=root, capture_output=True, timeout=330)
         assert_unchanged(before, files(root), p.returncode)
         assert p.returncode == code and not p.stderr, (label, p.returncode, sha(p.stderr))
         assert p.stdout.startswith(("### Core S · " + gate.STATES[code]).encode()), label
@@ -67,7 +100,10 @@ def fixture(temp):
         print("gate", label, code, flush=True)
         return p.stdout
 
-    original = invoke("guard-deleted", base, after, 1)
+    locked = dict(GITHUB_ACTIONS="true", GITHUB_EVENT_NAME="pull_request",
+                  GITHUB_WORKFLOW_REF="protected", CORE_REQUIRED_WORKFLOW="protected", CORE_REVIEWED_BASE=base)
+    original = invoke("guard-deleted", base, after, 1, **locked)
+    invoke("unaudited-base", after, restored, 3, **locked)
     assert b"meter::enqueue" in original
     assert original == invoke("private-replaced", base, renamed, 1)
     assert b"meter::" not in invoke("ungranted", base, after, 1, CORE_PUBLIC_POLICY=None, CORE_POLICY_SHA256=None)
@@ -104,15 +140,28 @@ def fixture(temp):
     else:
         redirect.unlink()
     # A swap after the subprocess starts must not publish the earlier grant.
-    initial = gate.read_grant(s.repo, str(grant), env["CORE_POLICY_SHA256"])
-    grant.write_bytes(b"{}")
-    try:
-        gate.read_grant(s.repo, str(grant), env["CORE_POLICY_SHA256"])
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("changed grant")
-    grant.write_bytes(initial[0])
+    codes = []
+    runner = gate.run
+
+    def swap(*args):
+        process = runner(*args)
+        if args[0][-1] == "--pr":
+            codes.append(process.returncode)
+            grant.write_bytes(b"{}")
+        return process
+
+    before = files(s.repo)
+    with patch.dict(os.environ, env, clear=True), patch.object(gate, "run", swap):
+        try:
+            gate.gate(s.repo, [base, after], MANIFEST, cli, env["CORE_CLI_SHA256"], str(grant),
+                      env["CORE_POLICY_SHA256"])
+        except ValueError:
+            assert codes == [1]
+            results["midflight-policy"] = 3
+        else:
+            raise AssertionError("changed grant")
+    assert_unchanged(before, files(s.repo), 3)
+    grant.write_bytes(encode(POLICY))
     shallow = temp / "shallow"
     s.git("clone", "-q", "--depth=1", s.repo.as_uri(), str(shallow))
     invoke("shallow", restored, restored, 3, repo=shallow)

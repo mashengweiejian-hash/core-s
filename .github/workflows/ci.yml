@@ -72,6 +72,14 @@ jobs:
           if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
           & python -Bu scripts/fast_ci.py $env:TASK
 
+      - name: Isolated research control (not release evidence)
+        if: matrix.task == 'guard' && github.event_name == 'push' && github.ref == 'refs/heads/dev/v0.7-m5'
+        continue-on-error: true
+        shell: bash
+        run: |
+          rustc --edition 2021 docs/v0.7/research/probe.rs -o "$RUNNER_TEMP/g5-probe.exe"
+          "$RUNNER_TEMP/g5-probe.exe"
+
       - name: Collect only approved G5 aggregates
         if: contains(fromJSON('["pr","readonly","guard","public97"]'), matrix.task) && github.event_name == 'push' && github.ref == 'refs/heads/dev/v0.7-m5'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -1,0 +1,73 @@
+# Deploy as a protected required workflow. Never accept a PR-controlled copy.
+name: Core S committed contracts
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CORE_REQUIRED_WORKFLOW: ${{ vars.CORE_REQUIRED_WORKFLOW }}
+      CORE_REVIEWED_BASE: ${{ vars.CORE_REVIEWED_BASE }}
+      CORE_MANIFEST: Cargo.toml
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      RUSTUP_TOOLCHAIN: 1.99.1
+      CORE_CLI_SHA256: 506ff27083e2fa0dbd266935337f6672e85534c3114d6b9e928dd34e2682c1e3
+    steps:
+      - name: Require a protected workflow and an independently reviewed public base
+        shell: bash
+        run: |
+          [[ -n "$CORE_REQUIRED_WORKFLOW" && "$GITHUB_WORKFLOW_REF" == "$CORE_REQUIRED_WORKFLOW" ]] || exit 3
+          [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ && "$BASE_SHA" == "$CORE_REVIEWED_BASE" ]] || exit 3
+          [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ && "$PR_NUMBER" =~ ^[0-9]+$ ]] || exit 3
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: mashengweiejian-hash/core-s
+          ref: 3788f3d7a4a01f115bfd5418d45e68342af9d0c5
+          persist-credentials: false
+          path: control
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: subject
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: false
+      - name: Prepare only the reviewed base and capture the filtered verdict
+        shell: bash
+        env:
+          APPROVED_JSON: ${{ vars.CORE_POLICY_JSON }}
+          APPROVED_SHA: ${{ vars.CORE_POLICY_SHA256 }}
+        run: |
+          set -euo pipefail
+          trap 'exit 3' ERR
+          umask 077
+          stage=$(mktemp -d "$RUNNER_TEMP/core-gate.XXXXXXXX")
+          export CARGO_HOME="$stage/cargo" CORE_CLI="$stage/cargo-core"
+          unset CORE_PUBLIC_POLICY CORE_POLICY_SHA256
+          if [[ -n "$APPROVED_JSON$APPROVED_SHA" ]]; then
+            export CORE_PUBLIC_POLICY="$stage/grant.json" CORE_POLICY_SHA256="$APPROVED_SHA"
+            printf '%s' "$APPROVED_JSON" > "$CORE_PUBLIC_POLICY"
+          fi
+          unset APPROVED_JSON APPROVED_SHA
+          cd "$stage"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 60 -o cli.tar.gz \
+            https://github.com/mashengweiejian-hash/core-s/releases/download/v0.6.0/cargo-core-v0.6.0-x86_64-unknown-linux-gnu.tar.gz
+          echo '06a1bb7f536ce934b8b60fd4beff776b1d642e692219379d5c1543556c3230d4  cli.tar.gz' | sha256sum -c -
+          tar -xOzf cli.tar.gz cargo-core > "$CORE_CLI"
+          chmod 500 "$CORE_CLI"
+          cd "$GITHUB_WORKSPACE/subject"
+          [[ "$(git rev-parse HEAD)" == "$BASE_SHA" ]] || exit 3
+          cargo fetch --locked --manifest-path "$CORE_MANIFEST" > /dev/null 2>&1
+          git fetch --no-tags --no-recurse-submodules origin "refs/pull/$PR_NUMBER/head" > /dev/null 2>&1
+          [[ "$(git rev-parse FETCH_HEAD)" == "$HEAD_SHA" ]] || exit 3
+          status=0
+          python3 -IB "$GITHUB_WORKSPACE/control/scripts/pr_gate.py" > "$stage/view" 2>/dev/null || status=$?
+          [[ -s "$stage/view" && "$status" =~ ^[0123]$ ]] || exit 3
+          cat "$stage/view" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

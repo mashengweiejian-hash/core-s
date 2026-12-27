@@ -4,6 +4,8 @@
 
 [编辑器协议与工作区信任](v0.7/LSP.md) 说明开发版 `cargo core lsp` 的授权、诊断及导航边界。
 
+[PR 门禁](v0.7/PR_GATE.md)与[本地只读助手](v0.7/READONLY.md)复用公开投影。[公开体验](v0.7/PUBLIC.md)、[合成停线演练](v0.7/RC_GUARD.md)和[隔离研究](v0.7/research/RESEARCH.md)分别记账。
+
 ## Core S 0.6.0
 
 ### Install a prebuilt CLI · 安装预编译工具
