@@ -250,7 +250,7 @@ async function exercise(api, doc, editor, fixtures, record, resultDir) {
 
 function line(err) {
     // Never send absolute paths, arbitrary command output or source to CI.
-    const match = /driver\.js:(\d+):/.exec(String(err?.stack || ''));
+    const match = [...String(err?.stack || '').matchAll(/driver\.js:(\d+):/g)].find(m => +m[1] > 30);
     return match ? Number(match[1]) : 0;
 }
 
@@ -278,6 +278,11 @@ async function drive() {
     };
     const result = { ok: false, phase, version: vscode.version, trusted: workspace.isTrusted, events };
     try {
+        // Canonical root resolution can finish after extension host startup.
+        if (phase !== 'restricted') {
+            await until(() => workspace.isTrusted, 'HOST_TRUST');
+            result.trusted = workspace.isTrusted;
+        }
         check(result.trusted === (phase !== 'restricted'), 'HOST_TRUST');
         check(workspace.workspaceFolders?.length === 1, 'ROOT_COUNT');
         const root = workspace.workspaceFolders[0].uri;
@@ -324,6 +329,7 @@ async function drive() {
     } catch (err) {
         result.code = /^[A-Z][A-Z0-9_]{1,48}$/.test(err?.message) ? err.message : 'HOST_EXCEPTION';
         result.line = line(err);
+        result.trusted = workspace.isTrusted;
         result.observed = lastState?.();
     }
     result.pids = [...pids];

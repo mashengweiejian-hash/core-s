@@ -123,7 +123,8 @@ def user_grant(shared, root):
     db = shared / "sharedStorage/state.vscdb"
     require(db.is_file() and db.resolve() == db and db.stat().st_nlink == 1, "NO_ISOLATED_STORE")
     key = "content.trust.model.key"
-    uri = dict(scheme="file", path=unquote(urlsplit(root.as_uri()).path))
+    uri = dict(scheme="file", authority="", path=unquote(urlsplit(root.as_uri()).path),
+               query="", fragment="")
     grant = {"uriTrustInfo": [{"uri": uri, "trusted": True}]}
     conn = sqlite3.connect(db)
     try:
@@ -131,7 +132,9 @@ def user_grant(shared, root):
             prior = conn.execute("SELECT value FROM ItemTable WHERE key=?", (key,)).fetchone()
             require(not prior or not json.loads(prior[0]).get("uriTrustInfo"), "NOT_EMPTY")
             conn.execute("INSERT OR REPLACE INTO ItemTable (key,value) VALUES (?,?)",
-                         (key, json.dumps(grant).encode()))
+                         (key, json.dumps(grant)))
+            require(conn.execute("SELECT typeof(value),value FROM ItemTable WHERE key=?", (key,)).fetchone()
+                    == ("text", json.dumps(grant)), "TRUST_SERIALIZATION")
     finally:
         conn.close()
 
