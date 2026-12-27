@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import shutil
 import sqlite3
 import subprocess as sp
@@ -54,13 +55,22 @@ def editor(base):
     pin = json.loads((HERE / "editor.json").read_bytes())[key]
     archive = base / pin["url"].rsplit("/", 1)[1]
     print("G4 obtaining pinned desktop", key, pin["name"], flush=True)
-    run(["curl", "--fail", "--location", "--silent", "--show-error", "--retry", "2",
-         "--max-time", "140", "-o", archive, pin["url"]], timeout=310)
+    if MAC and os.environ.get("CORE_G4_DARWIN_ARCHIVE"):
+        archive = Path(os.environ["CORE_G4_DARWIN_ARCHIVE"]).resolve(strict=True)
+    else:
+        run(["curl", "--fail", "--location", "--silent", "--show-error", "--retry", "2",
+             "--max-time", "140", "-o", archive, pin["url"]], timeout=310)
     require(sha(archive) == pin["sha256hash"], "EDITOR_DIGEST")
     if MAC:
         run(["ditto", "-x", "-k", archive, base])
         contents = base / "Visual Studio Code.app/Contents"
-        binary, resources = contents / "MacOS/Electron", contents / "Resources/app"
+        info = plistlib.loads((contents / "Info.plist").read_bytes())
+        name = info["CFBundleExecutable"]
+        require(info["CFBundleIdentifier"] == "com.microsoft.VSCode"
+                and info["CFBundleShortVersionString"] == pin["name"]
+                and name and Path(name).name == name and name not in (".", ".."), "BUNDLE_ID")
+        binary, resources = contents / "MacOS" / name, contents / "Resources/app"
+        require(binary.resolve(strict=True) == binary and os.access(binary, os.X_OK), "BUNDLE_ENTRY")
     elif WINDOWS:
         with ZipFile(archive) as z:
             z.extractall(base)
