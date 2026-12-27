@@ -29,7 +29,6 @@ jobs:
       - name: Check links and select affected crates and consumers
         id: paths
         env:
-          M2_SMOKE: ${{ github.ref == 'refs/heads/dev/v0.7-m2' && startsWith(github.event.head_commit.message, 'smoke(m2):') }}
           BASE_SHA: ${{ github.ref == 'refs/heads/dev/v0.7-m2' && startsWith(github.event.head_commit.message, 'measure(m2):') && '847eb6237207f3ab954ceb9f5d049e930e7ca938' || github.event.pull_request.base.sha || github.event.before }}
         run: python3 -B scripts/fast_ci.py plan
 
@@ -51,11 +50,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Run selected fast gate
-        if: runner.os != 'Windows' || (matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse')
+        if: runner.os != 'Windows' || (matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse' && matrix.task != 'parity' && matrix.task != 'm5diff')
         shell: bash
         run: '"$PY" -B scripts/fast_ci.py "$TASK"'
       - name: Run Git or session checks with the native linker in the isolated test account
-        if: runner.os == 'Windows' && (matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse')
+        if: runner.os == 'Windows' && (matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse' || matrix.task == 'parity' || matrix.task == 'm5diff')
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'

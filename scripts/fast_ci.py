@@ -10,6 +10,9 @@ from urllib.parse import unquote
 
 from ci import ROOT, call
 
+# Full development checks only, using the same public inputs as the fast lanes.
+M2 = os.environ.get("GITHUB_REF") == "refs/heads/dev/v0.7-m2" and os.environ.get("GITHUB_EVENT_NAME") == "push"
+
 
 def output(*cmd):
     return subprocess.check_output(cmd, cwd=ROOT, text=True)
@@ -128,8 +131,10 @@ def plan():
     files, packages = changed(), workspace()
     check_selection(packages)
     jobs, selected = select(files, packages)
-    if os.environ.get("M2_SMOKE") == "true":
-        jobs, selected = ["reuse"], ["cargo-core"]
+    if M2 and "session" in jobs:
+        jobs.append("parity")
+    if M2 and "diff" in jobs:
+        jobs.append("m5diff")
     # The plan job doubles as the documentation gate. Do not feed PR paths to a shell.
     for rel in (files if files is not None else output("git", "ls-files", "*.md").splitlines()):
         path = ROOT / rel
@@ -194,22 +199,33 @@ def run(task):
         return call("cargo", "fmt", "--all", "--check")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         call("cargo", "fetch", "--locked")
-        if task in ("sdk", "rules", "pilot", "diff", "session", "reuse"):
+        if task in ("sdk", "rules", "pilot", "diff", "session", "reuse", "parity", "m5diff"):
             call("cargo", "fetch", "--locked", cwd=ROOT / "examples/starter")
     os.environ["CARGO_NET_OFFLINE"] = "true"
     if task == "contracts":
         return matrix()
     if task == "rust":
+        if M2:
+            call("cargo", "clippy", "--workspace", "--all-targets", "--frozen", "--", "-D", "warnings")
+            return call("cargo", "test", "--workspace", "--frozen")
         return rust()
-    if task not in ("sdk", "rules", "pilot", "diff", "session", "reuse"):
+    if task not in ("sdk", "rules", "pilot", "diff", "session", "reuse", "parity", "m5diff"):
         raise ValueError(task)
     call("cargo", "build", "--locked", "-p", "cargo-core")
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
     if task == "reuse":
         return call(sys.executable, "-Bu", "scripts/check_m2.py", "--debug")
+    if task == "m5diff":
+        return call(sys.executable, "-Bu", "scripts/check_m5_diff.py")
+    if task == "parity":
+        from m2_ci import official
+        os.environ["CORE_SESSION_RELEASE"] = str(official())
+        return call(sys.executable, "-Bu", "scripts/check_session_parity.py")
     if task == "session":
         call(sys.executable, "-Bu", "scripts/check_session.py", "--debug")
+        if M2:  # In its own parallel lane with the verified release binary.
+            return
         return call(sys.executable, "-Bu", "scripts/check_session_parity.py")
     if task == "pilot":
         cli = target / "debug" / ("cargo-core.exe" if os.name == "nt" else "cargo-core")
@@ -226,7 +242,8 @@ def run(task):
     call(sys.executable, "-Bu", f"scripts/check_{task}.py")
     if task == "diff":
         call(sys.executable, "-Bu", "scripts/check_enqueue.py")
-        call(sys.executable, "-Bu", "scripts/check_m5_diff.py", "--demo")
+        if not M2:
+            call(sys.executable, "-Bu", "scripts/check_m5_diff.py", "--demo")
     if task == "sdk":
         call(sys.executable, "-Bu", "scripts/check_m5_protocol.py")
 

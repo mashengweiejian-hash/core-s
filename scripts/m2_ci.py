@@ -18,20 +18,9 @@ def call(*args):
     subprocess.run(args, check=True, cwd=ROOT)
 
 
-def run():
-    assert os.environ["GITHUB_REF"] == "refs/heads/dev/v0.7-m2"
-    assert os.environ["GITHUB_RUN_ATTEMPT"] == "1"
-    assert sys.argv[1:] in (["measure"], ["smoke"], ["native"])
-    mode = sys.argv[1]
-    out = Path(os.environ["RUNNER_TEMP"]) / "m2-output"
-    call("cargo", "fetch", "--locked")
-    call("cargo", "fetch", "--locked", "--manifest-path", "examples/starter/Cargo.toml")
-    os.environ["CARGO_NET_OFFLINE"] = "true"
-    if mode == "native":
-        return call(sys.executable, "-Bu", "scripts/check_m2_windows.py", "--out", out / "windows.json")
-
+def official():
     ext = "zip" if os.name == "nt" else "tar.gz"
-    root = out.parent / "official"
+    root = Path(os.environ["RUNNER_TEMP"]) / "official"
     root.mkdir()
     archive = root / f"cargo-core-v0.6.0-{HOST}.{ext}"
     url = "https://github.com/mashengweiejian-hash/core-s/releases/download/v0.6.0/" + archive.name
@@ -48,6 +37,22 @@ def run():
         f.write(image)
     binary.chmod(0o500)
     require(sha(binary) == RELEASE, "release binary mismatch")
+    return binary
+
+
+def run():
+    assert os.environ["GITHUB_REF"] == "refs/heads/dev/v0.7-m2"
+    assert os.environ["GITHUB_RUN_ATTEMPT"] == "1"
+    assert sys.argv[1:] in (["measure"], ["smoke"], ["native"])
+    mode = sys.argv[1]
+    out = Path(os.environ["RUNNER_TEMP"]) / "m2-output"
+    call("cargo", "fetch", "--locked")
+    call("cargo", "fetch", "--locked", "--manifest-path", "examples/starter/Cargo.toml")
+    os.environ["CARGO_NET_OFFLINE"] = "true"
+    if mode == "native":
+        return call(sys.executable, "-Bu", "scripts/check_m2_windows.py", "--out", out / "windows.json")
+
+    binary = official()
     call("cargo", "build", "--release", "--frozen", "-p", "cargo-core")
     call(sys.executable, "-Bu", "scripts/m2_bench.py", "--candidate", ROOT / "target/release" / EXE,
          "--release", binary, "--out", out, *(["--smoke"] if mode == "smoke" else []))
