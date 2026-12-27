@@ -11,7 +11,15 @@ from urllib.parse import unquote
 from ci import ROOT, call
 
 # Full development checks only, using the same public inputs as the fast lanes.
-DEVELOPMENT = os.environ.get("GITHUB_REF") in ("refs/heads/dev/v0.7-m2", "refs/heads/dev/v0.7-m3", "refs/heads/dev/v0.7-m4") and os.environ.get("GITHUB_EVENT_NAME") == "push"
+DEVELOPMENT = os.environ.get("GITHUB_REF") in ("refs/heads/dev/v0.7-m2", "refs/heads/dev/v0.7-m3", "refs/heads/dev/v0.7-m4", "refs/heads/dev/v0.7-m5") and os.environ.get("GITHUB_EVENT_NAME") == "push"
+
+
+G5 = {
+    "pr": "scripts/check_pr_gate.py",
+    "readonly": "scripts/check_readonly.py",
+    "public97": "scripts/g5_public/check.py",
+    "guard": "scripts/rc_guard/check.py",
+}
 
 
 def output(*cmd):
@@ -46,6 +54,14 @@ def select(files, packages):
         parts = path.split("/")
         if path.startswith(("docs/v0.5/capabilities.", "docs/v0.6/capabilities.")):
             jobs.add("contracts")
+        elif path.startswith("scripts/rc_guard/"):
+            jobs.add("guard")
+        elif path.startswith("scripts/g5_public/"):
+            jobs.add("public97")
+        elif path in ("scripts/pr_gate.py", "scripts/check_pr_gate.py", "docs/v0.7/pr-gate.yml"):
+            jobs.add("pr")
+        elif path in ("skills/core-rust/scripts/readonly.py", "scripts/check_readonly.py"):
+            jobs.add("readonly")
         elif path == "scripts/check_m2.py":
             jobs.add("reuse")
         elif path.startswith("scripts/v05/"):
@@ -105,6 +121,10 @@ def select(files, packages):
     if broad or any(path.startswith(("crates/cargo-core/src/serve/lsp/", "scripts/fast_ci.py",
                                      ".github/workflows/ci.yml")) for path in files or []):
         jobs.add("vscode")
+    if broad or any(p in (".github/workflows/ci.yml", "scripts/fast_ci.py") for p in files or []):
+        jobs.update(G5)
+    if "skills/core-rust/scripts/agent.py" in (files or []):
+        jobs.update(("pr", "readonly"))
     return sorted(jobs), sorted(touched)
 
 
@@ -112,6 +132,10 @@ def check_selection(packages):
     # Fail closed if the expected reverse edges or fixture-only path disappear.
     for changed_path, want, dependents in [
         ("docs/build.md", set(), set()),
+        ("docs/v0.7/pr-gate.yml", {"pr"}, set()),
+        ("scripts/check_readonly.py", {"readonly"}, set()),
+        ("scripts/g5_public/cohort.py", {"public97"}, set()),
+        ("scripts/rc_guard/control.py", {"guard"}, set()),
         ("editors/vscode/client.js", {"vscode"}, set()),
         ("scripts/vscode/driver.js", {"vscode"}, set()),
         ("scripts/check_lsp.py", {"lsp"}, set()),
@@ -207,9 +231,15 @@ def run(task):
         return plan()
     if task == "fmt":
         return call("cargo", "fmt", "--all", "--check")
+    if task in G5:
+        receipts = ROOT / "target/g5"
+        receipts.mkdir(parents=True, exist_ok=True)
+        os.environ["CORE_G5_OUT"] = str(receipts)
+        if task == "guard":
+            return call(sys.executable, "-Bu", G5[task])
     if os.environ.get("GITHUB_ACTIONS") == "true":
         call("cargo", "fetch", "--locked")
-        if task in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff", "vscode"):
+        if task in G5 or task in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff", "vscode"):
             call("cargo", "fetch", "--locked", cwd=ROOT / "examples/starter")
     os.environ["CARGO_NET_OFFLINE"] = "true"
     if task == "contracts":
@@ -219,11 +249,13 @@ def run(task):
             call("cargo", "clippy", "--workspace", "--all-targets", "--frozen", "--", "-D", "warnings")
             return call("cargo", "test", "--workspace", "--frozen")
         return rust()
-    if task not in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff", "vscode"):
+    if task not in G5 and task not in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff", "vscode"):
         raise ValueError(task)
     call("cargo", "build", "--locked", "-p", "cargo-core")
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
+    if task in G5:
+        return call(sys.executable, "-Bu", G5[task])
     if task == "vscode":
         call("rustc", "-vV")
         call("cargo", "-V")

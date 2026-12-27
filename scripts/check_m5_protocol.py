@@ -75,7 +75,15 @@ def onboarding(t, base):
     assert invoke("init", "--apply")["status"] == "UNCHANGED"
     assert invoke("init")["patch"] == "" and invoke("doctor")["sdk"]["configured"]
     assert after == files(app)
-    print("onboarding: zero preview writes, cross-rule and stale plans refused, apply idempotent", flush=True)
+    # The operator rolls back only the exact installed manifest. Never clobber a later edit.
+    assert manifest.read_bytes() == content + plan["patch"].encode()
+    manifest.write_bytes(content)
+    rolled = files(app)
+    assert set(rolled) == set(before)
+    assert {k: v[1] for k, v in rolled.items()} == {k: v[1] for k, v in before.items()}
+    assert invoke("init")["plan_sha256"] == plan["plan_sha256"]
+    assert files(app) == rolled
+    print("onboarding: zero preview writes, stale plans refused, idempotent apply, byte rollback", flush=True)
 
 
 def broker(directory, env, args, child):

@@ -50,7 +50,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run selected fast gate
-        if: runner.os != 'Windows' || (matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse' && matrix.task != 'parity' && matrix.task != 'm5diff' && matrix.task != 'lsp' && matrix.task != 'vscode')
+        if: runner.os != 'Windows' || (matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse' && matrix.task != 'parity' && matrix.task != 'm5diff' && matrix.task != 'lsp' && matrix.task != 'vscode' && matrix.task != 'pr' && matrix.task != 'readonly' && matrix.task != 'public97')
         shell: bash
         run: |
           if [[ "$TASK" == "vscode" ]]; then
@@ -59,7 +59,7 @@ jobs:
             "$PY" -B scripts/fast_ci.py "$TASK"
           fi
       - name: Run Git or session checks with the native linker in the isolated test account
-        if: runner.os == 'Windows' && (matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse' || matrix.task == 'parity' || matrix.task == 'm5diff' || matrix.task == 'lsp' || matrix.task == 'vscode')
+        if: runner.os == 'Windows' && (matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse' || matrix.task == 'parity' || matrix.task == 'm5diff' || matrix.task == 'lsp' || matrix.task == 'vscode' || matrix.task == 'pr' || matrix.task == 'readonly' || matrix.task == 'public97')
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -72,8 +72,23 @@ jobs:
           if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
           & python -Bu scripts/fast_ci.py $env:TASK
 
+      - name: Collect only approved G5 aggregates
+        if: contains(fromJSON('["pr","readonly","guard","public97"]'), matrix.task) && github.event_name == 'push' && github.ref == 'refs/heads/dev/v0.7-m5'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: g5-${{ matrix.task }}-${{ runner.os }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            target/g5/pr.json
+            target/g5/readonly.json
+            target/g5/rc-guard.json
+            target/g5/public-result.json
+            target/g5/public-projection.json
+            target/g5/public-experience.json
+
       - name: Retain verified public editor bundle and aggregate receipts
-        if: matrix.task == 'vscode' && github.event_name == 'push' && github.ref == 'refs/heads/dev/v0.7-m4'
+        if: matrix.task == 'vscode' && github.event_name == 'push' && (github.ref == 'refs/heads/dev/v0.7-m4' || github.ref == 'refs/heads/dev/v0.7-m5')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: g4-${{ runner.os }}
