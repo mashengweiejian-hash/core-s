@@ -77,6 +77,12 @@ pub fn lock(path: &Path) -> io::Result<File> {
 /// Windows cannot sync a directory using File::open. Flush the regular file
 /// first and close it before replacing the previous generation on NTFS.
 pub fn publish(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    publish_staged(path, bytes, || {})
+}
+
+/// The observer can checkpoint the durable staging file before the atomic
+/// rename. It is never given the file handle or its contents.
+pub fn publish_staged(path: &Path, bytes: &[u8], staged: impl FnOnce()) -> io::Result<()> {
     let dir = path.parent().ok_or(ErrorKind::InvalidInput)?;
     directory(dir, true)?;
     regular(path)?;
@@ -89,6 +95,7 @@ pub fn publish(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)?;
     file.sync_all()?;
     drop(file);
+    staged();
     if let Err(err) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         return Err(err);

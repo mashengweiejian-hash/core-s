@@ -1,0 +1,88 @@
+//! A private worker uses the ordinary Session including its writer lease,
+//! tombstone, full Cargo invocation and final snapshot. Its database never
+//! travels over the public transport.
+use super::{inputs, process, wire::*};
+use crate::{Options, Session};
+use core_engine::Rules;
+use serde_json::{json, Value};
+use std::{
+    env,
+    path::Path,
+    process::{Command, ExitCode},
+    sync::atomic::AtomicBool,
+};
+
+pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
+    if !process::worker_init(&mut args) || args.len() != 2 {
+        return ExitCode::from(3);
+    }
+    let Some(rules) = Rules::parse(&args[1]) else {
+        return ExitCode::from(3);
+    };
+    let o = Options {
+        command: "check".into(),
+        json: true,
+        rules,
+        ..Options::default()
+    };
+    let mut job = Session {
+        serving: true,
+        ..Session::default()
+    };
+    if let Err(e) = job.run(&o) {
+        job.error(e)
+    }
+    if job.stale {
+        return ExitCode::from(2);
+    }
+    if job.pins.is_null() || job.report.fault {
+        return ExitCode::from(3);
+    }
+    let (code, mut report) = job.report.finish(&job.id);
+    if rules == Rules::V06 {
+        report["rules"] = json!(rules.name())
+    }
+    let db = if code == 0 {
+        job.analysis.database
+    } else {
+        Value::Null
+    };
+    println!(
+        "{}",
+        json!({"pins":job.pins,"report":report,"code":code,"database":db,"change":job.change})
+    );
+    ExitCode::SUCCESS
+}
+
+pub fn run(scope: &Value, stop: &AtomicBool) -> Reply {
+    let root = Path::new(scope["root"].as_str().ok_or(FAILED)?);
+    if !inputs::root_ok(root) {
+        return Err(STALE);
+    }
+    let mut cmd = Command::new(env::current_exe().map_err(|_| FAILED)?);
+    cmd.arg("__session_check")
+        .arg(scope["rules"].as_str().ok_or(FAILED)?)
+        .current_dir(root)
+        .env("CARGO_TARGET_DIR", root.join("target"));
+    let output = process::capture(&mut cmd, stop).map_err(|_| FAILED)?;
+    match output.status.code() {
+        Some(0) => {}
+        Some(2) => return Err(STALE),
+        _ => return Err(FAILED),
+    }
+    let doc: Value = serde_json::from_slice(&output.stdout).map_err(|_| FAILED)?;
+    let report = &doc["report"];
+    let code = doc["code"].as_u64().ok_or(FAILED)?;
+    if report["schema"] != "core.agent.v1"
+        || report["command"] != "check"
+        || !report["snapshot"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("s_") && s.len() == 66)
+        || (scope["rules"] == "v0.6" && report["rules"] != "v0.6")
+        || code > 2
+        || (code == 0 && !doc["database"]["symbols"].is_object())
+    {
+        return Err(FAILED);
+    }
+    Ok(doc)
+}

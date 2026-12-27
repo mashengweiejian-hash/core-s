@@ -17,6 +17,8 @@ version = "0.6.0"
 dependencies = [
  "core-engine",
  "core-verify",
+ "libc",
+ "serde",
  "serde_json",
  "toml",
 ]

@@ -45,6 +45,33 @@ fn cargo(args: &[&str], o: &Options, channel: Option<&Channel>) -> Result<Output
     if let Some(path) = &o.manifest {
         cmd.arg("--manifest-path").arg(path);
     }
+    #[cfg(debug_assertions)]
+    if args[0] == "check"
+        && std::env::args_os().nth(1).as_deref() == Some("__session_check".as_ref())
+    {
+        if let Some(path) =
+            std::env::var_os("CORE_SESSION_TEST_BARRIER").map(std::path::PathBuf::from)
+        {
+            if path.is_absolute()
+                && std::fs::read_to_string(path.join("arm")).as_deref().ok() == Some("compile")
+            {
+                use std::process::Stdio;
+                let child = cmd
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .map_err(|_| Fault("CARGO_START"))?;
+                let mut record = std::fs::File::create_new(path.join("cargo-pid"))
+                    .map_err(|_| Fault("CARGO_START"))?;
+                std::io::Write::write_all(&mut record, child.id().to_string().as_bytes())
+                    .map_err(|_| Fault("CARGO_START"))?;
+                drop(record);
+                crate::serve::barrier("compile", None);
+                return child.wait_with_output().map_err(|_| Fault("CARGO_START"));
+            }
+        }
+    }
     crate::timed::output(cmd, o).map_err(|_| Fault("CARGO_START"))
 }
 pub fn metadata(o: &Options) -> Result<Project> {

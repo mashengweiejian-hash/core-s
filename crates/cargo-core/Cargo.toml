@@ -18,6 +18,10 @@ pkg-fmt = "zip"
 
 [dependencies]
 serde_json.workspace = true
+serde = "1"
 core-engine.workspace = true
 core-verify.workspace = true
 toml = "=0.5.11"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

@@ -56,6 +56,8 @@ def select(files, packages):
             jobs.update(("fmt", "sdk", "rules", "contracts", "rust"))
         elif path in ("scripts/check_enqueue.py", "scripts/check_m5_diff.py"):
             jobs.add("diff")
+        elif path in ("scripts/session_client.py", "scripts/check_session.py", "scripts/check_session_parity.py"):
+            jobs.add("session")
         elif path == "scripts/check_rules.py":
             jobs.add("rules")
         elif path in ("scripts/check_sdk.py", "scripts/check_m5_protocol.py") or path.startswith("skills/"):
@@ -85,6 +87,8 @@ def select(files, packages):
     if broad or any(path.startswith((".github/workflows/ci.yml", "crates/cargo-core/src/diff/", "scripts/check_diff.py",
                                     "skills/core-rust/scripts/agent.py")) for path in files or []):
         jobs.add("diff")
+    if "cargo-core" in touched or "scripts/fast_ci.py" in (files or []):
+        jobs.add("session")
     return sorted(jobs), sorted(touched)
 
 
@@ -92,12 +96,16 @@ def check_selection(packages):
     # Fail closed if the expected reverse edges or fixture-only path disappear.
     for changed_path, want, dependents in [
         ("docs/build.md", set(), set()),
+        ("scripts/check_session.py", {"session"}, set()),
+        ("scripts/check_session_parity.py", {"session"}, set()),
+        ("scripts/session_client.py", {"session"}, set()),
+        ("crates/cargo-core/src/serve/mod.rs", {"fmt", "rules", "rust", "sdk", "session"}, {"cargo-core"}),
         ("docs/v0.6/capabilities.json", {"contracts"}, set()),
         ("scripts/v05/pkg-config.patch", {"pilot"}, set()),
         ("crates/core-engine/tests/fixtures/panic/dead/input.rs", {"fmt", "contracts"}, set()),
-        ("crates/core-engine/src/rules.rs", {"fmt", "rust", "contracts", "rules", "sdk"},
+        ("crates/core-engine/src/rules.rs", {"fmt", "rust", "contracts", "rules", "sdk", "session"},
          {"core-engine", "cargo-core"}),
-        ("crates/core-spec/src/lib.rs", {"fmt", "rust", "contracts", "rules", "sdk"}, set(packages)),
+        ("crates/core-spec/src/lib.rs", {"fmt", "rust", "contracts", "rules", "sdk", "session"}, set(packages)),
         ("scripts/check_rules.py", {"rules"}, set()),
         ("scripts/check_enqueue.py", {"diff"}, set()),
         ("scripts/check_m5_diff.py", {"diff"}, set()),
@@ -176,18 +184,21 @@ def run(task):
         return call("cargo", "fmt", "--all", "--check")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         call("cargo", "fetch", "--locked")
-        if task in ("sdk", "rules", "pilot", "diff"):
+        if task in ("sdk", "rules", "pilot", "diff", "session"):
             call("cargo", "fetch", "--locked", cwd=ROOT / "examples/starter")
     os.environ["CARGO_NET_OFFLINE"] = "true"
     if task == "contracts":
         return matrix()
     if task == "rust":
         return rust()
-    if task not in ("sdk", "rules", "pilot", "diff"):
+    if task not in ("sdk", "rules", "pilot", "diff", "session"):
         raise ValueError(task)
     call("cargo", "build", "--locked", "-p", "cargo-core")
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
+    if task == "session":
+        call(sys.executable, "-Bu", "scripts/check_session.py", "--debug")
+        return call(sys.executable, "-Bu", "scripts/check_session_parity.py")
     if task == "pilot":
         cli = target / "debug" / ("cargo-core.exe" if os.name == "nt" else "cargo-core")
         args = [sys.executable, "-Bu", "scripts/v05/public.py", "--cli", cli, "--compare-v05"]

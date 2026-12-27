@@ -1,5 +1,7 @@
 # Contracts and CLI protocol · 契约、命令和反例协议
 
+[开发分支的本地会话协议 core.session.v1](v0.7/SESSION.md) 单独协商，沿用下述 CLI 的证明规则。
+
 ## Core S 0.6.0
 
 ### Install a prebuilt CLI · 安装预编译工具

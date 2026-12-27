@@ -78,9 +78,18 @@ impl Store {
     pub fn revoke(&self, s: &Snapshot) -> Result<()> {
         self.replace(&json!({"status":"revoked","snapshot":s.id}))
     }
-    pub fn commit(&self, s: &Snapshot, db: &Value, change: &Value) -> Result<()> {
+    pub fn commit(&self, s: &Snapshot, db: &Value, change: &Value, serving: bool) -> Result<()> {
         let p = json!({"schema":"core.cache.v1","status":"PASS","snapshot":s.id,"binding":s.binding,
             "sources":digest(json!(s.sources).to_string()),"database":db,"change":change});
-        self.replace(&json!({"sha256":digest(p.to_string()),"payload":p}))
+        let data = json!({"sha256":digest(p.to_string()),"payload":p});
+        io(storage::publish_staged(
+            &self.dir.join("state.json"),
+            data.to_string().as_bytes(),
+            || {
+                if serving {
+                    crate::serve::barrier("commit", None);
+                }
+            },
+        ))
     }
 }

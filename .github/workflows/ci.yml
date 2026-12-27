@@ -50,11 +50,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Run selected fast gate
-        if: runner.os != 'Windows' || matrix.task != 'diff'
+        if: runner.os != 'Windows' || (matrix.task != 'diff' && matrix.task != 'session')
         shell: bash
         run: '"$PY" -B scripts/fast_ci.py "$TASK"'
-      - name: Run Git comparisons with the native linker in the isolated test account
-        if: runner.os == 'Windows' && matrix.task == 'diff'
+      - name: Run Git or session checks with the native linker in the isolated test account
+        if: runner.os == 'Windows' && (matrix.task == 'diff' || matrix.task == 'session')
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -65,7 +65,7 @@ jobs:
           $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
           $env:PATH = "$bin;" + $env:PATH
           if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
-          & python -Bu scripts/fast_ci.py diff
+          & python -Bu scripts/fast_ci.py $env:TASK
 
   release-bundle:
     if: >-

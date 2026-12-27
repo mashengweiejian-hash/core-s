@@ -78,7 +78,15 @@ impl Channel {
         let dir = target.join("core/v1/native");
         storage::directory(&dir, true).map_err(|_| Blocked("NATIVE_CHANNEL_DIRECTORY"))?;
         let lease = storage::lock(&target.join("core/v1/native.lock")).map_err(io_err)?;
-        let slot = dir.join(id);
+        // A killed session may leave its immutable wrapper behind. Never
+        // adopt or delete that slot. The snapshot remains part of the key.
+        let slot = if std::env::args_os().nth(1).as_deref() == Some("__session_check".as_ref())
+            && dir.join(id).try_exists().map_err(io_err)?
+        {
+            dir.join(format!("{}-{}", id, process::id()))
+        } else {
+            dir.join(id)
+        };
         // A slot from an interrupted run is not ours. Never adopt its executable.
         fs::create_dir(&slot).map_err(|_| Blocked("NATIVE_CHANNEL_DIRECTORY"))?;
         let handle = File::options()
