@@ -103,6 +103,10 @@ pub(crate) fn cargo_home(root: &Path) -> Option<std::path::PathBuf> {
     }
 }
 
+pub(crate) fn file_stamp(path: &Path) -> Option<String> {
+    identity::file(path)
+}
+
 pub(crate) fn image_stamp() -> Option<String> {
     identity::file(&env::current_exe().ok()?)
 }

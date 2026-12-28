@@ -22,6 +22,21 @@ impl Val {
 }
 
 impl Index {
+    pub(crate) fn guard_reserved(&self, unit: &str, name: &str) -> bool {
+        self.rules == Rules::V08
+            && self
+                .mixed
+                .as_ref()
+                .and_then(Value::as_object)
+                .is_some_and(|rows| {
+                    rows.iter().any(|(path, row)| {
+                        row["kind"] == "guard"
+                            && path.split("::").next() == Some(unit)
+                            && (row["family"] == name || path.rsplit("::").next() == Some(name))
+                    })
+                })
+    }
+
     pub(crate) fn guard_edge(&self, module: &str, path: &syn::Path) -> Option<&Value> {
         if self.rules != Rules::V08
             || path.segments.len() != 2
@@ -253,6 +268,32 @@ impl Machine<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn guard_workspace_priority() {
+        for (level, code, status) in [
+            (0, 0, "PASS"),
+            (1, 2, "CONDITIONAL"),
+            (2, 2, "UNKNOWN"),
+            (3, 1, "REJECT"),
+            (4, 3, "ERROR"),
+        ] {
+            let mut report = Report {
+                roots: 1,
+                conditional: level >= 1,
+                fault: level >= 4,
+                ..Report::default()
+            };
+            if level >= 2 {
+                report.block("BOUNDARY_UNAPPROVED");
+            }
+            if level >= 3 {
+                report.issue("MUST_EXIT", "GUARD_UNRELEASED", "caller", Value::Null, &[]);
+            }
+            let (actual, body) = report.finish("guard");
+            assert_eq!(actual, code);
+            assert_eq!(body["status"], status);
+        }
+    }
     #[test]
     fn guard_handle_survives_one_sum() {
         assert_eq!(Val::sum("Some", Val::Guard(3)).guard_id(), Some(3));

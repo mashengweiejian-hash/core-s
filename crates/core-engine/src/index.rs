@@ -265,6 +265,9 @@ impl Index {
                 }
             }
             let reserved = |name: &str| {
+                if self.guard_reserved(krate, name) {
+                    return true;
+                }
                 scalar(name)
                     || (self.rules == Rules::V08
                         && (name == "alloc" || self.alloc.get(krate).is_some_and(|a| a == name)))

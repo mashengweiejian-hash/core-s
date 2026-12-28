@@ -90,6 +90,9 @@ impl Index {
                 match parts.join("::").trim_start_matches("::") {
                     "core::cmp::min" => return Ok("::core::cmp::min".into()),
                     "core::mem::size_of" => return Ok("::core::mem::size_of".into()),
+                    "core::mem::forget" | "std::mem::forget" => {
+                        return Ok("::core::mem::forget".into())
+                    }
                     _ => (),
                 }
             }

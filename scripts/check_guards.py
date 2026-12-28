@@ -225,6 +225,10 @@ class GuardTrial(Trial):
         def refused(stage):
             doc = self.check()
             assert doc["status"] == "UNKNOWN" and doc.get("coverage", {}).get("T", 0) == 0, stage
+            if stage == "package" and self.target:
+                assert [d["reason"] for d in doc["diagnostics"]] == ["UNBOUND_TARGET_POLICY"]
+                assert "roots" not in doc and "result" not in doc
+                return
             for k in ("direct_spin", "via_spin"):
                 assert doc["roots"]["meter::"+k]["evidence"] == U, stage
 
@@ -273,6 +277,18 @@ class GuardTrial(Trial):
         self.source(self.text)
         emit("same_size_mtime", operations=5)
         self.validate(self.check(), "restored")
+        for row in self.rows.values():
+            row["generation"] += 1
+        self.write()
+        refused("next_generation")
+        renewed = self.permits(self.check())
+        for permit in renewed.values():
+            permit["generation"] = 2
+        self.install(renewed)
+        self.validate(self.check(), "renewed_generation")
+        self.install(grants)
+        refused("stale_permit")
+        self.prepare("ok")
 
     def clients(self, grants):
         opts = dict(rules="v0.8", evidence="core.agent.v3", display_target=self.target or "host")
@@ -295,8 +311,25 @@ class GuardTrial(Trial):
             assert client.call("query", saved)["report"]["result"]["grade"] == GRADES[T]
             impact = client.call("impact", dict(saved, symbol="boundary:spin"))["report"]["result"]
             assert "meter::via_spin" in impact["dependent_roots"]
+            original = self.impl("spin").read_bytes()
+            st = self.impl("spin").stat()
+            self.impl("spin").write_bytes(original.replace(b"spin_end", b"SPIN_END"))
+            os.utime(self.impl("spin"), ns=(st.st_atime_ns,st.st_mtime_ns))
+            denied({-32001}, client.call, "impact", saved)
+            self.impl("spin").write_bytes(original)
+            client.invalidate(ws)
+            data = client.check(ws)
+            saved = dict(scope=ws.scope, snapshot=data["snapshot"], symbol="meter::via_spin")
             self.install({})
             denied({-32001}, client.call, "query", saved)
+            client.invalidate(ws)
+            self.install(grants)
+            a = client.check(ws)
+            args = dict(scope=ws.scope, snapshot=a["snapshot"], symbol="meter::via_spin")
+            self.install({})
+            self.install(grants)
+            denied({-32001}, client.call, "query", args)
+            self.install({})
             client.invalidate(ws)
             assert client.check(ws)["coverage"]["T"] == 0
             self.install(grants)
@@ -369,6 +402,52 @@ class GuardTrial(Trial):
                 assert d["head"]["roots"][name]["grade"] == GRADES[T]
         assert "VERIFIED_TO_TRUSTED" in json.dumps(d["records"])
         emit("diff", regression="VERIFIED_TO_TRUSTED", blocked=True)
+
+    def conservative(self):
+        self.prepare("ok")
+        self.install({})
+        for key in SPECS:
+            ty, _, _, _, start, _ = SPECS[key]
+            for shadow in (f"struct {ty};\n", f"fn {start}(){{}}\n"):
+                self.source(self.text + shadow)
+                d = self.check()
+                assert d["status"] == "UNKNOWN" and d.get("coverage", {}).get("T", 0) == 0
+                assert any("SHADOW" in x["reason"] for x in d["diagnostics"])
+        self.source(self.text)
+        # Try to freshly approve an adapter with an unmodeled callback or
+        # a nominally identical type from a substitute implementation.
+        for key in SPECS:
+            path = self.impl(key)
+            original = path.read_text()
+            for extra in ("unsafe extern \"C\" {fn callback();}\n", "mod duplicate {pub struct "+SPECS[key][0]+";}\n"):
+                changed = original
+                if "callback" in extra:
+                    changed = original.replace("g.live=false;", "unsafe {callback()} g.live=false;")
+                path.write_bytes((changed+extra).encode())
+                self.install({})
+                self.install(self.permits(self.check()))
+                d = self.check()
+                assert d["roots"]["meter::direct_"+key]["evidence"] == U
+                assert d["roots"]["meter::via_"+key]["evidence"] == U
+                path.write_bytes(original.encode())
+        self.install({})
+        emit("substitution", shadow=4, callback=2, provider=2)
+
+        self.source(NO + ATTR + "pub fn mmio(x:u64){unsafe{core::ptr::write_volatile(x as *mut u64, 0)}}\n"
+                    + ATTR + "pub fn page(x:u64){unsafe{core::ptr::write(x as *mut u64, 1)}}\n"
+                    + ATTR + 'pub fn raw(){unsafe{core::arch::asm!("nop")}}\n'
+                    + ATTR + "pub fn overflow(x:u8)->u8{x+1}\n")
+        self.validate(self.check(1), "hardware", dict(mmio=U, page=U, raw=U, overflow=F))
+        self.source(NO + "struct A;\nunsafe impl core::alloc::GlobalAlloc for A {"
+                    "unsafe fn alloc(&self,_:core::alloc::Layout)->*mut u8{core::ptr::null_mut()} "
+                    "unsafe fn dealloc(&self,_:*mut u8,_:core::alloc::Layout){}}"
+                    "#[global_allocator] static HEAP:A=A;\n"+SAFE)
+        d = self.check()
+        assert d["status"] == "UNKNOWN" and d.get("coverage", {}).get("T", 0) == 0
+        emit("allocator", status=d["status"])
+        if not self.target:
+            self.source(ATTR + "pub fn io(x:i32){let _err=std::io::Error::from_raw_os_error(x);}\n")
+            self.validate(self.check(), "io", dict(io=U))
 
     def negatives(self):
         for kind in ("bad", "empty", "manual", "flag"):
@@ -454,6 +533,7 @@ def main(mode):
             t.tamper(grants)
             t.revisions()
             t.negatives()
+            t.conservative()
             if name == "host":
                 scalars(t.lab)
             emit("complete", target=t.triple, guards=sorted(SPECS), scalar=19 if name == "host" else 0)

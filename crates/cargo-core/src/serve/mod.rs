@@ -162,6 +162,9 @@ impl Workspace {
                 &data["change"],
             )
         };
+        if code == 0 && receipts(&self.scope) {
+            report["status"] = json!("FOUND");
+        }
         if stamp.as_ref() != Ok(&view.stamp) || !inputs::display_fresh(&data["pins"]) {
             self.current = None;
             return Err(STALE);

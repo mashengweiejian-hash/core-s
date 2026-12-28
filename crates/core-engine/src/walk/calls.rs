@@ -497,10 +497,7 @@ impl Machine<'_> {
             && args.len() == 1
             && args[0].guard_id().is_some()
             && p.qself.is_none()
-            && p.path.segments.len() == 3
-            && p.path.segments[0].ident == "core"
-            && p.path.segments[1].ident == "mem"
-            && p.path.segments[2].ident == "forget"
+            && self.program.resolve(&f.module, &p.path).as_deref() == Ok("::core::mem::forget")
         {
             return Err(Signal::Stop("MUST_EXIT", "GUARD_FORGOTTEN", c.span()));
         }

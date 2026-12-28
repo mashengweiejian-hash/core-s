@@ -78,6 +78,13 @@ pub fn preflight() -> Result<()> {
     Ok(())
 }
 
+// A policy that is withdrawn and then restored is a new display epoch,
+// even if both file contents and the last-write timestamp are restored.
+fn approval_stamp() -> Option<String> {
+    let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    crate::reuse::file_stamp(&PathBuf::from(home).join(".core-s-policy-v1/approvals.json"))
+}
+
 pub(crate) fn policy(root: &Path) -> Result<Value> {
     let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
@@ -145,7 +152,14 @@ impl Policy {
         if !core_engine::source_path(root) || !core_engine::source_path(&root.join("Cargo.lock")) {
             return Err(Blocked("UNFROZEN_WORKSPACE"));
         }
+        let stamp = o.display_boundaries.then(approval_stamp).flatten();
         let mut local = policy(root)?;
+        if o.display_boundaries
+            && !local.is_null()
+            && (stamp.is_none() || stamp != approval_stamp())
+        {
+            return Err(Blocked("STALE"));
+        }
         if let Some(obj) = local.as_object_mut() {
             obj.remove("advisory");
         }
@@ -335,7 +349,7 @@ impl Policy {
             host,
             valid_until: end,
             guards,
-            display_pin: json!({"root":root,"policy":policy_hash,"until":end}),
+            display_pin: json!({"root":root,"policy":policy_hash,"until":end,"stamp":stamp}),
         })
     }
     pub fn binding(
@@ -373,6 +387,7 @@ pub fn current_display(pin: &Value) -> bool {
     }
     time().is_ok_and(|t| pin["until"].as_u64().is_some_and(|end| t < end))
         && pin["policy"] == digest(local.to_string())
+        && pin["stamp"] == json!(approval_stamp())
 }
 
 // The approval is a presentation/exit decision, never a proof input.
