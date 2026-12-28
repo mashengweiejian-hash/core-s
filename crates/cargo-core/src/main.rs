@@ -203,7 +203,9 @@ fn main() -> ExitCode {
         id: "unavailable".into(),
         ..Session::default()
     };
-    let o = match Options::parse() {
+    let options = Options::parse();
+    let parsed = options.is_ok();
+    let o = match options {
         Ok(o) if o.command == "diff" => return diff::run(o),
         Err(_) if argv.first().is_some_and(|a| a == "diff") => return diff::invalid(argv),
         Ok(o) if o.onboarding() => return onboarding::run(&o),
@@ -238,9 +240,8 @@ fn main() -> ExitCode {
     if o.agent_v2 {
         body["schema"] = json!("core.agent.v2");
     }
-    // Bind v0.6 views before public projection.
-    // Keep the legacy response shape for every earlier rule set.
-    if o.rules == core_engine::Rules::V06 {
+    // Parse failures have no rule identity, even when the fallback defaults to v0.6.
+    if parsed && o.rules == core_engine::Rules::V06 {
         body["rules"] = json!(o.rules.name());
     }
     if o.public_scope {
