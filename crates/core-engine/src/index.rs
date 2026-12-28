@@ -70,6 +70,9 @@ impl Index {
                 return r.block("FILE_ATTRIBUTE");
             }
             for a in &ast.attrs {
+                if self.target.is_some() && a.path().is_ident("no_main") {
+                    return r.block("UNCOVERED_NO_MAIN");
+                }
                 if !module.contains("::")
                     && a.path().is_ident("no_std")
                     && matches!(a.meta, syn::Meta::Path(_))
@@ -154,6 +157,10 @@ impl Index {
                     continue;
                 }
             };
+            if self.target.is_some() && attrs.iter().any(|a| a.path().is_ident("panic_handler")) {
+                block(r, "UNCOVERED_PANIC_HANDLER");
+                continue;
+            }
             let mut enabled = true;
             for a in attrs.iter().filter(|a| a.path().is_ident("cfg")) {
                 match a.parse_args::<syn::Meta>().ok().and_then(|m| {

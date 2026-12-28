@@ -320,5 +320,22 @@ pub fn artifact(p: &Project, t: &str, event: &Value, seen: &mut BTreeSet<String>
     Ok(())
 }
 
+// A successful exit is insufficient. Require the selected units and
+// the entire reviewed host closure on this invocation, even for fresh crates.
+pub fn complete(p: &Project, seen: &BTreeSet<String>) -> Result<()> {
+    if p.units.keys().any(|id| !seen.contains(id)) {
+        return Err(Blocked("ARTIFACT_MISMATCH"));
+    }
+    if p.units.values().any(|u| u.contract_macro)
+        && (p.roles.host.keys().any(|id| !seen.contains(id))
+            || ["core_contracts", "core_spec"]
+                .iter()
+                .any(|name| !p.roles.host.values().any(|(n, _, _)| n == name)))
+    {
+        return Err(Blocked("MISSING_HOST_ARTIFACT"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

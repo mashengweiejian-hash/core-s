@@ -218,16 +218,8 @@ pub(crate) fn observed(
     if !out.status.success() {
         return Err(Fault(check_failure(&out.stderr)));
     }
-    if o.bare().is_some()
-        && p.units.values().any(|u| u.contract_macro)
-        && ["core_contracts", "core_spec"].iter().any(|name| {
-            !p.roles
-                .host
-                .iter()
-                .any(|(id, (n, _, _))| n == name && roles.contains(id))
-        })
-    {
-        return Err(Blocked("MISSING_HOST_ARTIFACT"));
+    if o.bare().is_some() {
+        crate::bare::complete(p, &roles)?;
     }
     if mismatch || built.len() != p.units.len() {
         return Err(Blocked("ARTIFACT_MISMATCH"));

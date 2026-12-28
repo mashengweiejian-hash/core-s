@@ -134,4 +134,23 @@ fn wrong_profile_role_architecture_and_duplicate_artifacts_fail_closed() {
         assert!(artifact(&p, ARM, &valid, &mut seen).is_ok());
         assert!(artifact(&p, ARM, &valid, &mut seen).is_err());
     }
+    assert!(complete(&p, &seen).is_ok());
+    assert!(complete(&p, &BTreeSet::new()).is_err());
+    p.units.get_mut("app").unwrap().contract_macro = true;
+    for name in ["core_contracts", "core_spec"] {
+        p.roles
+            .host
+            .insert(name.into(), (name.into(), src.clone(), "lib".into()));
+        assert!(matches!(
+            complete(&p, &seen),
+            Err(Blocked("MISSING_HOST_ARTIFACT"))
+        ));
+        seen.insert(name.into());
+    }
+    assert!(complete(&p, &seen).is_ok());
+    seen.remove("sdk");
+    assert!(matches!(
+        complete(&p, &seen),
+        Err(Blocked("MISSING_HOST_ARTIFACT"))
+    ));
 }

@@ -36,6 +36,11 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def verdict(doc):
+    # Cache bookkeeping is request-specific. All proof fields must agree.
+    return {key: doc[key] for key in ("rules", "snapshot", "status", "coverage", "diagnostics", "platform", "l2")}
+
+
 def invoke(cmd, cwd, env):
     p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, timeout=180)
     if p.returncode:
@@ -155,9 +160,11 @@ class Trial:
                 assert not d["cache"]["reused"]
                 warm = self.request(target, "check", "--stats")
                 assert warm["cache"]["read"] == "same" and warm["cache"]["reused"]
-                assert warm["snapshot"] == d["snapshot"] == self.request(target, "check", "--cold")["snapshot"]
+                cold = self.request(target, "check", "--cold")
+                assert verdict(warm) == verdict(d) == verdict(cold)
                 emit("compiled", target=target, mode=mode, check=check, build=build, roots=d["coverage"]["roots"],
-                     platform=p, snapshot=d["snapshot"], source=sha(self.src), status=d["status"])
+                     platform=p, snapshot=d["snapshot"], source=sha(self.src), status=d["status"],
+                     warm_matches_cold=True, l2_executed=d["l2"]["executed"])
             for t in TARGETS:
                 self.source(NO + (ALLOC if mode == "alloc" else "") + BAD)
                 d = self.request(t, rc=1)
@@ -249,12 +256,14 @@ class Trial:
                            env=self.env, capture_output=True, timeout=120)
         assert p.returncode in (1,2) and json.loads(p.stdout)["status"] in ("UNKNOWN","REJECT")
         reasons["drop"] = json.loads(p.stdout)["status"]
+        assert reasons["no_main"] == "UNCOVERED_NO_MAIN" and reasons["handler"] == "UNCOVERED_PANIC_HANDLER"
+        assert reasons["src/main.rs"] == "UNCOVERED_BOOT_ENTRY"
         emit("blocked", cases=reasons, explicit_alloc="REJECT")
 
     def races(self):
         self.source(SPLIT)
         original = self.src.read_bytes()
-        for phase in ("queued", "locked", "compile", "snapshot", "prepublish"):
+        for phase in ("queued", "beforelock", "locked", "compile", "snapshot", "commit", "prepublish"):
             with gate(self.base, self.env, phase) as (client, reached, arm):
                 ws = client.open(self.app, rules=V8, target=ARM)
                 key = client.begin(ws)
@@ -287,6 +296,7 @@ class Trial:
             ws = client.open(self.app, rules=V8, target=ARM)
             a = client.check(ws)
             assert a["status"] == "PASS" and a["platform"]["triple"] == ARM
+            assert verdict(a) == verdict(self.request(ARM, "check", "--cold"))
             assert client.lookup(ws, "query", "meter::probe")["result"]["evidence"] == "verified"
             old = ws.scope
             late = client.begin(ws)
@@ -295,6 +305,7 @@ class Trial:
             assert not ws.visible
             b = client.check(ws)
             assert b["status"] == "REJECT" and b["platform"]["triple"] == X86
+            assert verdict(b) == verdict(self.request(X86, "check", "--cold", rc=1))
             client.invalidate(ws, target=ARM)
             assert not ws.visible
             assert client.check(ws)["snapshot"] == a["snapshot"]
@@ -321,6 +332,9 @@ class Trial:
                 state = ed.complete(self.app, status)
                 assert state["rules"] == V8 and state["target"] == state["platform"]["triple"] == target
                 assert state["snapshot"] == (a if target == ARM else b)["snapshot"]
+                ref = a if target == ARM else b
+                assert state["platform"] == ref["platform"]
+                assert state["reasons"] == [{"code": r["code"], "reason": r["reason"]} for r in ref["diagnostics"]]
                 generations.append(state["generation"])
             assert generations == sorted(set(generations))
             ed.notify("core/revokeTrust", dict(uri=uri))
@@ -380,6 +394,11 @@ class Trial:
                 assert d[side]["tools"]["platform"]["triple"] == t
                 assert d[side]["graph"] and d[side]["l2"]["executed"] is False
             emit("diff", target=t, verdict=d["status"], exit=rc)
+        # Neither implicit host cfg nor a third, user-supplied target can stand
+        # in for the requested bare library. Compare only committed inputs.
+        d = self.request("custom.json", "diff", "--base", base, "--head", head, rc=2)
+        assert d["status"] == "INCOMPARABLE" and not d["records"] and not d["graph_complete"]
+        emit("diff_refused", reason=d["incomplete"])
 
     def conditional(self):
         self.source(NO + SAFE)
