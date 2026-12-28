@@ -1,0 +1,97 @@
+{
+  "archives": {
+    "diacritics-0.2.2": "e39a82691e437d97c90836fcee7e1946378123c3fdc1bfec5ae15b769996dda6",
+    "easings-0.1.0": "a6b671ae6e952cac23e817bd222705c8b1d242951cca4511cb356371e8f469b0",
+    "graph-coloring-rs-0.1.0": "c2b942e2ee7023f3b0609713ac90bbd49e1cf46f07af3cefa6eb3149c846b562",
+    "pkg-config-0.3.34": "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548",
+    "ricemath-combinatorics-0.1.0": "9ac413abaf5ee1c4613b3a9cf80ddcf06fb44c4ccd75ec31573981d72acc34c5",
+    "similar-string-1.4.3": "d3ac42455f28f7f9fc2ca816746b7143356f51ae195abb35d5bb4ac3808c7fa3",
+    "simple-bezier-easing-0.1.1": "29f783d6e697cb9df4af34e64d6bc72e859d84a8b4a7b9024a9500ef9e364379",
+    "strtidy-0.1.0": "3f7f4ca43d5187f00a1f372088b42bee1bfd0bd8b0beb16b1146e205003f7fdd"
+  },
+  "baseline": "c4da3799a89d7e61830fe0f2cc8165dd50beae7c5d94b3b9c7413ae891829da2",
+  "binary": "4dc1b3dad7481cd91e9c754ec6821f65d9710786a4e0c733cd354f4df4c26c38",
+  "commit": "0cb2dfdf91321f0d079cd57a6551eb6655a77b28",
+  "files": 744,
+  "host": "aarch64-apple-darwin",
+  "inputs": "d1204f1500ca869da75da377d06c1b7ab6d96a0c3dfae457580f7dbb284051f4",
+  "install_seconds": 30.851,
+  "instrumented": "57dfc141392d07864aa9783e37c2afd2291c4fb6494114366f3d026db1ce24a3",
+  "platform": "darwin",
+  "prepare_seconds": 1.055,
+  "tools": {
+    "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+    "clippy": "clippy 0.1.99 (58cf8f9c35 2026-10-13)",
+    "components": {
+      "aarch64-unknown-none": {
+        "cfg": [
+          "debug_assertions",
+          "panic=\"abort\"",
+          "target_abi=\"\"",
+          "target_arch=\"aarch64\"",
+          "target_endian=\"little\"",
+          "target_env=\"\"",
+          "target_feature=\"neon\"",
+          "target_has_atomic=\"128\"",
+          "target_has_atomic=\"16\"",
+          "target_has_atomic=\"32\"",
+          "target_has_atomic=\"64\"",
+          "target_has_atomic=\"8\"",
+          "target_has_atomic=\"ptr\"",
+          "target_has_atomic_primitive_alignment=\"128\"",
+          "target_has_atomic_primitive_alignment=\"16\"",
+          "target_has_atomic_primitive_alignment=\"32\"",
+          "target_has_atomic_primitive_alignment=\"64\"",
+          "target_has_atomic_primitive_alignment=\"8\"",
+          "target_has_atomic_primitive_alignment=\"ptr\"",
+          "target_os=\"none\"",
+          "target_pointer_width=\"64\"",
+          "target_vendor=\"unknown\""
+        ],
+        "libraries": {
+          "liballoc-7bbbae2a0b1a9177.rlib": "2241d6d9b0cac5ce50e0eeaf2c701321e1a1de7f74b9cae82bbb735f73c87bf7",
+          "libcore-299f572b9f0f9cc0.rlib": "99669acc8de218cc194585706c7de97225fd1c2c14b1b2b3ce1ff6061a9d09bb"
+        },
+        "sysroot": "7dab23841ef936d56f9f2f2b88509b74d877957d853ff9252d1841e3bd40db58"
+      },
+      "x86_64-unknown-none": {
+        "cfg": [
+          "debug_assertions",
+          "panic=\"abort\"",
+          "target_abi=\"\"",
+          "target_arch=\"x86_64\"",
+          "target_endian=\"little\"",
+          "target_env=\"\"",
+          "target_feature=\"fxsr\"",
+          "target_has_atomic=\"16\"",
+          "target_has_atomic=\"32\"",
+          "target_has_atomic=\"64\"",
+          "target_has_atomic=\"8\"",
+          "target_has_atomic=\"ptr\"",
+          "target_has_atomic_primitive_alignment=\"16\"",
+          "target_has_atomic_primitive_alignment=\"32\"",
+          "target_has_atomic_primitive_alignment=\"64\"",
+          "target_has_atomic_primitive_alignment=\"8\"",
+          "target_has_atomic_primitive_alignment=\"ptr\"",
+          "target_os=\"none\"",
+          "target_pointer_width=\"64\"",
+          "target_vendor=\"unknown\""
+        ],
+        "libraries": {
+          "liballoc-c6bdcd8829177da4.rlib": "5c9f3a6252ed095083f88e4b8dcfcde06023d25c568d2575a414ad98996a72dc",
+          "libcore-eed6428a559665a5.rlib": "5c6c1c37c37406837dac89d1a2df689fa801ba9215dedb74e3614c1b081b5cd4"
+        },
+        "sysroot": "7dab23841ef936d56f9f2f2b88509b74d877957d853ff9252d1841e3bd40db58"
+      }
+    },
+    "driver_sha256": {
+      "cargo": "6d576d8058f8ca643e8fce55b64ee3c614ba64c9da2e536bae843e6a2e1f3951",
+      "rustc": "1ba7bb8e273bd64125f4048d2ecce530e0a6470e565ab1b3aecf0b82b532f7b1"
+    },
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: aarch64-apple-darwin\nrelease: 1.99.1\nLLVM version: 23.1.1",
+    "rustfmt": "rustfmt 1.10.0-stable (58cf8f9c35 2026-10-13)"
+  },
+  "tree": "986bb4de8169c5598a263de89c4d5a5bbb53235b",
+  "version": "cargo-core 0.7.0 (rules v0.6 default, v0.1, v0.2, v0.3, v0.4, v0.5 and v0.8 opt-in)",
+  "vsix": "7270d44c2cd1f162fe7d3cc9ef7f7260137b842603c83abb613c3cd0b9c3aff7"
+}
