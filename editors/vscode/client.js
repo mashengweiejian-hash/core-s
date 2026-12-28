@@ -67,7 +67,7 @@ function remove(dir) {
     try { fs.rmdirSync(dir); } catch { /* no workspace cleanup */ }
 }
 
-function compatible(reply) {
+function compatible(reply, target) {
     const info = reply?.serverInfo;
     const caps = reply?.capabilities;
     const sync = caps?.textDocumentSync;
@@ -78,11 +78,14 @@ function compatible(reply) {
         sync?.change === 1 && sync.openClose === true && sync.save?.includeText === true &&
         folders?.supported === true && folders.changeNotifications === true &&
         core?.revision === true && core.trust === 'core/requestTrust' && core.status === 'core/status' &&
-        core.witness === 'core/witness' && core.impact === 'core/impact';
+        core.witness === 'core/witness' && core.impact === 'core/impact' &&
+        (!target || (core.receipts === 'core.agent.v3' && Array.isArray(core.rules) &&
+            core.rules.includes('v0.8') && Array.isArray(core.targets) && core.targets.includes(target)));
 }
 
 class Client {
-    constructor(executable, roots, onMessage, onExit) {
+    constructor(executable, roots, onMessage, onExit, target) {
+        this.target = target;
         this.executable = executable;
         this.roots = roots.map(({ uri, name }) => ({ uri, name }));
         this.onMessage = onMessage;
@@ -118,12 +121,13 @@ class Client {
             const result = await this.rpc('initialize', {
                 processId: process.pid, rootUri: null, workspaceFolders: this.roots,
                 capabilities: {
+                    ...(this.target ? { experimental: { core: { receipts: 'core.agent.v3' } } } : {}),
                     general: { positionEncodings: ['utf-16'] },
                     workspace: { workspaceFolders: true },
                     textDocument: { publishDiagnostics: { versionSupport: true } }
                 }
             });
-            if (this.phase !== 'starting' || !compatible(result)) throw new Error();
+            if (this.phase !== 'starting' || !compatible(result, this.target)) throw new Error();
             this.send({ method: 'initialized', params: {} });
             this.phase = 'active';
         } catch {
@@ -201,7 +205,10 @@ class Client {
         if (method === 'core/requestTrust' && typeof id === 'string') {
             const uri = params.uri;
             const trusted = this.unasked.delete(uri) && this.trust(uri) === true;
-            this.send({ id, result: { uri, trusted } });
+            const grant = trusted && this.target ? {
+                rules: 'v0.8', target: this.target, display_target: this.target, evidence: 'core.agent.v3'
+            } : {};
+            this.send({ id, result: { uri, trusted, ...grant } });
             return;
         }
         if (id !== undefined ||

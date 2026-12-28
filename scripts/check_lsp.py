@@ -59,11 +59,14 @@ class Editor:
         self.start_save = {}
         self.saved_ns, self.started_ns = {}, {}
 
-    def start(self):
+    def start(self, receipts=True):
         init = dict(processId=None, rootUri=None, workspaceFolders=list(map(folder, self.roots)),
                     capabilities=dict(general=dict(positionEncodings=[self.encoding]),
+                                      experimental=dict(core=dict(receipts="core.agent.v3")),
                                       workspace=dict(workspaceFolders=True)),
                     initializationOptions=dict(trusted=True, policy="external", command="sentinel"))
+        if not receipts:
+            del init["capabilities"]["experimental"]
         caps = self.call("initialize", init)["capabilities"]
         assert caps["hoverProvider"] and caps["positionEncoding"] == self.encoding
         assert caps["textDocumentSync"]["change"] == 1 and caps["textDocumentSync"]["save"]
@@ -178,11 +181,11 @@ class Editor:
 
 
 @contextmanager
-def editor(cwd, env, *roots, encoding="utf-16"):
+def editor(cwd, env, *roots, encoding="utf-16", receipts=True):
     client = Editor(cwd, env, roots, encoding)
     p = client.p
     try:
-        client.start()
+        client.start(receipts)
         COUNTS["sessions"] += 1
         yield client
         if p.poll() is None:

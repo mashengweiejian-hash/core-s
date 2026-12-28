@@ -67,6 +67,117 @@ async function cannotJump(api, item) {
     check(jumped === false, 'STALE_JUMP');
 }
 
+async function exerciseQueue(api, doc, editor, input, record) {
+    const { good, bad, guard, targets, expected } = input;
+    const uri = doc.uri;
+    const state = () => api.state(uri);
+    const [arm, x86] = targets;
+    const cfg = () => workspace.getConfiguration('coreS');
+    const setting = (key, val) => cfg().update(key, val, vscode.ConfigurationTarget.Global);
+    const empty = () => !state().snapshot && !state().coverage && !diagnostics(uri).length;
+    const ready = async (target, old) => {
+        const s = await until(() => {
+            const x = state();
+            return x.status === 'STALE' && x.epoch && x.pid && x.target === target &&
+                x.epoch !== old?.epoch && x.version === doc.version && x;
+        }, 'TARGET_AUTHORITY', 30000);
+        check(empty(), 'STALE_DISPLAY');
+        if (old) await until(() => gone(old.pid), 'OLD_SERVER');
+        record('grant', s, { target });
+    };
+    async function save(target, variant) {
+        const removed = variant === 'removed';
+        const source = removed ? bad : good;
+        const before = state();
+        const ref = expected[target][variant];
+        const text = doc.getText();
+        check(!doc.isDirty && text !== source && before.target === target, 'ORIGIN');
+        let first;
+        const listener = workspace.onDidChangeTextDocument(e => {
+            if (!first && e.document === doc && e.contentChanges.length)
+                first = { ...state(), cleared: empty(), dirty: doc.isDirty };
+        });
+        try {
+            check(await editor.edit(b => removed ? b.delete(range(doc, guard)) :
+                b.replace(new vscode.Range(doc.positionAt(0), doc.positionAt(text.length)), source)), 'EDIT');
+        } finally { listener.dispose(); }
+        check(first?.cleared && first.dirty && first.status === 'DRAFT' && first.version === doc.version &&
+            doc.getText() === source && empty(), 'RETRACT');
+        record('draft', first, { target, cleared: true });
+        check(!(await hover(uri, range(doc, 'front').start)).includes('Evidence: L1'), 'DRAFT_HOVER');
+        check(await doc.save() && fs.readFileSync(uri.fsPath, 'utf8') === source, 'SAVE');
+        const s = await until(() => {
+            const v = state();
+            if (['ERROR', 'INCOMPATIBLE', 'DISCONNECTED', 'RESTRICTED'].includes(v.status))
+                throw new Error('OS_' + v.status);
+            if (v.snapshot && v.status !== ref.status) throw new Error('OS_GRADE_' + v.status);
+            return v.status === ref.status && v.version === doc.version &&
+                diagnostics(uri).filter(d => diagnosticCode(d) === 'trusted_boundary').length === 2 &&
+                (!removed || diagnostics(uri).some(d => diagnosticCode(d) === 'PANIC')) && v;
+        }, 'OS_SAVED', 120000);
+        check(s.target === target && s.epoch === before.epoch && s.generation > before.generation &&
+            s.pid === before.pid && s.snapshot === ref.snapshot, 'COLD_IDENTITY');
+        const c = s.coverage;
+        check(c.R === 8 && c.T === 2 && c.U === 0 && c.F === (removed ? 2 : 0) &&
+            c.V === (removed ? 4 : 6), 'COVERAGE');
+        for (const [name, family] of [['dequeue', 'spin'], ['irq_enqueue', 'irq']]) {
+            const h = await hover(uri, range(doc, name).start);
+            check(['TRUSTED (T)', family, target, 'v0.8'].every(x => h.includes(x)), 'GUARD_HOVER');
+        }
+        record(variant, s, { target, counts: [c.V, c.T, c.U, c.F], input: ref.input });
+        if (!removed) {
+            check((await hover(uri, range(doc, 'front').start)).includes('PROVED (V)'), 'PROOF');
+            return;
+        }
+        const read = range(doc, 'q.ring[q.head]');
+        const w = await api.witness(uri, range(doc, 'front').start);
+        check(w?.code === 'PANIC' && w.complete && w.snapshot === s.snapshot &&
+            w.hops.length === 2 && w.hops[0].symbol === 'console_queue::front' &&
+            w.hops[1].symbol === 'console_queue::peek', 'OS_WITNESS');
+        check(diagnostics(uri).some(d => diagnosticCode(d) === 'PANIC' &&
+            d.message.includes('OUT_OF_BOUNDS') && d.range.intersection(read) &&
+            !d.range.intersection(read).isEmpty && same(d.range.start, w.site.range.start)), 'OS_SITE');
+        const callers = await api.impact(uri, range(doc, 'peek').start);
+        check(callers?.direct.some(d => d.symbol === w.hops[0].symbol), 'OS_REVERSE');
+        check(await api.jump(w.hops[1]), 'OS_JUMP');
+        await until(() => window.activeTextEditor.selection.start.isEqual(range(doc, 'peek').start), 'OS_LOC');
+        record('shortest', s, { target, path: w.hops.map(d => d.symbol), site: point(w.site.range.start) });
+        return w.hops[1];
+    }
+
+    if (input.phase === 'edit') {
+        await ready(arm);
+        await save(arm, 'saved');
+        for (const target of targets) {
+            if (target === x86) {
+                const old = state();
+                await setting('bareTarget', x86);
+                await ready(x86, old);
+            }
+            const item = await save(target, 'removed');
+            await save(target, 'saved');
+            await cannotJump(api, item);
+        }
+        const last = state();
+        await setting('bareTarget', arm);
+        await ready(arm, last);
+        await setting('displayBoundaries', false);
+        await until(() => !state().pid && state().status === 'RESTRICTED' && empty(), 'DISPLAY_REVOKE');
+        record('display-denied', state());
+        await setting('displayBoundaries', true);
+        await ready(arm);
+    } else {
+        await ready(arm);
+        await save(arm, 'removed');
+        await save(arm, 'saved');
+        const old = state();
+        await commands.executeCommand('coreS.revoke');
+        await until(() => gone(old.pid) && !state().pid && state().status === 'RESTRICTED', 'REVOKE');
+        check(empty() && !(await hover(uri, range(doc, 'dequeue').start)).includes('TRUSTED (T)'), 'REVOKED');
+        record('revoked', state());
+    }
+}
+
 // Edit only at a verified step of this controlled public fixture.
 async function exercise(api, doc, editor, fixtures, record, resultDir) {
     const uri = doc.uri;
@@ -262,7 +373,7 @@ async function drive() {
     const file = path.join(dir, 'input.json');
     const input = JSON.parse(fs.readFileSync(file, 'utf8'));
     const { phase } = input;
-    if (!['restricted', 'edit', 'reload', 'incompatible', 'disabled', 'removed'].includes(phase)) return;
+    if (!['restricted', 'edit', 'reload', 'mismatch', 'incompatible', 'disabled', 'removed'].includes(phase)) return;
 
     let lastState;
     const events = [];
@@ -307,19 +418,21 @@ async function drive() {
             lastState = () => ({ status: api.state(uri)?.status, version: doc.version,
                 dirty: doc.isDirty, codes: diagnostics(uri).map(diagnosticCode) });
             if (phase === 'edit' || phase === 'reload') {
-                await exercise(api, doc, editor, input, record, dir);
+                if (input.targets) await exerciseQueue(api, doc, editor, input, record);
+                else await exercise(api, doc, editor, input, record, dir);
             } else {
-                const status = phase === 'restricted' ? 'RESTRICTED' : 'INCOMPATIBLE';
+                const status = ['restricted', 'mismatch'].includes(phase) ? 'RESTRICTED' : 'INCOMPATIBLE';
                 const s = await until(() => {
                     const sample = api.state(uri);
-                    return sample?.status === status && sample;
+                    return sample?.status === status && (phase !== 'mismatch' || sample.pid && sample.generation > 0) && sample;
                 }, 'LIMITED_STATE');
                 await delay(400);
                 check(!s.snapshot && s.text && api.state(uri).status === status, 'LIMITED_DISPLAY');
                 if (phase === 'restricted') check(!workspace.isTrusted, 'AUTHORITY_CHANGED');
                 if (!result.trusted) check(!s.pid, 'UNTRUSTED_PROCESS');
                 check(!diagnostics(uri).length, 'LIMITED_DIAGNOSTICS');
-                check(!(await hover(uri, range(doc, 'enqueue').start)).includes('Evidence: L1'), 'LIMITED_HOVER');
+                const tip = await hover(uri, range(doc, 'enqueue').start);
+                check(!/Evidence: L1|TRUSTED \(T\)|PROVED \(V\)/.test(tip), 'LIMITED_HOVER');
                 record(phase, s, { version: doc.version });
             }
         }

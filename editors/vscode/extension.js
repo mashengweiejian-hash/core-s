@@ -11,7 +11,7 @@ const url = uri => pathToFileURL(uri.fsPath).href;
 const directory = uri => workspace.getWorkspaceFolder(uri)?.uri;
 const position = p => new vscode.Position(p.line, p.character);
 const range = r => new vscode.Range(position(r.start), position(r.end));
-const terminal = new Set(['PASS', 'REJECT', 'UNKNOWN']);
+const terminal = new Set(['PASS', 'REJECT', 'UNKNOWN', 'CONDITIONAL']);
 const label = status => 'Core S · ' + status;
 const reasons = {
     UNAVAILABLE: 'Choose an absolute, trusted cargo-core path outside the workspace in User Settings.',
@@ -28,6 +28,24 @@ function trusted() {
 
 function configured() {
     return workspace.getConfiguration('coreS').inspect('executable')?.globalValue;
+}
+
+function targetChoice() {
+    const cfg = workspace.getConfiguration('coreS');
+    const t = cfg.inspect('bareTarget')?.globalValue ?? '';
+    if (t === '') return '';
+    return ['aarch64-unknown-none', 'x86_64-unknown-none'].includes(t) &&
+        cfg.inspect('displayBoundaries')?.globalValue === true ? t : null;
+}
+
+function bound(f, p, status) {
+    if (!f.target) return !p.rules && !p.target && !p.coverage && status !== 'CONDITIONAL';
+    const c = p.coverage;
+    if (f.target !== targetChoice() || p.rules !== 'v0.8' || p.target !== f.target ||
+        p.display_target !== f.target || p.platform?.triple !== f.target ||
+        !c?.complete || !['V', 'T', 'U', 'F'].every(k => Number.isSafeInteger(c[k]) && c[k] >= 0) ||
+        c.R !== c.V + c.T + c.U + c.F || p.workspace_status !== status) return false;
+    return status === (c.F ? 'REJECT' : c.U ? 'UNKNOWN' : c.T ? 'CONDITIONAL' : 'PASS');
 }
 
 function activate(context) {
@@ -53,6 +71,7 @@ function activate(context) {
         const status = !trusted() || revoked ? 'RESTRICTED' : (f?.status || fallback);
         const doc = f?.docs.get(url(uri));
         return { status, text: label(status), pid: client?.pid, version: doc?.version,
+            target: f?.target, coverage: terminal.has(status) && f?.coverage ? { ...f.coverage } : null,
             epoch: f?.epoch, generation: f?.generation, snapshot: terminal.has(status) ? f?.snapshot : null };
     }
 
@@ -63,6 +82,12 @@ function activate(context) {
         bar.text = s.text;
         bar.tooltip = reasons[s.status] || (terminal.has(s.status)
             ? 'Saved workspace only · L1 · rules v0.6' : 'No current proof. Save all related documents.');
+        if (s.coverage) {
+            const c = s.coverage;
+            bar.text += ' · ' + s.target;
+            bar.tooltip = 'Saved library · L1 v0.8 · ' + s.target + ' · PROVED ' + c.V + '/' + c.R +
+                ' · TRUSTED ' + c.T + ' · UNKNOWN ' + c.U + ' · REJECT ' + c.F;
+        }
         bar.show();
     }
 
@@ -72,6 +97,7 @@ function activate(context) {
         f.shown.clear();
         f.status = status;
         f.snapshot = null;
+        f.coverage = null;
         f.token = null;
         render();
     }
@@ -119,6 +145,7 @@ function activate(context) {
         const f = roots.get(p.uri);
         if (!f || !Number.isSafeInteger(p.generation) || p.generation < f.generation) return;
         if (p.status === 'RESTRICTED') {
+            f.generation = p.generation;
             f.ready = false;
             f.docs.clear();
             clear(f, 'RESTRICTED');
@@ -143,6 +170,8 @@ function activate(context) {
         }
         if (f.status !== 'CHECKING' || f.checking !== p.generation || !p.snapshot || !p.versions ||
             Object.keys(p.versions).length !== f.docs.size) return clear(f, 'STALE');
+        if (!bound(f, p, p.status)) return clear(f, 'INCOMPATIBLE');
+        f.coverage = p.coverage;
         f.token = { client, revision: f.revision, versions: p.versions };
         if (!current(f, f.token)) return clear(f, 'STALE');
         f.status = p.status;
@@ -154,6 +183,7 @@ function activate(context) {
         const f = roots.get(p.core?.root);
         if (!f || !current(f, f.token) || p.core.generation !== f.generation ||
             p.core.epoch !== f.epoch || p.core.snapshot !== f.snapshot) return;
+        if (!bound(f, p.core, f.status)) return clear(f, 'INCOMPATIBLE');
         const uri = vscode.Uri.file(fileURLToPath(p.uri));
         if (folder(uri) !== f || p.version !== f.docs.get(url(uri))?.version) return;
         const items = p.diagnostics.map(row => {
@@ -252,10 +282,11 @@ function activate(context) {
         roots.clear();
         const folders = workspace.workspaceFolders || [];
         if (!folders.length || folders.some(r => r.uri.scheme !== 'file') || vscode.env.remoteName) return;
+        const target = targetChoice();
         for (const r of folders) roots.set(url(r.uri), { uri: url(r.uri), name: r.name, path: r.uri.fsPath,
-            docs: new Map(), shown: new Set(), revision: 0, generation: 0, status: 'RESTRICTED' });
+            target, docs: new Map(), shown: new Set(), revision: 0, generation: 0, status: 'RESTRICTED' });
         render();
-        if (!trusted() || revoked) return;
+        if (!trusted() || revoked || target === null) return;
         if (!configured()) return drop('UNAVAILABLE');
         const allowed = uri => ticket === lifecycle && trusted() && !revoked && roots.has(uri);
         function failed(code) {
@@ -267,7 +298,7 @@ function activate(context) {
             if (ticket !== lifecycle || conn !== client || !trusted() || revoked) return;
             if (method === 'core/status') status(params);
             else publish(params);
-        }, failed);
+        }, failed, target);
         client = conn;
         try { await conn.start(allowed); }
         catch (e) { failed(e.message === 'INCOMPATIBLE' ? e.message : 'UNAVAILABLE'); }
@@ -278,6 +309,7 @@ function activate(context) {
     watch(workspace.onDidChangeWorkspaceFolders(restart));
     watch(workspace.onDidChangeConfiguration(e => {
         if (e.affectsConfiguration('coreS.executable') ||
+            e.affectsConfiguration('coreS.bareTarget') || e.affectsConfiguration('coreS.displayBoundaries') ||
             e.affectsConfiguration('security.workspace.trust.enabled')) return restart();
     }));
     watch(workspace.onDidOpenTextDocument(doc => sync('didOpen', doc)));

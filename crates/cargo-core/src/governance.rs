@@ -309,6 +309,14 @@ impl Policy {
                     .get(key)
                     .and_then(|&(from, to)| deps.get(to).map(|d| (from, d)));
                 if resource {
+                    if row["per_target"] == true {
+                        if !crate::bare::supported(target) {
+                            return Err(Blocked("BOUNDARY_TARGET"));
+                        }
+                        if o.bare() != Some(target) {
+                            continue;
+                        }
+                    }
                     let proposal = guards::Proposal::new(row, dep, &local, o, m)?;
                     if let Some(exp) = row["expires"].as_u64().filter(|e| *e > now) {
                         end = end.min(exp)

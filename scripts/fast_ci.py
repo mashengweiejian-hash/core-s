@@ -169,12 +169,14 @@ def plan():
     check_selection(packages)
     jobs, selected = select(files, packages)
     if PARALLEL and ("rules" in jobs or any(
-            p.startswith(("scripts/g2/", "scripts/check_layout.py", "scripts/check_guards.py")) for p in files or [])):
+            p.startswith(("scripts/g2/", "scripts/check_layout.py", "scripts/check_guards.py",
+                          "scripts/g4/", "scripts/check_os.py", "docs/v0.8/", "editors/vscode/",
+                          "scripts/vscode/", "skills/core-rust/scripts/os_readonly.py")) for p in files or [])):
         # Keep target denominators and work directories independent. An engine
         # change must also exercise the full workspace and both frozen matrices.
         selected = sorted(packages)
         jobs = sorted(set(jobs) | {"fmt", "rust", "contracts", "rules", "session",
-                                   "g2host", "g2arm", "g2x86", "g3host", "g3arm", "g3x86"})
+                                   "g2host", "g2arm", "g2x86", "g3host", "g3arm", "g3x86", "g4os"})
     if PARALLEL and "rules" in jobs and "bare" not in jobs:
         jobs.append("bare")
     if PARALLEL and "session" in jobs:
@@ -245,7 +247,7 @@ def run(task):
         return plan()
     if task == "fmt":
         return call("cargo", "fmt", "--all", "--check")
-    if task in ("bare", "g2host", "g2arm", "g2x86", "g2all", "g3host", "g3arm", "g3x86", "g3all"):
+    if task in ("bare", "g2host", "g2arm", "g2x86", "g2all", "g3host", "g3arm", "g3x86", "g3all", "g4os"):
         if PARALLEL:
             if (os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
                     or os.environ.get("RUNNER_OS") not in ("Linux", "Windows")):
@@ -258,6 +260,9 @@ def run(task):
         call("cargo", "build", "--frozen", "-p", "cargo-core", "--config", "profile.dev.package.sha2.opt-level=3")
         target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
         os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
+        if task == "g4os":
+            call(sys.executable, "-B", "scripts/vscode/package.py", "--out", target / "g4os")
+            return call(sys.executable, "-Bu", "scripts/check_os.py", target / "g4os")
         if task.startswith("g3"):
             return call(sys.executable, "-Bu", "scripts/check_guards.py", task[2:])
         if task.startswith("g2"):

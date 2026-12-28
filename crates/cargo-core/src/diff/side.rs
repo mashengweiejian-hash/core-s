@@ -143,7 +143,16 @@ fn seal(
             .as_array()
             .into_iter()
             .flatten()
-            .map(|b| json!({"id":b["id"],"version":b["version"],"digest":b["digest"]}))
+            .map(|b| {
+                let digest = if s.binding["tools"]["rules"] == "v0.8"
+                    && b["guard"]["assumption"].is_string()
+                {
+                    &b["guard"]["assumption"]
+                } else {
+                    &b["digest"]
+                };
+                json!({"id":b["id"],"version":b["version"],"digest":digest})
+            })
             .collect::<Vec<_>>());
         if r["opaque"] == true || !r["calls"].is_array() {
             gaps.insert("INCOMPLETE_GRAPH".to_owned());

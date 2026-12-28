@@ -164,11 +164,36 @@ impl Proposal {
         } else if self.display && permit["display"] != true {
             reason = Some("BOUNDARY_DISPLAY")
         }
+        // Only compare the trust assumptions across two independently
+        // approved revisions. The full per-root digest still binds all sources.
+        let assumption = if row["per_target"] == true {
+            Some(digest(
+                json!([self.identity, t, build["lock"], build["config"]]).to_string(),
+            ))
+        } else {
+            None
+        };
         let mut grants = BTreeMap::new();
         for name in list(row, "roots")? {
             let caller = name.as_str().ok_or(Blocked("BOUNDARY_ROOT"))?;
             let token = digest(json!([self.identity, build_id, caller]).to_string());
-            grants.insert(caller,json!({"digest":token,"approved":reason.is_none() && permit["grants"][caller]==token}));
+            let allowed = &permit["grants"][caller];
+            let present = allowed == &token
+                || (row["per_target"] == true
+                    && allowed.as_array().is_some_and(|pins| {
+                        !pins.is_empty()
+                            && pins.len() <= 32
+                            && pins.iter().all(|x| {
+                                x.as_str().is_some_and(|s| {
+                                    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+                                })
+                            })
+                            && pins.iter().any(|x| x == &token)
+                    }));
+            grants.insert(
+                caller,
+                json!({"digest":token,"approved":reason.is_none() && present}),
+            );
         }
         let (unit, alias) = text(row, "binding")?
             .split_once("::")
@@ -178,7 +203,7 @@ impl Proposal {
             let info = json!({"kind":"guard","id":row["id"],"version":row["version"],"family":row["family"],
                 "operation":operation,"drop":self.shape,"reason":reason,"target":actual,
                 "scope":row["scope"],"returns":row["returns"],"generation":generation,"expires":row["expires"],
-                "build":build_id,"identity":self.identity,"grants":grants});
+                "assumption":assumption,"build":build_id,"identity":self.identity,"grants":grants});
             if entries.insert(call, info).is_some() {
                 return Err(Blocked("CONFLICTING_BOUNDARY"));
             }

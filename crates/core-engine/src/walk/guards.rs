@@ -90,7 +90,7 @@ impl Machine<'_> {
         let site = json!({"id":row["id"],"version":row["version"],"target":row["family"],
             "path":path,"span":location(&self.s.file,at),"callers":self.s.callers,
             "digest":grant["digest"],"reason":reason,"operation":op,
-            "guard":{"family":row["family"],"identity":row["identity"],"scope":row["scope"],
+            "guard":{"family":row["family"],"identity":row["identity"],"scope":row["scope"],"assumption":row["assumption"],
                 "target":row["target"],"build":row["build"],"generation":row["generation"],
                 "expires":row["expires"],"drop":row["drop"]}});
         self.s.sites.insert(site.to_string(), site);

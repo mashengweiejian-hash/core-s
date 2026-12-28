@@ -42,6 +42,7 @@ struct Editor {
     peer: Peer,
     folders: BTreeMap<String, Folder>,
     startup: Option<Vec<String>>,
+    receipts: bool,
 }
 
 fn uris(items: &Value) -> impl Iterator<Item = &str> {
@@ -122,7 +123,8 @@ impl Editor {
                         "evidence",
                         "display_target",
                     ],
-                ) && super::receipts(&v["result"])
+                ) && self.receipts
+                    && super::receipts(&v["result"])
                     && v["result"]["uri"] == folder.uri
                     && v["result"]["trusted"] == true
                     && v["result"]
@@ -165,6 +167,7 @@ impl Editor {
                 .collect()
         };
         self.startup = Some(roots);
+        self.receipts = p["capabilities"]["experimental"]["core"]["receipts"] == "core.agent.v3";
         self.peer.utf8 = p["capabilities"]["general"]["positionEncodings"]
             .as_array()
             .and_then(|a| a.iter().find(|v| **v == "utf-8" || **v == "utf-16"))
@@ -173,7 +176,7 @@ impl Editor {
         self.peer.reply(id,Ok(json!({"capabilities":{
             "positionEncoding":encoding,"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":true}},
             "hoverProvider":true,"workspace":{"workspaceFolders":{"supported":true,"changeNotifications":true}},
-            "experimental":{"core":{"revision":true,"trust":"core/requestTrust","status":"core/status","witness":"core/witness","impact":"core/impact"}}
+            "experimental":{"core":{"revision":true,"receipts":"core.agent.v3","rules":["v0.6","v0.8"],"targets":["aarch64-unknown-none","x86_64-unknown-none"],"trust":"core/requestTrust","status":"core/status","witness":"core/witness","impact":"core/impact"}}
         },"serverInfo":{"name":"Core S","version":env!("CARGO_PKG_VERSION")}})))
     }
 
@@ -398,6 +401,7 @@ pub(crate) fn run() -> ExitCode {
         },
         folders: BTreeMap::new(),
         startup: None,
+        receipts: false,
     };
     thread::spawn(move || super::reader::<true>(tx));
     let ok = editor.serve(&rx).unwrap_or(false);

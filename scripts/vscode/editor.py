@@ -163,7 +163,7 @@ def tree(public, root, writable):
     return result
 
 
-def exercise(base, bundle):
+def exercise(base, bundle, scenario=None):
     product = bundle / CANDIDATE
     digest = sha(product)
     require((bundle / "SHA256SUMS").read_text().strip().split() == [digest, CANDIDATE], "VSIX_DIGEST")
@@ -191,6 +191,11 @@ def exercise(base, bundle):
                CARGO_NET_OFFLINE="true", RUSTUP_TOOLCHAIN="stable",
                RUSTC=run(["rustup", "which", "--toolchain", "stable", "rustc"]),
                CARGO=run(["rustup", "which", "--toolchain", "stable", "cargo"]))
+    if scenario:
+        for k in list(env):
+            if k.startswith(('RUST', 'CARGO_')):
+                del env[k]
+        env.update(scenario.env, CFFIXED_USER_HOME=str(scenario.lab.home))
     if WINDOWS:
         env.update(APPDATA=str(home / "AppData/Roaming"), LOCALAPPDATA=str(home / "AppData/Local"))
     flags = ["--user-data-dir", str(data), "--extensions-dir", str(ext), "--shared-data-dir", str(shared),
@@ -206,13 +211,24 @@ def exercise(base, bundle):
     installed = ext / (EXT + "-0.7.0")
     for name in ("extension.js", "client.js"):
         require(sha(installed / name) == sha(package.SOURCE / name), "INSTALL_BYTES")
-    fixtures = controls(base)
-    report["capacity"] = {"guarded_calls": 18, "unguarded_growth": 1}
+    if scenario:
+        from g4.source import BASE, GUARD, TARGETS, SOURCES, sha as hash_bytes
+        expected = {t: {k: dict(status=d["status"], snapshot=d["snapshot"], input=hash_bytes(SOURCES[k].encode()))
+                        for (tr,k),d in scenario.docs.items() if tr==t and k in ("saved","removed")} for t in TARGETS}
+        fixtures = dict(good=BASE, bad=SOURCES["removed"], guard=GUARD, targets=list(TARGETS), expected=expected)
+    else:
+        fixtures = controls(base)
+        report["capacity"] = {"guarded_calls": 18, "unguarded_growth": 1}
     canary = fake / cli.name
     run(["rustc", "--edition=2021", HERE / "incompatible.rs", "-o", canary])
     marker = ctl / "launched"
-    public = base / "public"
-    root = stage(public, "starter").resolve()
+    if scenario:
+        public, root = scenario.repo, scenario.app
+        shutil.move(root / "target", base / "prior-build")
+        sdk = scenario.sdk.read_bytes()
+    else:
+        public = base / "public"
+        root = stage(public, "starter").resolve()
     src = root / "src/lib.rs"
     src.write_bytes((fixtures["good"] + "\n").encode())
     settings = {
@@ -231,7 +247,11 @@ def exercise(base, bundle):
     # or pass test flags to a user installation.
     if HOST == "linux" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
         common.append("--no-sandbox")
-    for phase in ("restricted", "edit", "incompatible", "disabled", "removed"):
+    phases = ["restricted", "edit", "incompatible", "disabled", "removed"]
+    if scenario:
+        settings.update({"coreS.bareTarget": next(iter(TARGETS)), "coreS.displayBoundaries": True})
+        phases.insert(2, "mismatch")
+    for phase in phases:
         print("G4 phase", phase, flush=True)
         writable = phase == "edit"
         if writable:
@@ -240,7 +260,9 @@ def exercise(base, bundle):
         if phase == "removed":
             code("--uninstall-extension", EXT)
             require(EXT not in code("--list-extensions").splitlines(), "UNINSTALL")
-        settings["coreS.executable"] = str(cli if writable else canary)
+        if phase == "mismatch":
+            scenario.sdk.write_bytes(sdk + b"\n// changed SDK\n")
+        settings["coreS.executable"] = str(cli if writable or phase == "mismatch" else canary)
         (user / "settings.json").write_text(json.dumps(settings), encoding="utf8")
         (ctl / "input.json").write_text(json.dumps(dict(fixtures, phase=phase, root=str(root))), encoding="utf8")
         before = tree(public, root, writable)
@@ -274,14 +296,17 @@ def exercise(base, bundle):
         require(tree(public, root, writable) == before, "UNAUTHORIZED_WRITE_" + phase)
         if writable:
             require(src.read_bytes() == fixtures["good"].encode(), "RESTORE")
-        expected = 0 if phase in ("restricted", "edit") else 1
+        if phase == "mismatch":
+            scenario.sdk.write_bytes(sdk)
+        expected = 0 if phase in ("restricted", "edit", "mismatch") else 1
         require((len(marker.read_bytes()) if marker.exists() else 0) == expected, "PROBE_COUNT")
         print("G4 passed", phase, "remaining=0", flush=True)
     require(sha(cli) == report["cli_sha256"] and sha(product) == digest, "INPUT_CHANGED")
     report.update(untrusted_launches=0, incompatible_launches=1, unauthorized_writes=0)
     with (bundle / "receipt.json").open("x", encoding="utf8") as f:
         json.dump(report, f, sort_keys=True, indent=2)
-    print("G4 totals", pin["name"], digest, "6/6 phases 5/5 clean exits")
+    print("G4 totals", pin["name"], digest, len(phases)+1, "phases", len(phases), "clean exits")
+    return report
 
 
 if __name__ == "__main__":

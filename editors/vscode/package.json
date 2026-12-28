@@ -17,13 +17,26 @@
     "untrustedWorkspaces": {
       "supported": "limited",
       "description": "Core S stays restricted. Trust the folder before starting any tools.",
-      "restrictedConfigurations": ["coreS.executable"]
+      "restrictedConfigurations": ["coreS.executable", "coreS.bareTarget", "coreS.displayBoundaries"]
     }
   },
   "contributes": {
     "configuration": {
       "title": "Core S",
       "properties": {
+        "coreS.bareTarget": {
+          "type": "string",
+          "enum": ["", "aarch64-unknown-none", "x86_64-unknown-none"],
+          "default": "",
+          "scope": "machine",
+          "description": "Explicitly select v0.8 library checks for one bare target. Empty keeps the v0.6 host default."
+        },
+        "coreS.displayBoundaries": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "Allow local v0.8 evidence display for the selected bare target. A separate owner policy is required to trust a boundary."
+        },
         "coreS.executable": {
           "type": "string",
           "default": "",
