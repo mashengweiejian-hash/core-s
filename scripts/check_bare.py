@@ -61,9 +61,6 @@ class Trial:
         shutil.copytree(ROOT / "examples/starter", self.app, ignore=shutil.ignore_patterns("target"))
         self.env = dict(lab.env, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         self.env.pop("CARGO_PROFILE_DEV_DEBUG", None)
-        # An offline, locked source mirror with no build configuration.
-        cfg = Path(self.env["CARGO_HOME"]) / "config.toml"
-        cfg.write_text(cfg.read_text().split("[net]")[0], newline="\n")
         self.src = self.app / "src/lib.rs"
         self.manifest = self.app / "Cargo.toml"
         self.base = base
@@ -103,7 +100,7 @@ class Trial:
             assert d["status"] == "PASS" and not d["cache"]["reused"]
             stamps[rule] = d["snapshot"]
         assert len(set(stamps.values())) == 7
-        assert self.request(rule=None)["snapshot"] == stamps["v0.6"]
+        assert self.request(rule=None)["snapshot"] == stamps[V8]
         d = self.request(rule="v0.7", rc=3)
         assert "rules" not in d and d["diagnostics"][0]["reason"] == "BAD_RULES"
         for rule in [*HOST_RULES, V8]:
@@ -117,7 +114,7 @@ class Trial:
             else:
                 old += 2
         assert (old, extra) == (60, 24)
-        emit("rules", old_stale=old, additional_stale=extra, default="v0.6", rejected="v0.7")
+        emit("rules", old_stale=old, additional_stale=extra, default=V8, rejected="v0.7")
 
     def build(self, target, command):
         output = invoke(["cargo", command, "--frozen", "--lib", "--target", target,
@@ -290,7 +287,11 @@ class Trial:
         self.source(SPLIT)
         with Client(self.base, self.env) as client:
             denied({-32602}, client.open, self.app, rules="v0.7")
-            denied({-32602}, client.open, self.app, target=ARM)
+            denied({-32602}, client.open, self.app, rules="v0.6", target=ARM)
+            implicit = client.open(self.app, target=ARM)
+            assert implicit.scope["rules"] == V8
+            assert verdict(client.check(implicit)) == verdict(self.request(ARM, "check", "--cold", rule=None))
+            client.close(implicit)
             denied({-32602}, client.open, self.app, rules=V8, target="target.json")
             denied({-32002}, client.call, "open", dict(root=str(self.app), trusted=False,
                                                         rules=V8, target=ARM))

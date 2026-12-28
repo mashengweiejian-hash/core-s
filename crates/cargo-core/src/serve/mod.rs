@@ -1,6 +1,7 @@
 //! core.session.v1. One owner linearizes revocation, subscription changes
 //! and publication. Only disposable workers hold a cache lease or run Cargo.
 fn receipts(p: &Value) -> bool {
+    // Boundary evidence still needs explicit rule and display authorization.
     p["rules"] == "v0.8"
         && p["evidence"] == "core.agent.v3"
         && p["display_target"] == p["target"].as_str().unwrap_or("host")
@@ -318,7 +319,7 @@ impl<W: Write> Service<W> {
             return Err(DENIED);
         }
         let rule = match p.get("rules") {
-            None => "v0.6",
+            None => core_engine::Rules::default().name(),
             Some(r) => r.as_str().ok_or(INVALID)?,
         };
         core_engine::Rules::parse(rule).ok_or(INVALID)?;

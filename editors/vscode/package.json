@@ -3,7 +3,7 @@
   "publisher": "core-s",
   "displayName": "Core S",
   "description": "Check Rust contracts on save and navigate current evidence with a trusted local Core S CLI.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
@@ -29,7 +29,7 @@
           "enum": ["", "aarch64-unknown-none", "x86_64-unknown-none"],
           "default": "",
           "scope": "machine",
-          "description": "Explicitly select v0.8 library checks for one bare target. Empty keeps the v0.6 host default."
+          "description": "Explicitly select v0.8 library checks for one bare target. Empty uses v0.8 on the host."
         },
         "coreS.displayBoundaries": {
           "type": "boolean",

@@ -215,7 +215,7 @@ def windows_controls(base, cli, mode):
         other.write_bytes(b"stranded")
         unused.append((other, signature(other)))
     with Client(work, env) as c:
-        ws = c.open(app)
+        ws = c.open(app, rules="v0.6")
         assert c.check(ws) == report
     assert signature(image) == initial
     assert all(signature(file) == before for file, before in unused)

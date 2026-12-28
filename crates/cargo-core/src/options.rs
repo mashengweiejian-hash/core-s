@@ -196,9 +196,7 @@ impl Options {
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
         }
-        if o.public_scope
-            && (o.rules != core_engine::Rules::V06 || o.command == "diff" || o.onboarding())
-        {
+        if o.public_scope && (!o.rules.supports_v6() || o.command == "diff" || o.onboarding()) {
             return Err(Fault("BAD_ARGUMENT"));
         }
         if o.command == "diff" {

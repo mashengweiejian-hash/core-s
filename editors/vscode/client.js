@@ -73,7 +73,7 @@ function compatible(reply, target) {
     const sync = caps?.textDocumentSync;
     const folders = caps?.workspace?.workspaceFolders;
     const core = caps?.experimental?.core;
-    return info?.name === 'Core S' && info.version === '0.7.0' &&
+    return info?.name === 'Core S' && info.version === '0.8.0' &&
         caps?.positionEncoding === 'utf-16' && caps.hoverProvider === true &&
         sync?.change === 1 && sync.openClose === true && sync.save?.includeText === true &&
         folders?.supported === true && folders.changeNotifications === true &&

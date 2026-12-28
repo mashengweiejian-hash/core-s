@@ -146,15 +146,15 @@ impl Folder {
     pub(super) fn grant(
         &mut self,
         peer: &mut Peer,
-        v08: bool,
+        rules: Option<&str>,
         target: Option<&str>,
         receipts: bool,
     ) -> io::Result<()> {
         self.challenge = None;
         if allowed(&self.root) {
             let mut params = json!({"root":self.root,"trusted":true});
-            if v08 {
-                params["rules"] = json!("v0.8");
+            if let Some(rule) = rules {
+                params["rules"] = json!(rule);
             }
             if let Some(t) = target {
                 params["target"] = json!(t);

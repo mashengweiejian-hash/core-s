@@ -57,6 +57,17 @@ def project(d, target, case):
 class Queue(Trial):
     def __init__(self, base):
         super().__init__(base)
+        # The frozen matrix and PR tree IDs include the 0.7.0 SDK manifests.
+        # Restore only those manifests in the disposable copy. Both library
+        # sources must still pass the CLI's historical SDK identity check.
+        for name, digest in (
+            ("core-contracts", "df1dee35c43504a7f61784bf3fe7b49178f569f3f05c7315ed392b1a301aa652"),
+            ("core-spec", "919a253fa0a6bf9e24fbe1d2686aca51618c9726fc9cc0aa80d55ef3bc7c44ff"),
+        ):
+            path = self.repo / "crates" / name / "Cargo.toml"
+            restored = path.read_bytes().replace(b'0.8.0"', b'0.7.0"')
+            assert sha(restored) == digest
+            path.write_bytes(restored)
         self.app = self.repo / "examples/console-queue"
         self.src = self.app / "src/lib.rs"
         self.manifest = self.app / "Cargo.toml"

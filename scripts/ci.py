@@ -61,6 +61,7 @@ def demos():
         call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.3")
         call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.4")
         call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.5")
+        call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.6")
     call("git", "diff", "--exit-code")
 
 

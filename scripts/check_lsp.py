@@ -139,10 +139,13 @@ class Editor:
         assert event["status"] == status, (event["status"], status)
         return event
 
-    def authorize(self, root, trusted):
+    def authorize(self, root, trusted, *, rules=None):
         uri = root.as_uri()
         key = self.trust.pop(uri)
-        self.send(id=key, result=dict(uri=uri, trusted=trusted))
+        grant = dict(uri=uri, trusted=trusted)
+        if rules is not None:
+            grant["rules"] = rules
+        self.send(id=key, result=grant)
         self.expect(root, "STALE" if trusted else "RESTRICTED")
         return key
 
@@ -234,7 +237,7 @@ def inspect(c, src, version, text, event):
         assert not diag.get("diagnostics")
         h = c.call(HOVER, lookup)
         assert h and h["range"] == name
-        assert all(term in h["contents"]["value"] for term in ("no_alloc", "no_panic", "v0.6", "Scope", "L1"))
+        assert all(term in h["contents"]["value"] for term in ("no_alloc", "no_panic", "v0.8", "Scope", "L1"))
         c.call(NAV, args, -32803)
         got = c.call("core/impact", args)
         for tier, symbol in (("direct", "direct"), ("transitive", "outer")):
@@ -457,7 +460,7 @@ def traps(base, env):
     stub = base / "marker.rs"
     stub.write_text(PROBE, encoding="ascii")
     exe = tool(bin_, "cargo")
-    p = subprocess.run([env["RUSTC"], "--edition=2021", stub, "-o", exe], cwd=base,
+    p = subprocess.run([shutil.which("rustc", path=env["PATH"]), "--edition=2021", stub, "-o", exe], cwd=base,
                        env=env, capture_output=True, timeout=90)
     assert p.returncode == 0, "fixture build"
     for name in ("rustup", "rustc", "curl", "git", "wrapper"):
@@ -687,6 +690,9 @@ def run(base, mac):
                            env=env, capture_output=True, timeout=30)
         assert p.returncode == 0
         env[name.upper()] = str(Path(p.stdout.decode().strip()).resolve(strict=True))
+    compiler = Path(env.pop("RUSTC"))
+    assert compiler.parent == Path(env["CARGO"]).parent
+    env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
     app = stage(base / "中文 #", "starter")
     lifecycle(base, app, env, not mac)
     if not mac:

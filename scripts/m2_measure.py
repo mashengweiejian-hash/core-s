@@ -52,7 +52,7 @@ def frozen(path, data):
     # The two SDK and fixture manifests in the historical lock predate the
     # product version bump. Reconstruct only those bytes and require exact SHA.
     if Path(path).name in ("Cargo.toml", "Cargo.lock"):
-        return data.replace(b'0.7.0"', b'0.5.0"')
+        return data.replace(b'0.8.0"', b'0.5.0"')
     return data
 
 
@@ -257,7 +257,7 @@ class Site:
         require(payload["schema"] == "core.cache.v1" and payload["status"] == "PASS"
                 and payload["snapshot"] == snapshot, "wrong cached generation")
         tools = payload["binding"]["tools"]
-        engine = "0.6.0" if self.binary == RELEASE else "0.7.0"
+        engine = "0.6.0" if self.binary == RELEASE else "0.8.0"
         require(tools["binary"] == self.binary and tools["rules"] == RULE and tools["engine"] == engine
                 and tools["select"] == SELECT and tools["host"] == HOST, "tool identity")
         identity = {k: tools[k] for k in ("host", "compiler", "cargo", "cfg", "flags")}

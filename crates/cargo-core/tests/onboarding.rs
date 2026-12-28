@@ -223,7 +223,7 @@ fn sdk_via_both_macos_directory_spellings_has_one_plan() {
         .args([
             "init",
             "--rules",
-            "v0.6",
+            "v0.8",
             "--json",
             "--sdk",
             "../core-contracts",
@@ -333,7 +333,7 @@ pub fn plain() {}
 
     // v0.6 recognizes the const function and the standard String destructor.
     let current = r.run("doctor", &[], 0);
-    assert_eq!(current, r.run("doctor", &["--rules", "v0.6"], 0));
+    assert_eq!(current, r.run("doctor", &["--rules", "v0.8"], 0));
     assert_eq!(current["annotated"], 1);
     assert_eq!(current["candidates"], 2);
     assert_eq!(current["recommendation"]["symbol"], "sample::frozen");
@@ -452,17 +452,21 @@ fn default_inherits_the_prior_sdk_and_survey_but_not_plan_authority() {
     let before = snap(&r.1);
     let previous = r.run("init", &["--rules", "v0.5"], 0);
     let current = r.run("init", &[], 0);
-    assert_eq!(current, r.run("init", &["--rules", "v0.6"], 0));
-    assert_eq!(current["rules"], "v0.6");
+    let prior = r.run("init", &["--rules", "v0.6"], 0);
+    assert_eq!(current, r.run("init", &["--rules", "v0.8"], 0));
+    assert_eq!(prior["rules"], "v0.6");
+    assert_eq!(current["rules"], "v0.8");
     assert_eq!(current["patch"], previous["patch"]);
     assert_eq!(current["recommendation"], previous["recommendation"]);
     let doctor = r.run("doctor", &["--rules", "v0.6"], 0);
     assert_eq!(doctor["rules"], "v0.6");
     assert_eq!(doctor["inventory"], previous["inventory"]);
     let v5 = previous["plan_sha256"].as_str().unwrap();
-    let v6 = current["plan_sha256"].as_str().unwrap();
+    let v8 = current["plan_sha256"].as_str().unwrap();
+    let v6 = prior["plan_sha256"].as_str().unwrap();
     assert_ne!(v5, v6);
-    for (version, token) in [("v0.5", v6), ("v0.6", v5)] {
+    assert_ne!(v6, v8);
+    for (version, token) in [("v0.5", v6), ("v0.6", v5), ("v0.8", v6), ("v0.6", v8)] {
         let stale = r.run(
             "init",
             &["--rules", version, "--apply", "--expect", token],
@@ -479,7 +483,7 @@ fn default_inherits_the_prior_sdk_and_survey_but_not_plan_authority() {
 #[test]
 fn invalid_diff_still_names_the_negotiated_rule() {
     let r = repo();
-    for rule in ["v0.5", "v0.6"] {
+    for rule in ["v0.5", "v0.6", "v0.8"] {
         let out = r
             .cli()
             .args(["diff", "--rules", rule, "--json"])

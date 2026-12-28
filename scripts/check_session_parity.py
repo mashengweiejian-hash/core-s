@@ -92,8 +92,8 @@ def compare_lookups(client, ws, lab, app, symbol, snapshot, release, baseline):
 
 def previous_sdk(data):
     # Only the comparison against the published CLI needs a shared older SDK.
-    assert b'0.7.0"' in data
-    return data.replace(b'0.7.0"', b'0.6.0"')
+    assert b'0.8.0"' in data
+    return data.replace(b'0.8.0"', b'0.6.0"')
 
 
 def fixture(lab, name, release=None):
@@ -124,7 +124,7 @@ def fixture(lab, name, release=None):
 def cycle(client, lab, name, release):
     app, symbol, original, changed = fixture(lab, name, release)
     src = app / "src/lib.rs"
-    ws = client.open(app)
+    ws = client.open(app, rules="v0.6")
     versions = []
     steps = [(original, 0), (changed, int(name == "enqueue")), (original, 0)]
     if name == "enqueue":
@@ -183,13 +183,17 @@ def versions(client, lab, app, release):
             snapshots.add(view["snapshot"])
             client.close(ws)
         assert len(snapshots) == 6 and view["rules"] == "v0.6"
+        ws = client.open(app, rules="v0.8")
+        view, _ = compare_check(client, ws, lab, app, "v0.8", 0, None)
+        assert view["rules"] == "v0.8" and view["snapshot"] not in snapshots
+        client.close(ws)
         ws = client.open(app)
-        default, _ = compare_check(client, ws, lab, app, None, 0, release)
+        default, _ = compare_check(client, ws, lab, app, None, 0, None)
         same(default, view, "implicit rules")
         client.close(ws)
     finally:
         src.write_bytes(original)
-    print("six explicit rules, default v0.6 and invalid v0.7 OK", flush=True)
+    print("seven explicit rules, default v0.8 and invalid v0.7 OK", flush=True)
 
 
 def main(tmp):

@@ -39,7 +39,7 @@ function targetChoice() {
 }
 
 function bound(f, p, status) {
-    if (!f.target) return !p.rules && !p.target && !p.coverage && status !== 'CONDITIONAL';
+    if (!f.target) return p.rules === 'v0.8' && !p.target && !p.coverage && status !== 'CONDITIONAL';
     const c = p.coverage;
     if (f.target !== targetChoice() || p.rules !== 'v0.8' || p.target !== f.target ||
         p.display_target !== f.target || p.platform?.triple !== f.target ||
@@ -81,7 +81,7 @@ function activate(context) {
         const s = state(uri);
         bar.text = s.text;
         bar.tooltip = reasons[s.status] || (terminal.has(s.status)
-            ? 'Saved workspace only · L1 · rules v0.6' : 'No current proof. Save all related documents.');
+            ? 'Saved workspace only · L1 · rules v0.8' : 'No current proof. Save all related documents.');
         if (s.coverage) {
             const c = s.coverage;
             bar.text += ' · ' + s.target;

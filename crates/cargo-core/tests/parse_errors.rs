@@ -16,7 +16,7 @@ fn check_error(args: &[&str], reason: &str) -> Value {
 
 #[test]
 fn parse_errors_have_no_rule_identity() {
-    for rule in ["v0.1", "v0.2", "v0.3", "v0.4", "v0.5", "v0.6"] {
+    for rule in ["v0.1", "v0.2", "v0.3", "v0.4", "v0.5", "v0.6", "v0.8"] {
         let body = check_error(&["--rules", rule, "--json", "--bad"], "BAD_ARGUMENT");
         assert!(body.get("rules").is_none(), "{rule}");
     }
@@ -28,7 +28,12 @@ fn parse_errors_have_no_rule_identity() {
 
 #[test]
 fn runtime_errors_keep_the_selected_response_shape() {
-    for rule in ["v0.5", "v0.6"] {
+    let implicit = check_error(
+        &["--json", "--manifest-path", "absent/Cargo.toml"],
+        "CARGO_METADATA_OR_LOCK",
+    );
+    assert_eq!(implicit["rules"], "v0.8");
+    for rule in ["v0.5", "v0.6", "v0.8"] {
         let body = check_error(
             &[
                 "--rules",
@@ -39,7 +44,7 @@ fn runtime_errors_keep_the_selected_response_shape() {
             ],
             "CARGO_METADATA_OR_LOCK",
         );
-        if rule == "v0.6" {
+        if rule != "v0.5" {
             assert_eq!(body["rules"], rule);
         } else {
             assert!(body.get("rules").is_none());

@@ -244,7 +244,7 @@ async function exercise(api, doc, editor, fixtures, record, resultDir) {
 
     async function verified() {
         const h = await hover(uri, range(doc, 'enqueue').start);
-        check(['no_alloc', 'no_panic', 'L1 verified', 'v0.6', 'Scope'].every(q => h.includes(q)), 'PROOF_HOVER');
+        check(['no_alloc', 'no_panic', 'L1 verified', 'v0.8', 'Scope'].every(q => h.includes(q)), 'PROOF_HOVER');
         empty();
     }
 
@@ -419,7 +419,7 @@ async function drive() {
             check(!h.includes('Evidence: L1'), 'HOVER_AFTER_STOP');
             record(phase, { status: phase.toUpperCase(), version: doc.version });
         } else {
-            check(!!extension && extension.packageJSON.version === '0.7.0', 'INSTALL_ID');
+            check(!!extension && extension.packageJSON.version === '0.8.0', 'INSTALL_ID');
             const api = await extension.activate();
             check(extension.isActive && typeof api?.state === 'function', 'ACTIVATE');
             const doc = await workspace.openTextDocument(uri);

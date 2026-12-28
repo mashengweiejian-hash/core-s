@@ -135,9 +135,11 @@ def check(parent):
         views[rules] = view
     require(len({v["snapshot"] for v in views.values()}) == len(MODERN), "v3 cross-rule collision")
     public_receipts(t, parent, views)
+    current = t.core("check", "--rules", "v0.8")
+    require(current["snapshot"] not in snapshots.values(), "new rule snapshot collision")
     default = t.core("check")
-    require(default["schema"] == "core.agent.v1" and default.get("rules") == "v0.6"
-            and default["snapshot"] == snapshots["v0.6"],
+    require(default["schema"] == "core.agent.v1" and default.get("rules") == "v0.8"
+            and default["snapshot"] == current["snapshot"],
             "default rule or JSON schema drift")
     fast = t.core("check", "--no-suggestions")
     extended = t.core("check", "--schema", "core.agent.v2", "--no-suggestions")

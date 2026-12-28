@@ -124,7 +124,8 @@ def run(cli, catalog, archive):
         lines = before[SOURCE].splitlines(keepends=True)
         version = 1
         with lsp.editor(base, env, app) as client:
-            client.authorize(app, True)
+            # The public cohort is a historical v0.6 control.
+            client.authorize(app, True, rules=replay.RULE)
             client.open(src, version)
             last = client.expect(app, "STALE")
             for name, caller, status, code in TASKS:

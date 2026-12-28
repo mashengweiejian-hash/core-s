@@ -112,6 +112,7 @@ impl Editor {
         // Only the reply to this server's outstanding, one-shot root challenge.
         if fields(v, &["jsonrpc", "id", "result"])
             && (v["result"] == json!({"uri":folder.uri,"trusted":true})
+                || v["result"] == json!({"uri":folder.uri,"trusted":true,"rules":"v0.6"})
                 || v["result"] == json!({"uri":folder.uri,"trusted":true,"rules":"v0.8"})
                 || (fields(
                     &v["result"],
@@ -140,7 +141,7 @@ impl Editor {
         {
             folder.grant(
                 &mut self.peer,
-                v["result"]["rules"] == "v0.8",
+                v["result"]["rules"].as_str(),
                 v["result"]["target"].as_str(),
                 super::receipts(&v["result"]),
             )

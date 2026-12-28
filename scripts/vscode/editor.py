@@ -28,7 +28,7 @@ WINDOWS = HOST == "win32"
 MAC = HOST == "darwin"
 SUFFIX = ".exe" if WINDOWS else ""
 EXT = "core-s.core-s"
-CANDIDATE = "core-s-0.7.0.vsix"
+CANDIDATE = "core-s-0.8.0.vsix"
 FIX = HERE.parents[1] / "crates/core-engine/tests"
 
 
@@ -170,7 +170,7 @@ def exercise(base, bundle, scenario=None):
     package.verify(product.read_bytes(), package.metadata(), reproduce=False)
     cli = Path(shutil.which("cargo-core")).resolve(strict=True)
     version = run([cli, "core", "--version"])
-    require(version.startswith("cargo-core 0.7.0 (rules v0.6 default,"), "CLI_ID")
+    require(version.startswith("cargo-core 0.8.0 (rules v0.8 default,"), "CLI_ID")
     report = dict(host=HOST, cli=version, cli_sha256=sha(cli), vsix=digest, phases=[], exits=[])
     binary, js, pin = editor(base)
     report.update(editor=pin["name"], commit=pin["version"], editor_sha256=pin["sha256hash"])
@@ -189,22 +189,35 @@ def exercise(base, bundle, scenario=None):
                CARGO_HOME=os.environ.get("CARGO_HOME", str(Path.home() / ".cargo")),
                RUSTUP_HOME=os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")),
                CARGO_NET_OFFLINE="true", RUSTUP_TOOLCHAIN="stable",
-               RUSTC=run(["rustup", "which", "--toolchain", "stable", "rustc"]),
                CARGO=run(["rustup", "which", "--toolchain", "stable", "cargo"]))
     if scenario:
         for k in list(env):
             if k.startswith(('RUST', 'CARGO_')):
                 del env[k]
         env.update(scenario.env, CFFIXED_USER_HOME=str(scenario.lab.home))
-        if MAC:
-            # Use only the process-local stable directory. No RUSTC override.
-            compiler = Path(run(["rustup","which","--toolchain","stable","rustc"])).resolve(strict=True)
-            cargo = Path(env["CARGO"]).resolve(strict=True)
-            require(compiler.parent == cargo.parent and not compiler.is_relative_to(scenario.repo),
-                    "STABLE_TOOLCHAIN")
-            env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
-            require(not env.get("RUSTC") and Path(shutil.which("rustc",path=env["PATH"])).samefile(compiler),
-                    "STABLE_DISCOVERY")
+    else:
+        env.pop("RUSTC", None)
+    # v0.8 does not accept a compiler override, including for host checks.
+    compiler = Path(run(["rustup", "which", "--toolchain", "stable", "rustc"])).resolve(strict=True)
+    cargo = Path(env["CARGO"]).resolve(strict=True)
+    require(compiler.parent == cargo.parent and not compiler.is_relative_to(scenario.repo if scenario else base),
+            "STABLE_TOOLCHAIN")
+    if WINDOWS and scenario:
+        # Windows binds the exact PATH-selected rustc.exe (including a
+        # rustup proxy) in driver_identity. Keep the cold-check path intact.
+        require(not env.get("RUSTC") and env["PATH"] == scenario.env["PATH"] and
+                env["RUSTUP_TOOLCHAIN"] == "stable", "WINDOWS_COLD_PATH")
+        driver_path = next((Path(entry) / "rustc.exe" for entry in env["PATH"].split(os.pathsep)
+                            if Path(entry).is_absolute() and (Path(entry) / "rustc.exe").is_file()), None)
+        require(driver_path is not None and not driver_path.resolve(strict=True).is_relative_to(scenario.repo),
+                "WINDOWS_DRIVER")
+        for probe in (["-vV"], ["--print", "sysroot"]):
+            require(run([driver_path, *probe], env=env) == run([compiler, *probe], env=env),
+                    "WINDOWS_STABLE_IDENTITY")
+    else:
+        env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
+        require(not env.get("RUSTC") and Path(shutil.which("rustc", path=env["PATH"])).samefile(compiler),
+                "STABLE_DISCOVERY")
     if WINDOWS:
         env.update(APPDATA=str(home / "AppData/Roaming"), LOCALAPPDATA=str(home / "AppData/Local"))
     flags = ["--user-data-dir", str(data), "--extensions-dir", str(ext), "--shared-data-dir", str(shared),
@@ -216,8 +229,8 @@ def exercise(base, bundle, scenario=None):
     print("G4 isolated install", digest, flush=True)
     code("--install-extension", product, "--force")
     code("--install-extension", driver(base), "--force")
-    require(EXT + "@0.7.0" in code("--list-extensions", "--show-versions").splitlines(), "INSTALL")
-    installed = ext / (EXT + "-0.7.0")
+    require(EXT + "@0.8.0" in code("--list-extensions", "--show-versions").splitlines(), "INSTALL")
+    installed = ext / (EXT + "-0.8.0")
     for name in ("extension.js", "client.js"):
         require(sha(installed / name) == sha(package.SOURCE / name), "INSTALL_BYTES")
     if scenario:
@@ -251,8 +264,7 @@ def exercise(base, bundle, scenario=None):
               "--disable-crash-reporter", "--password-store=basic", "--use-inmemory-secretstorage"]
     if MAC:
         common.remove("--disable-gpu")
-        if scenario:
-            common.append("--force-disable-user-env")
+        common.append("--force-disable-user-env")
         common.extend(["--log", "trace"])
     # Only the hosted, disposable xvfb runner. Do not change host settings
     # or pass test flags to a user installation.

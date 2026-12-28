@@ -109,16 +109,17 @@ def main(temp):
         return
 
     dev = diff(before, after, 1, version="v0.6")
+    current = diff(before, after, 1, version="v0.8")
     default = json.loads(invoke(["diff", "--base", before, "--head", after, "--json"], 1))
-    assert default["rules"] == "v0.6" and rows(default)[S]["regressions"] == ["NO_ALLOC_REMOVED"]
+    assert default["rules"] == "v0.8" and rows(default)[S]["regressions"] == ["NO_ALLOC_REMOVED"]
     # Each invocation uses fresh paths in Cargo package IDs and snapshot hashes.
     # Compare the bound inputs and the full public result across invocations.
     for side in ("base", "head"):
         for key in ("commit", "tools", "lock", "config", "coverage", "graph_complete"):
-            assert default[side][key] == dev[side][key]
+            assert default[side][key] == current[side][key]
     project = runpy.run_path(str(BROKER))["diff_projection"]
-    assert project(default, [before, after], {"symbols": {S}}, 1, "v0.6") == project(
-        dev, [before, after], {"symbols": {S}}, 1, "v0.6")
+    assert project(default, [before, after], {"symbols": {S}}, 1, "v0.8") == project(
+        current, [before, after], {"symbols": {S}}, 1, "v0.8")
     for raw, version in ((doc, "v0.6"), (dev, "v0.5")):
         assert rows(raw)[S]["regressions"] == ["NO_ALLOC_REMOVED"]
         assert all(raw[side]["snapshot"] != (doc if raw is dev else dev)[side]["snapshot"]

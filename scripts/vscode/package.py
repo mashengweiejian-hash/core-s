@@ -36,7 +36,7 @@ def read(name):
 def metadata():
     pkg = json.loads(read("package.json"))
     lock = json.loads(read("package-lock.json"))
-    require(pkg["name"] == pkg["publisher"] == "core-s" and pkg["version"] == "0.7.0",
+    require(pkg["name"] == pkg["publisher"] == "core-s" and pkg["version"] == "0.8.0",
             "Unexpected package identity")
     require(pkg["main"] == "./extension.js" and pkg["extensionKind"] == ["ui"],
             "Unexpected extension entrypoint")

@@ -1,5 +1,25 @@
 # Changelog · 变更记录
 
+## 0.8.0
+
+### English
+
+**[Core S 0.8.0](docs/v0.8/RELEASE.md) defaults to `v0.8`.** Select `v0.1` through `v0.6` explicitly for earlier rules. `--rules v0.7` returns `BAD_RULES`.
+
+- Check `no_std` libraries using `core` or restricted `core + alloc` on `aarch64-unknown-none` and `x86_64-unknown-none`. L1 covers declared library contracts. It makes no claim about boot, linking, multicore behavior or hardware correctness.
+- Fixed arrays, RingBuffer fields and read-only iteration brought the fixed kernel sample to **32/40 (80%) decided** on each target, with 27 proved, five rejected and eight unknown. See the separate [80-row OS matrix](docs/v0.8/capabilities.md).
+- CLI, diff, serve and LSP distinguish V/T/U/F. Externally reviewed `SpinLockGuard` and `IrqGuard` boundaries count as trusted (T). Only V counts towards the independent proof rate. A comparable V → T regression blocks the PR.
+- [RC #2](docs/v0.8/RELEASE.md) passed in one coordinated run on Linux, Windows and Apple Silicon macOS. Linux checked 3,048 historical cases, macOS sampled 24. Both ran 21 counterexamples and three binding checks. Shared Windows `reuse-concrete` P95 was 839.371 ms. The shared-host gates passed. A GitHub metadata read recovered after about 5.7 s.
+
+### 简体中文
+
+**[Core S 0.8.0](docs/v0.8/RELEASE.md) 默认使用 `v0.8`。** 可显式选择 `v0.1` 至 `v0.6`，`--rules v0.7` 返回 `BAD_RULES`。
+
+- 在 `aarch64-unknown-none` 和 `x86_64-unknown-none` 上检查纯 `core` 与受限 `core + alloc` 的裸机库。L1 只覆盖声明契约的库级入口，不保证整机启动、链接、多核或硬件正确性。
+- 定长数组、RingBuffer 字段和只读遍历使固定内核样例在各目标的静态可裁决率达到 **32/40（80%）**，其中 27 项证明、5 项拒绝、8 项未知。另见 [80 项 OS 矩阵](docs/v0.8/capabilities.md)。
+- CLI、diff、serve、LSP 全程区分 V/T/U/F。仓外受审的单态 `SpinLockGuard` 与 `IrqGuard` 边界记为 T，独立证明率只计 V。可比 PR 的 V → T 退化会阻断。
+- [RC #2](docs/v0.8/RELEASE.md) 同批通过 Linux、Windows 和 Apple Silicon macOS 验收。Linux 完整核对 3,048 项历史，macOS 抽检 24 项，各另验 21 个反例及 3 条绑定。共享 Windows 的 `reuse-concrete` P95 为 839.371 ms，共享宿主硬线全过。一次 GitHub 元数据读取异常约 5.7 秒后恢复。
+
 ## 0.7.0
 
 ### English

@@ -307,7 +307,7 @@ def merge(cwd, app, env):
     print("merge: 8 live, 9th busy, 7 individually cancelled, final subscriber passed, group stopped", flush=True)
 
 
-def replace_image(cwd, app, env):
+def replace_image(cwd, app, env, *, rules=None):
     # Unix permits atomic replacement of a running executable. Even a
     # same-length, same-mtime copy has a new identity and requires restart.
     with tempfile.TemporaryDirectory(dir=cwd) as directory:
@@ -316,7 +316,7 @@ def replace_image(cwd, app, env):
         replacement = path.with_suffix(".new")
         shutil.copy2(path, replacement)
         with session(cwd, dict(env, PATH=directory + os.pathsep + env["PATH"])) as c:
-            ws = c.open(app)
+            ws = c.open(app, rules=rules)
             expect_pass(c.check(ws))
             os.replace(replacement, path)
             denied([-32001], c.lookup, ws, "query", "meter::spend")
@@ -350,16 +350,16 @@ def silent_edit(cwd, app, env):
     print("missed input notification: stale merge + final stale publication denied", flush=True)
 
 
-def lease(cwd, app, env):
+def lease(cwd, app, env, *, rules=None):
     # The second writer cannot replace the first writer's lock on cancellation.
     with gate(cwd, env, "locked") as (holder, entered, arm):
-        root = holder.open(app)
+        root = holder.open(app, rules=rules)
         first = holder.begin(root)
         entered()
         lock, = (app / "target/core/v1").glob("*/writer.lock")
         inode = lock.stat().st_ino
         with session(cwd, env) as waiter:
-            pending = waiter.open(app)
+            pending = waiter.open(app, rules=rules)
             other = waiter.begin(pending)
             while not any(e["status"] == "CHECKING" for e in waiter.events):
                 waiter.pump()

@@ -119,8 +119,9 @@ class Lab:
         self.home.mkdir(mode=0o700)
         cargo=self.work/'empty'
         cargo.mkdir()
+        # Keep this source-only for v0.8. CARGO_NET_OFFLINE below applies to all children.
         (cargo/'config.toml').write_text('[source.crates-io]\nreplace-with = "sealed"\n[source.sealed]\ndirectory = '+
-                                         json.dumps((self.work/'sources').as_posix())+'\n[net]\noffline = true\n', newline='\n')
+                                         json.dumps((self.work/'sources').as_posix())+'\n', newline='\n')
         self.env={k:v for k,v in os.environ.items() if k.upper() in {
             'PATH','SYSTEMROOT','WINDIR','TEMP','TMP','TMPDIR','COMSPEC','PATHEXT','LANG','LC_ALL','SDKROOT',
             'PROCESSOR_ARCHITECTURE','LOCALAPPDATA','PROGRAMFILES','PROGRAMFILES(X86)','PROGRAMW6432','RUSTUP_TOOLCHAIN',

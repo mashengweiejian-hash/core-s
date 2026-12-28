@@ -30,11 +30,13 @@ def run():
             or any(row["actual"] != row["expected"] for row in checks)):
         raise RuntimeError("incomplete invoice-import run")
     print("invoice-import verified", len(checks), flush=True)
-    for version, folder, flag in (("v0.5", "invoice-v05", "--v05"), ("v0.6", "invoice-current", "--current")):
+    for version, folder, flag in (("v0.5", "invoice-v05", "--v05"), ("v0.6", "invoice-v06", "--v06"),
+                                  ("v0.8", "invoice-current", "--current")):
         task(ROOT / "scripts/v04/mixed/accept.py", work / folder, exe, flag)
         events = [json.loads(line) for line in (work / folder / "records/events.jsonl").read_bytes().splitlines()]
         checks = [row for row in events if "expected" in row]
-        if (len(checks) != 25 or events[-1].get("rules") != version or events[-1]["case"] != "complete"
+        expected = 29 if version == "v0.8" else 25
+        if (len(checks) != expected or events[-1].get("rules") != version or events[-1]["case"] != "complete"
                 or any(row["actual"] != row["expected"] for row in checks)):
             raise RuntimeError(f"incomplete {version} invoice-import receipt")
         print(f"invoice-import {version} check / query / impact / verify / replay passed", flush=True)

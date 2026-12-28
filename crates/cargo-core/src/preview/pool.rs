@@ -64,6 +64,7 @@ pub(crate) fn source(base: &Path, dir: &Path, items: &mut BTreeMap<String, Strin
 // Only local SDKs with a reviewed manifest can populate the dependency pool.
 fn pool_version(sdk: &Path) -> Option<&'static str> {
     match digest(fs::read(sdk.join("Cargo.toml")).ok()?).as_str() {
+        "b6de982c33a106e34676ddbd63ff1cae505db6baa2ff3250dda83f278f08eeb7" => Some("0.8.0"),
         "df1dee35c43504a7f61784bf3fe7b49178f569f3f05c7315ed392b1a301aa652" => Some("0.7.0"),
         "ae6b9117039ab0adaa758a5050e5ccf3be0f3ba4be674f09c99f9a9eacf5281e" => Some("0.6.0"),
         "ddaf230ddf7be20ad05395f0a8b62b86a50fa9cd9011c6c3ff14511322d66d31" => Some("0.5.0"),

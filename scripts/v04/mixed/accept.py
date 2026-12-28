@@ -98,6 +98,37 @@ def preflight(x):
     x.record('cargo-test-frozen')
 
 
+def blocked_l2(x, name, command):
+    doc=expect(x,name,command,2,'CONDITIONAL',cargo=True)
+    complete(doc,BASE)
+    assert doc['workspace_status']=='CONDITIONAL'
+    assert doc['l2']==dict(status='NOT_RUN',reason='L1_REQUIRED',executed=False)
+
+
+def exercise_debit(x,args,workspace_status):
+    ledger=x.app/'src/ledger.rs'
+    pristine=ledger.read_bytes()
+    src=pristine.decode('utf-8')
+    ledger.write_text(src.replace('return Err(1);','balance.cents = 0; return Err(1);'), newline='\n')
+    fail=expect(x,'write-before-error',args,1,'COUNTEREXAMPLE',cargo=True)
+    assert fail['workspace_status']==workspace_status
+    key=fail['l2']['ce_id']
+    record=fail['l2']['counterexample']['minimal']
+    assert len(record['sequence'])==1 and 'unchanged' in str(record['failure']['root'])
+    replay=['replay',key]
+    again=expect(x,'reproduced',replay,1,'COUNTEREXAMPLE',cargo=True)
+    assert again['l2']['reproduced'] and not again['l2']['different_failure']
+    # Preserve byte offsets in root evidence. Windows text mode adds CRs.
+    ledger.write_bytes(pristine)
+    assert ledger.read_bytes()==pristine
+    fixed=expect(x,'fixed',replay,0,'BOUNDED_PASS',cargo=True)
+    assert fixed['l2']['ce_id']==key and not fixed['l2']['reproduced']
+    ok=expect(x,'full',args,0,'BOUNDED_PASS',cargo=True)
+    assert ok['l2']['attempts']==411 and ok['workspace_status']==workspace_status
+    x.record('l2',root=record['failure']['root'],actions=record['sequence'],attempts=411,ce=key)
+    return replay
+
+
 def main_flow(x):
     preflight(x)
     missing=pair(x,'build-only',BASE|{QUOTE:U},expected='BOUNDARY_UNAPPROVED')
@@ -122,28 +153,29 @@ def main_flow(x):
         else:
             assert result['dependent_roots']==[QUOTE] and result['roots'][QUOTE]==d['roots'][QUOTE]
     args=['verify',DEBIT,'--seed','27']
-    notrun=expect(x,'no-trusted-l2',['verify',QUOTE,'--seed','27'],2,'NOT_RUN',cargo=True)
-    assert notrun['l2']['status']=='NOT_RUN' and notrun['workspace_status']=='CONDITIONAL'
-    ledger=x.app/'src/ledger.rs'
-    pristine=ledger.read_bytes()
-    src=pristine.decode('utf-8')
-    ledger.write_text(src.replace('return Err(1);','balance.cents = 0; return Err(1);'), newline='\n')
-    fail=expect(x,'write-before-error',args,1,'COUNTEREXAMPLE',cargo=True)
-    assert fail['workspace_status']=='CONDITIONAL'
-    key=fail['l2']['ce_id']
-    record=fail['l2']['counterexample']['minimal']
-    assert len(record['sequence'])==1 and 'unchanged' in str(record['failure']['root'])
-    replay=['replay',key]
-    again=expect(x,'reproduced',replay,1,'COUNTEREXAMPLE',cargo=True)
-    assert again['l2']['reproduced'] and not again['l2']['different_failure']
-    # Preserve byte offsets in root evidence. Windows text mode adds CRs.
-    ledger.write_bytes(pristine)
-    assert ledger.read_bytes()==pristine
-    fixed=expect(x,'fixed',replay,0,'BOUNDED_PASS',cargo=True)
-    assert fixed['l2']['ce_id']==key and not fixed['l2']['reproduced']
-    ok=expect(x,'full',args,0,'BOUNDED_PASS',cargo=True)
-    assert ok['l2']['attempts']==411 and ok['workspace_status']=='CONDITIONAL'
-    x.record('l2',root=record['failure']['root'],actions=record['sequence'],attempts=411,ce=key)
+    if FLAGS[1]=='v0.8':
+        # Any T blocks L2 for the entire v0.8 workspace, including V siblings.
+        blocked_l2(x,'no-trusted-l2',['verify',QUOTE,'--seed','27'])
+        blocked_l2(x,'no-sibling-l2',args)
+        # A separate all-V control in the disposable copy exercises real L2.
+        pricing=x.app/'src/pricing.rs'
+        original=pricing.read_bytes()
+        assert original.count(b'rates::basis(amount)')==1
+        try:
+            pricing.write_bytes(original.replace(b'rates::basis(amount)',b'amount'))
+            pure=expect(x,'independent-control',['check'],0,'PASS',cargo=True)
+            complete(pure,BASE|{QUOTE:V})
+            assert pure['snapshot']!=snap
+            replay=exercise_debit(x,args,'PASS')
+        finally:
+            pricing.write_bytes(original)
+        restored=expect(x,'restored-conditional',['check'],2,'CONDITIONAL',cargo=True)
+        assert restored['snapshot']==snap and restored['roots']==d['roots']
+        blocked_l2(x,'no-trusted-replay',replay)
+    else:
+        notrun=expect(x,'no-trusted-l2',['verify',QUOTE,'--seed','27'],2,'NOT_RUN',cargo=True)
+        assert notrun['l2']['status']=='NOT_RUN' and notrun['workspace_status']=='CONDITIONAL'
+        exercise_debit(x,args,'CONDITIONAL')
     return d,grants
 
 
@@ -206,9 +238,9 @@ def mutations(x,d,grants):
 if __name__=='__main__':
     from variants import variants
     from ffi import ffi
-    if sys.argv[3:] in (["--v05"], ["--current"]):
+    if sys.argv[3:] in (["--v05"], ["--v06"], ["--current"]):
         # Separate process. Bind the approval digest and the CLI to the same rule set.
-        FLAGS[1] = "v0.5" if sys.argv[3] == "--v05" else "v0.6"
+        FLAGS[1] = {"--v05": "v0.5", "--v06": "v0.6", "--current": "v0.8"}[sys.argv[3]]
         lab = Lab(Path(sys.argv[1]), Path(sys.argv[2]))
         main_flow(lab)
         lab.record("complete", cli=sha(lab.cli.read_bytes()), rules=FLAGS[1])

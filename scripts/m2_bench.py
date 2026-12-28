@@ -36,8 +36,9 @@ def pin(folder, args):
         dest.chmod(0o500)
         h = sha(dest)
         require(h == sha(source) and (h == RELEASE) == (role == "release"), "binary mismatch")
-        version = "0.6.0" if role == "release" else "0.7.0"
-        require(output(dest, "--version").startswith(f"cargo-core {version} (rules v0.6 default,"), "CLI version")
+        version = "0.6.0" if role == "release" else "0.8.0"
+        default = "v0.6" if role == "release" else "v0.8"
+        require(output(dest, "--version").startswith(f"cargo-core {version} (rules {default} default,"), "CLI version")
         result[role] = dest, h
     return result
 

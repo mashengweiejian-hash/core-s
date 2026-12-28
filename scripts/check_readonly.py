@@ -110,7 +110,7 @@ def compare(root, cli):
     good, bad, dynamic = map(public_case, ("enqueue", "unguarded", "dynamic-helper"))
     src.write_bytes(good.encode())
     with editor(root, env, app) as c:
-        c.authorize(app, True)
+        c.authorize(app, True, rules=RULE)
         c.open(src, 1)
         c.save(src)
         state = c.complete(app, "PASS")
