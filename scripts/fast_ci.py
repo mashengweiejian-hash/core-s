@@ -238,6 +238,9 @@ def run(task):
         return call("cargo", "fmt", "--all", "--check")
     if task == "bare":
         if PARALLEL:
+            if (os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+                    or os.environ.get("RUNNER_OS") not in ("Linux", "Windows")):
+                raise RuntimeError("bare targets require an isolated hosted runner")
             call("rustup", "target", "add", "aarch64-unknown-none", "x86_64-unknown-none")
             call("cargo", "fetch", "--locked")
             call("cargo", "fetch", "--locked", "--manifest-path", "examples/starter/Cargo.toml")

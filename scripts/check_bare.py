@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from check_lsp import editor
-from check_session import denied
+from check_session import denied, gate
 from session_client import Client
 from v04.mixed.lab import Lab, ROOT
 
@@ -79,7 +79,7 @@ class Trial:
         doc = json.loads(p.stdout)
         reasons = [d["reason"] for d in doc.get("diagnostics", []) if d["severity"] != "warning"]
         assert p.returncode == rc, (cmd[1], target, rule, p.returncode, rc, doc.get("status"),
-                                    reasons, doc.get("stage"), doc.get("incomplete"))
+                                    reasons, [d.get("code") for d in doc.get("diagnostics", [])], doc.get("stage"), doc.get("incomplete"))
         if rule == V8 and rc != 3:
             assert doc.get("rules") == rule
         return doc
@@ -150,7 +150,7 @@ class Trial:
                 assert (p["triple"], p["pointer_width"], p["endian"], p["panic"],
                         p["overflow_checks"]) == (target, 64, "little", "abort", True)
                 assert {"core_contracts", "core_spec"} <= set(p["host_sdk"])
-                assert p["libraries_checked"] == ["meter"] and p["graph"] and p["libraries"]
+                assert p["target_units"] == ["meter"] and p["graph"] and p["libraries"]
                 assert d["coverage"]["roots"] == d["coverage"]["checked"] == (2 if mode == "core" else 3)
                 assert not d["cache"]["reused"]
                 warm = self.request(target, "check", "--stats")
@@ -234,6 +234,31 @@ class Trial:
         reasons["drop"] = json.loads(p.stdout)["status"]
         emit("blocked", cases=reasons, explicit_alloc="REJECT")
 
+    def races(self):
+        self.source(SPLIT)
+        original = self.src.read_bytes()
+        for phase in ("queued", "locked", "compile", "snapshot", "prepublish"):
+            with gate(self.base, self.env, phase) as (client, reached, arm):
+                ws = client.open(self.app, rules=V8, target=ARM)
+                key = client.begin(ws)
+                reached()
+                if phase in ("snapshot", "prepublish"):
+                    stamp = self.src.stat()
+                    edit = original.replace(b"min(x,7)", b"min(x,8)")
+                    assert edit != original and len(edit) == len(original)
+                    self.src.write_bytes(edit)
+                    os.utime(self.src, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                    assert self.src.stat().st_mtime_ns == stamp.st_mtime_ns
+                else:
+                    client.invalidate(ws, target=X86)
+                    client.invalidate(ws, target=ARM)
+                arm.unlink()
+                denied({-32001, -32800}, client.finish, ws, key)
+                assert ws.visible is None
+            assert client.counters["published"] == 0
+            self.src.write_bytes(original)
+            emit("race", phase=phase, published=0)
+
     def clients(self):
         self.source(SPLIT)
         with Client(self.base, self.env) as client:
@@ -293,7 +318,7 @@ class Trial:
         git("init","-q")
         self.source(SPLIT.replace("x+1","x"))
         git("add","Cargo.toml","crates","examples/starter/Cargo.toml",
-            "examples/starter/Cargo.lock","examples/starter/src")
+            "examples/starter/Cargo.lock","examples/starter/src","examples/starter/tests")
         git("commit","-qm","safe")
         base = git("rev-parse","HEAD")
         self.source(SPLIT)
@@ -332,6 +357,7 @@ def main():
         trial.conditional()
         trial.clients()
         trial.revisions()
+        trial.races()
         emit("complete", build_cells=4, negatives=4)
 
 

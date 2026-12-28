@@ -60,7 +60,7 @@ impl Session {
                 .values()
                 .map(|(name, _, _)| name)
                 .collect::<std::collections::BTreeSet<_>>());
-            self.platform["libraries_checked"] = json!(p
+            self.platform["target_units"] = json!(p
                 .units
                 .values()
                 .map(|unit| &unit.name)
