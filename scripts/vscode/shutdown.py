@@ -90,6 +90,12 @@ def wait(proc, tracker, binary, ctl, phase, data, bundle, limit, started):
             now = time.monotonic()
             if now >= deadline:
                 raise subprocess.TimeoutExpired("isolated editor", limit)
+            if phase == "edit":
+                for ticket in ctl.glob("observe-*"):
+                    pid = ticket.name.removeprefix("observe-")
+                    if pid.isdecimal() and int(pid) in tracker.parents:
+                        ticket.with_suffix(".seen").touch(exist_ok=True)
+                        ticket.unlink()
             if origin and report["appkit"] == "unused" and receipt.is_file():
                 if issued is None:
                     try:

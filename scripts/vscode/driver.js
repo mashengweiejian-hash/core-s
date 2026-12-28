@@ -83,6 +83,12 @@ async function exerciseQueue(api, doc, editor, input, record) {
         }, 'TARGET_AUTHORITY', 30000);
         check(empty(), 'STALE_DISPLAY');
         if (old) await until(() => gone(old.pid), 'OLD_SERVER');
+        // Keep even a short-lived session alive until the independent
+        // process observer has seen its launch in this editor's tree.
+        const ticket = path.join(process.env.CORE_G4, 'observe-' + s.pid);
+        fs.writeFileSync(ticket, '', { flag: 'wx', mode: 0o600 });
+        await until(() => fs.existsSync(ticket + '.seen'), 'OBSERVE_LAUNCH');
+        check(state().pid === s.pid && state().epoch === s.epoch && empty(), 'SESSION_CHANGED');
         record('grant', s, { target });
     };
     async function save(target, variant) {
@@ -168,6 +174,9 @@ async function exerciseQueue(api, doc, editor, input, record) {
         await ready(arm);
     } else {
         await ready(arm);
+        const previous = JSON.parse(fs.readFileSync(path.join(process.env.CORE_G4, 'edit.json'), 'utf8'));
+        check(previous.ok && previous.events.every(e => e.epoch !== state().epoch), 'RELOAD_EPOCH');
+        await until(() => previous.pids.every(gone), 'RELOAD_PROCESS');
         await save(arm, 'removed');
         await save(arm, 'saved');
         const old = state();
