@@ -65,9 +65,9 @@ class Queue(Trial):
         for key,body in adapters().items():
             write(self.app/key/"src/lib.rs",body)
             write(self.app/key/"Cargo.toml", f'[package]\nname="{key}"\nversion="0.7.0"\nedition="2021"\npublish=false\n')
-        for tool in ("rustc","cargo"):
-            self.env[tool.upper()] = invoke(["rustup","which","--toolchain","stable",tool],
-                                             self.app,self.env).decode().strip()
+        # v0.8 forbids RUSTC overrides. Keep stable discovery identical in
+        # the CLI, the editor and both isolated diff sides.
+        assert not self.env.get("RUSTC")
         self.env.update(RUSTUP_TOOLCHAIN="stable", RUSTUP_AUTO_INSTALL="0",
                         GIT_AUTHOR_DATE="2025-01-02T00:00:00Z", GIT_COMMITTER_DATE="2025-01-02T00:00:00Z")
         invoke(["cargo","generate-lockfile","--offline"], self.app,self.env)

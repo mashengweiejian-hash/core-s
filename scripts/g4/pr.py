@@ -46,8 +46,13 @@ def gate(q, pair, t, pin):
     args=[q.cli,"diff","--base",ids[0],"--head",ids[1],"--manifest-path",MANIFEST,"--rules","v0.8","--target",t]
     p=run(args+["--json"],repo,env)
     code=p.returncode
+    if code==3:
+        fault=json.loads(p.stdout)
+        emit("diff_error",stage=fault.get("stage"),reasons=fault.get("incomplete"))
     require(code in (0,1,2) and p.stdout)
     doc=json.loads(p.stdout)
+    emit("comparison",target=t,pair=list(pair),code=code,gaps=doc["incomplete"],
+         transitions=[r["regressions"] for r in doc["records"] if r["regressions"]])
     require(doc["schema"]=="core.diff.v1" and doc["includes_uncommitted"] is False
             and doc["exit_code"]==code and doc["rules"]=="v0.8")
     for side,k,oid in zip(("base","head"),pair,ids):

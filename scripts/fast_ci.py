@@ -83,6 +83,8 @@ def select(files, packages):
             jobs.add("session")
         elif path == "scripts/check_lsp.py" or path.startswith("scripts/lsp_"):
             jobs.add("lsp")
+        elif path.startswith(("scripts/g4/", "scripts/check_os.py")):
+            jobs.add("g4os")
         elif path == "scripts/check_bare.py":
             jobs.add("bare")
         elif path == "scripts/check_rules.py":
@@ -177,6 +179,7 @@ def plan():
         selected = sorted(packages)
         jobs = sorted(set(jobs) | {"fmt", "rust", "contracts", "rules", "session",
                                    "g2host", "g2arm", "g2x86", "g3host", "g3arm", "g3x86", "g4os"})
+        jobs.insert(0, jobs.pop(jobs.index("g4os")))
     if PARALLEL and "rules" in jobs and "bare" not in jobs:
         jobs.append("bare")
     if PARALLEL and "session" in jobs:
