@@ -8,7 +8,7 @@ impl Machine<'_> {
                 let v = if ty == "bool" {
                     Val::Bool(self.flag(&field)?)
                 } else if let Some(v) =
-                    floats::Float::input(ty, &field).filter(|_| self.program.rules == Rules::V06)
+                    floats::Float::input(ty, &field).filter(|_| self.program.rules.supports_v6())
                 {
                     Val::Float(v)
                 } else if let Some(n) = Num::named(ty, &field) {
@@ -63,18 +63,18 @@ impl Machine<'_> {
             return unknown(m.span(), "UNMODELED_METHOD");
         };
         if !self.program.local.methods.contains_key(&target)
-            || method.module != f.module && self.program.rules != Rules::V06
+            || method.module != f.module && !self.program.rules.supports_v6()
             || method.body.sig.receiver().is_none()
         {
             return unknown(m.span(), "METHOD_BINDING");
         }
-        if self.program.rules == Rules::V06
+        if self.program.rules.supports_v6()
             && (matches!(receiver, Val::Record(_)) || target.starts_with('<'))
             && crate::dispatch::signature(&method.body.sig).is_none()
         {
             return unknown(m.span(), "METHOD_BINDING");
         }
-        let args = if self.program.rules == Rules::V06 {
+        let args = if self.program.rules.supports_v6() {
             let args = self.operands(f, Some(receiver), m.args.iter())?;
             if args.iter().skip(1).any(|v| {
                 !matches!(

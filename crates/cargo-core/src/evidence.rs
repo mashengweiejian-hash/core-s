@@ -85,8 +85,12 @@ pub fn finish(job: Session, o: &Options) -> ExitCode {
     let (mut code, mut body) = job.report.finish(&job.id);
     body["schema"] = json!("core.agent.v3");
     // Keep the rule identity on v0.6 receipts and preserve the v0.5 shape.
-    if o.rules == core_engine::Rules::V06 {
+    if o.rules.supports_v6() {
         body["rules"] = json!(o.rules.name());
+    }
+    if o.bare().is_some() && !job.stale {
+        body["platform"] = job.platform.clone();
+        body["l2"] = json!({"status":"NOT_RUN","reason":"CROSS_TARGET","executed":false});
     }
     if o.public_scope {
         body["public_symbols"] = json!(job.analysis.public_symbols);
@@ -137,10 +141,13 @@ pub fn finish(job: Session, o: &Options) -> ExitCode {
                 body["l2"] = result.data;
             } else {
                 body["l2"] = json!({"status":"NOT_RUN","reason":"L1_REQUIRED"});
+                if o.bare().is_some() {
+                    body["l2"]["executed"] = json!(false);
+                }
             }
         }
         "check" => {
-            let status = if o.disabled {
+            let status = if o.disabled || o.bare().is_some() {
                 "disabled"
             } else if body["diagnostics"]
                 .as_array()

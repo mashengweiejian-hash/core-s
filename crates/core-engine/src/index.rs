@@ -20,6 +20,28 @@ fn active(meta: &syn::Meta, features: &BTreeSet<String>) -> Option<bool> {
     None
 }
 
+// Only cfg values guaranteed by the two checked target descriptions.
+fn platform(meta: &syn::Meta, target: &str) -> Option<bool> {
+    if meta.path().is_ident("not") {
+        let inner = meta.require_list().ok()?.parse_args::<syn::Meta>().ok()?;
+        return Some(!platform(&inner, target)?);
+    }
+    let fact = match meta.path().get_ident()?.to_string().as_str() {
+        "target_arch" => target.split_once('-')?.0,
+        "target_os" => "none",
+        "target_pointer_width" => "64",
+        "target_endian" => "little",
+        "panic" => "abort",
+        _ => return None,
+    };
+    if let syn::Expr::Lit(v) = &meta.require_name_value().ok()?.value {
+        if let syn::Lit::Str(s) = &v.lit {
+            return Some(s.value() == fact);
+        }
+    }
+    None
+}
+
 fn plain(a: &syn::Attribute) -> bool {
     a.path().is_ident("doc")
         && matches!(&a.meta,syn::Meta::NameValue(m) if matches!(&m.value,syn::Expr::Lit(_)))
@@ -64,6 +86,35 @@ impl Index {
         } else if ast.shebang.is_some() || !ast.attrs.iter().all(plain) {
             return r.block("FILE_ATTRIBUTE");
         }
+        if self.target.is_some() && !self.is_core_only(module) {
+            return r.block("TARGET_REQUIRES_NO_STD");
+        }
+        if self.rules == Rules::V08 && !module.contains("::") {
+            for item in &ast.items {
+                if let Item::ExternCrate(ext) = item {
+                    let name = ext
+                        .rename
+                        .as_ref()
+                        .map_or(&ext.ident, |(_, id)| id)
+                        .to_string();
+                    if ext.ident != "alloc"
+                        || !ext.attrs.is_empty()
+                        || !self.is_core_only(module)
+                        || !matches!(ext.vis, Visibility::Inherited)
+                        || matches!(
+                            name.as_str(),
+                            "std" | "core" | "core_contracts" | "_" | "Box" | "Vec"
+                        )
+                        || scalar(&name)
+                        || name.starts_with("r#")
+                        || self.units[module].deps.contains_key(&name)
+                        || self.alloc.insert(module.to_owned(), name).is_some()
+                    {
+                        return r.block("UNVERIFIED_EXTERN");
+                    }
+                }
+            }
+        }
         let mut dir = src.parent().unwrap().to_owned();
         if module.contains("::") && src.file_name().unwrap() != "mod.rs" {
             dir.push(src.file_stem().unwrap());
@@ -88,13 +139,14 @@ impl Index {
             let block =
                 |r: &mut Report, why: &str| r.issue("UNKNOWN", why, module, at.clone(), &[]);
             let (attrs, id) = match &item {
+                Item::ExternCrate(_) if self.alloc.contains_key(module) => continue,
                 Item::Fn(f) => (&f.attrs, Some(&f.sig.ident)),
                 Item::Mod(m) => (&m.attrs, Some(&m.ident)),
                 Item::Const(c) => (&c.attrs, Some(&c.ident)),
                 Item::Type(t) if local => (&t.attrs, Some(&t.ident)),
                 Item::Struct(s) => (&s.attrs, Some(&s.ident)),
                 Item::Enum(e) => (&e.attrs, Some(&e.ident)),
-                Item::Trait(t) if self.rules == Rules::V06 => (&t.attrs, Some(&t.ident)),
+                Item::Trait(t) if self.rules.supports_v6() => (&t.attrs, Some(&t.ident)),
                 Item::Impl(i) => (&i.attrs, None),
                 Item::Use(u) => (&u.attrs, None),
                 _ => {
@@ -109,6 +161,7 @@ impl Index {
                         Some(false) // library build, never the test harness
                     } else {
                         active(&m, &self.units[krate].features)
+                            .or_else(|| platform(&m, self.target.as_deref()?))
                     }
                 }) {
                     Some(v) => enabled &= v,
@@ -130,7 +183,7 @@ impl Index {
             }
             if local {
                 self.classify_item(module, file, &item, id, r);
-                if self.rules == Rules::V06 {
+                if self.rules.supports_v6() {
                     self.exports.declare(module, &item);
                 }
             }
@@ -206,6 +259,8 @@ impl Index {
             }
             let reserved = |name: &str| {
                 scalar(name)
+                    || (self.rules == Rules::V08
+                        && (name == "alloc" || self.alloc.get(krate).is_some_and(|a| a == name)))
                     || (local
                         && matches!(
                             name,
@@ -300,7 +355,7 @@ impl Index {
                             block(r, "NO_STD_PATH");
                             continue;
                         }
-                        if reexport && self.rules != Rules::V06 {
+                        if reexport && !self.rules.supports_v6() {
                             if parts.len() < 2
                                 || matches!(base, Some("core" | "std"))
                                 || self.units[krate].deps.contains_key(&parts[0])
@@ -323,7 +378,7 @@ impl Index {
                             });
                         // Importing the exact prelude Drop trait again does not
                         // shadow it. Other aliases still need ordinary resolution.
-                        let same_drop = self.rules == Rules::V06
+                        let same_drop = self.rules.supports_v6()
                             && !reexport
                             && alias == "Drop"
                             && !self.units[krate].deps.contains_key(&alias)
@@ -336,7 +391,15 @@ impl Index {
                             && alias == "str"
                             && matches!(parts.join("::").as_str(), "std::str" | "core::str")
                             && !self.units[krate].deps.contains_key(&parts[0]);
+                        let exact_box = self.rules == Rules::V08
+                            && !reexport
+                            && alias == "Box"
+                            && self.alloc.get(module).is_some_and(|a| {
+                                parts.join("::").trim_start_matches("::")
+                                    == format!("{a}::boxed::Box")
+                            });
                         if (reserved(&alias)
+                            && !exact_box
                             && !same_dep
                             && !same_builtin
                             && !same_drop
@@ -358,7 +421,7 @@ impl Index {
                         } else if reexport {
                             // Delay binding until all Cargo units and visibilities are known.
                             let parts = scope.aliases.remove(&alias).unwrap();
-                            if self.rules == Rules::V06 {
+                            if self.rules.supports_v6() {
                                 self.exports.register(
                                     module,
                                     &alias,

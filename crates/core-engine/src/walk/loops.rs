@@ -52,7 +52,7 @@ impl Machine<'_> {
             let width = lo.range_width().or(hi.range_width());
             // A discarded induction variable cannot inject the wrong
             // arithmetic width into the loop body. Both bounds are exact.
-            let fixed = self.program.rules == Rules::V06
+            let fixed = self.program.rules.supports_v6()
                 && matches!(&*l.pat, Pat::Wild(_))
                 && lo.exact()
                 && hi.exact()
@@ -169,14 +169,14 @@ impl Machine<'_> {
     }
     pub(super) fn range_loop(&mut self, f: &Function, l: &ExprForLoop) -> Run {
         let at = l.span();
-        if self.program.rules == Rules::V06 && !matches!(&*l.expr, Expr::Range(_)) {
+        if self.program.rules.supports_v6() && !matches!(&*l.expr, Expr::Range(_)) {
             return self.cursor_loop(f, l);
         }
         let (lo, hi, key) = self.range_parts(f, l)?;
         let lo = lo.narrowed(&self.s);
         let hi = hi.narrowed(&self.s);
         let slice = key.as_deref();
-        if self.program.rules == Rules::V06
+        if self.program.rules.supports_v6()
             && slice.is_none()
             && lo.exact()
             && hi.exact()

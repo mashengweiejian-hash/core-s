@@ -103,7 +103,8 @@ class Workspace:
                 or not key.startswith(self.scope["epoch"] + ":")
                 or not re.fullmatch(r"s_[0-9a-f]{64}", snap) or report["snapshot"] != snap
                 or report["command"] != method or report["schema"] != "core.agent.v1"
-                or report.get("rules") != (self.scope["rules"] if self.scope["rules"] == "v0.6" else None)
+                or report.get("rules") != (self.scope["rules"] if self.scope["rules"] in ("v0.6","v0.8") else None)
+                or self.scope.get("target") != report.get("platform", {}).get("triple")
                 or report["status"] not in codes or type(result["exit_code"]) is not int
                 or result["exit_code"] != codes[report["status"]]
                 or (expected is not None and
@@ -225,11 +226,13 @@ class Client:
     def call(self, method, params):
         return self.wait(self.send(method, params))
 
-    def open(self, work, rules=None):
+    def open(self, work, rules=None, target=None):
         root = str(Path(work).resolve(strict=True))
         params = dict(root=root, trusted=True)
         if rules is not None:
             params["rules"] = rules
+        if target is not None:
+            params["target"] = target
         result = self.call("open", params)
         key = result["scope"]["workspace"]
         expected = dict(params, epoch=self.epoch, workspace=key, policy="local", build="workspace",
@@ -240,14 +243,17 @@ class Client:
         self.workspaces[key] = Workspace(expected, lambda: self.reader.is_alive() and self.p.poll() is None)
         return self.workspaces[key]
 
-    def invalidate(self, ws, documents=None, saved=True):
+    def invalidate(self, ws, documents=None, saved=True, target=None):
         ws.withdraw()
         ws.saved = False
         generation = ws.scope["generation"] + 1
         if documents is None:
             documents = {"src/lib.rs": generation}
         expected = dict(ws.scope, generation=generation, documents=deepcopy(documents))
-        result = self.call("invalidate", dict(scope=ws.scope, documents=documents, saved=saved))
+        params = dict(scope=ws.scope, documents=documents, saved=saved)
+        if target is not None:
+            expected["target"] = params["target"] = target
+        result = self.call("invalidate", params)
         if result["status"] != "STALE" or encode(result["scope"]) != encode(expected):
             raise ValueError("generation mismatch")
         ws.scope, ws.saved = expected, saved

@@ -27,6 +27,23 @@ pub(super) struct Num {
     term: Option<Box<Term>>,
 }
 impl Num {
+    // No symbolic identity survives a join of two distinct values.
+    pub(super) fn minimum(&self, other: &Self) -> Option<Self> {
+        let bounds = self.bounds.or(other.bounds)?;
+        if !self.fits(Some(bounds))
+            || !other.fits(Some(bounds))
+            || self.bounds.is_some_and(|b| b != bounds)
+            || other.bounds.is_some_and(|b| b != bounds)
+        {
+            return None;
+        }
+        Some(Self {
+            low: self.low.min(other.low),
+            high: self.high.min(other.high),
+            bounds: Some(bounds),
+            term: None,
+        })
+    }
     pub fn constant(k: i128) -> Self {
         Self {
             low: k,
@@ -237,7 +254,7 @@ impl Machine<'_> {
     }
     pub(super) fn compound(&mut self, f: &Function, b: &syn::ExprBinary) -> Run {
         let at = b.span();
-        if self.program.rules == Rules::V06 && self.has_projection_target(&b.left) {
+        if self.program.rules.supports_v6() && self.has_projection_target(&b.left) {
             let value = self.eval(f, &b.right)?;
             if self.store_projection(f, &b.left, &value, Some(&b.op), at)? {
                 return Ok(Val::Unit);

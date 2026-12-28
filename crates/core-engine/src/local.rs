@@ -37,7 +37,7 @@ impl Index {
         id: Option<&syn::Ident>,
         r: &mut Report,
     ) {
-        let inspected = audit::inspect(item, self.rules == Rules::V06);
+        let inspected = audit::inspect(item, self.rules.supports_v6());
         if inspected.unsafe_inventory {
             r.issue(
                 "UNKNOWN",
@@ -73,7 +73,7 @@ impl Index {
         if t.qself.is_some() || i.unsafety.is_some() || i.defaultness.is_some() {
             return false;
         }
-        if self.rules == Rules::V06
+        if self.rules.supports_v6()
             && i.generics
                 .type_params()
                 .any(|param| t.path.is_ident(&param.ident))
@@ -89,7 +89,7 @@ impl Index {
         if !self.local.types.contains(&id) || self.resources.contains_key(&id) {
             return false;
         }
-        if self.rules == Rules::V06 && i.trait_.is_some() && !self.local.traits.contains_key(&id) {
+        if self.rules.supports_v6() && i.trait_.is_some() && !self.local.traits.contains_key(&id) {
             let trait_id = i
                 .trait_
                 .as_ref()
@@ -153,7 +153,7 @@ impl Index {
         let mut n = self.local.skipped.len();
         for member in &i.items {
             if let syn::ImplItem::Fn(f) = member {
-                if self.rules == Rules::V06
+                if self.rules.supports_v6()
                     && i.trait_
                         .as_ref()
                         .and_then(|(_, path, _)| self.trait_spelling(module, path))
@@ -232,7 +232,11 @@ impl<'a> Visit<'a> for Uses<'_> {
     fn visit_path(&mut self, path: &'a syn::Path) {
         if self.index.is_core_only(self.module)
             && path.segments.first().is_some_and(|s| {
-                matches!(s.ident.to_string().trim_start_matches("r#"), "std" | "Box")
+                s.ident == "std"
+                    || (s.ident == "Box"
+                        && !(self.index.rules == Rules::V08
+                            && self.index.alloc.contains_key(self.module)
+                            && self.index.scopes[self.module].aliases.contains_key("Box")))
             })
         {
             self.why = Some("NO_STD_PATH");

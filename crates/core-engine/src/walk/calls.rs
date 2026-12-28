@@ -38,7 +38,7 @@ impl Machine<'_> {
     fn input(&mut self, f: &Function, ty: &Type, key: &str) -> Run {
         let resolved = self.program.expand_type(&f.module, ty);
         let ty = resolved.as_ref().unwrap_or(ty);
-        if self.program.rules == Rules::V06 {
+        if self.program.rules.supports_v6() {
             if let Some(t) = self.program.float_type(&f.module, ty) {
                 return Ok(Val::Float(floats::Float::input(t, key).unwrap()));
             }
@@ -121,7 +121,7 @@ impl Machine<'_> {
         match ty {
             Type::Tuple(t) if t.elems.is_empty() => return Ok(Val::Unit),
             Type::Reference(r) if r.mutability.is_some() => {
-                if self.program.rules == Rules::V06 && matches!(&*r.elem, Type::TraitObject(_)) {
+                if self.program.rules.supports_v6() && matches!(&*r.elem, Type::TraitObject(_)) {
                     return unknown(ty.span(), "UNSUPPORTED_SIGNATURE");
                 }
                 return self.record_input(f, &r.elem, key);
@@ -130,7 +130,7 @@ impl Machine<'_> {
                 if self.program.rules.supports_v5()
                     && matches!(r.elem.as_ref(),Type::Path(p) if p.path.is_ident("str"))
                 {
-                    if self.program.rules == Rules::V06 {
+                    if self.program.rules.supports_v6() {
                         return Ok(Val::StrArg(key.into()));
                     }
                     return Ok(Val::Text(None));
@@ -170,7 +170,7 @@ impl Machine<'_> {
                     if let Some(n) = Num::named(&i.to_string(), key) {
                         return Ok(Val::Int(n));
                     }
-                    if self.program.rules == Rules::V06
+                    if self.program.rules.supports_v6()
                         && matches!(i.to_string().as_str(), "f32" | "f64")
                     {
                         return unknown(ty.span(), "FLOAT_TYPE");
@@ -219,7 +219,7 @@ impl Machine<'_> {
         let sig = &f.body.sig;
         let at = sig.ident.span();
         let mut guard = BodyGuard {
-            allow_constants: self.program.rules == Rules::V06,
+            allow_constants: self.program.rules.supports_v6(),
             ..BodyGuard::default()
         };
         if guard.allow_constants {
@@ -280,7 +280,7 @@ impl Machine<'_> {
             // A monomorphic const fn is callable at runtime. Walk its body
             // and exits with exactly the same checks as an ordinary call.
             || (sig.constness.is_some()
-                && (self.program.rules != Rules::V06 || instance.is_some()))
+                && (!self.program.rules.supports_v6() || instance.is_some()))
         {
             return unknown(at, "UNSUPPORTED_SIGNATURE");
         }
@@ -298,14 +298,14 @@ impl Machine<'_> {
                 FnArg::Receiver(r)
                     if self.program.local.methods.contains_key(id)
                         && (r.mutability.is_none()
-                            || (self.program.rules == Rules::V06 && r.reference.is_some()))
+                            || (self.program.rules.supports_v6() && r.reference.is_some()))
                         && r.colon_token.is_none() =>
                 {
                     let Some(v) = args.as_ref().and_then(|a| a.first()) else {
                         return unknown(at, "RECEIVER");
                     };
                     if !matches!(v,Val::Plain(name,_) if name==&self.program.local.methods[id])
-                        && !(self.program.rules == Rules::V06
+                        && !(self.program.rules.supports_v6()
                             && (r.reference.is_some() || matches!(v, Val::Data(_)))
                             && self.receiver_type(v) == Some(&self.program.local.methods[id]))
                     {
@@ -314,7 +314,7 @@ impl Machine<'_> {
                     ("self".to_owned(), v.clone())
                 }
                 FnArg::Typed(t) if t.attrs.is_empty() => {
-                    if self.program.rules == Rules::V06 {
+                    if self.program.rules.supports_v6() {
                         if let Pat::TupleStruct(p) = t.pat.as_ref() {
                             if f.contract
                                 .as_ref()
@@ -340,7 +340,7 @@ impl Machine<'_> {
                     let key = p.ident.to_string();
                     let val = if let Some(a) = &args {
                         let mut v = a[i].clone();
-                        if self.program.rules == Rules::V06 {
+                        if self.program.rules.supports_v6() {
                             self.check_argument(f, &t.ty, &mut v, t.span())?;
                         }
                         if self.program.rules.supports_v5() {
@@ -407,7 +407,7 @@ impl Machine<'_> {
                     .insert(name, self.s.objects[k].state.clone());
             }
         }
-        if root || self.program.rules != Rules::V06 {
+        if root || !self.program.rules.supports_v6() {
             if let Val::Own(k) = out {
                 self.discharge(k, end, "LIVE_RESOURCE_ESCAPE")?;
                 return unknown(end, "RESOURCE_ESCAPE");
@@ -418,7 +418,7 @@ impl Machine<'_> {
         }
         if root {
             self.finish_root(end)?;
-            if self.program.rules == Rules::V06 {
+            if self.program.rules.supports_v6() {
                 self.finish_data(&out, end)?;
             }
             if self.program.rules == Rules::V02
@@ -439,7 +439,7 @@ impl Machine<'_> {
         let Expr::Path(p) = c.func.as_ref() else {
             return unknown(c.span(), "INDIRECT_CALL");
         };
-        if (p.qself.is_some() && self.program.rules != Rules::V06)
+        if (p.qself.is_some() && !self.program.rules.supports_v6())
             || !p.attrs.is_empty()
             || p.path
                 .get_ident()
@@ -465,6 +465,42 @@ impl Machine<'_> {
             }
             return result;
         }
+        if self.program.rules == Rules::V08 {
+            let mut path = p.path.clone();
+            let end = path.segments.last_mut().unwrap();
+            let parameters = std::mem::replace(&mut end.arguments, PathArguments::None);
+            match self.program.resolve(&f.module, &path).as_deref() {
+                Ok("::core::cmp::min") if parameters.is_none() => {
+                    if let [Val::Int(a), Val::Int(b)] = &args[..] {
+                        if let Some(n) = a.narrowed(&self.s).minimum(&b.narrowed(&self.s)) {
+                            return Ok(Val::Int(n));
+                        }
+                    }
+                    return unknown(c.span(), "MIN_OPERANDS");
+                }
+                Ok("::core::mem::size_of") if args.is_empty() => {
+                    if let PathArguments::AngleBracketed(a) = parameters {
+                        if let Some(GenericArgument::Type(Type::Path(t))) =
+                            a.args.first().filter(|_| a.args.len() == 1)
+                        {
+                            if let Some(id) = t.path.get_ident().filter(|_| t.qself.is_none()) {
+                                let width = match id.to_string().as_str() {
+                                    "u8" | "i8" | "bool" => 1,
+                                    "u16" | "i16" => 2,
+                                    "u32" | "i32" | "f32" | "char" => 4,
+                                    "u64" | "i64" | "f64" => 8,
+                                    "usize" | "isize" => i128::from(usize::BITS / 8),
+                                    _ => return unknown(c.span(), "UNKNOWN_LAYOUT"),
+                                };
+                                return Ok(Val::Int(Num::constant(width).typed("usize")));
+                            }
+                        }
+                    }
+                    return unknown(c.span(), "UNKNOWN_LAYOUT");
+                }
+                _ => (),
+            }
+        }
         let constructor = if self.program.rules.supports_v3() {
             match self.program.resolve(&f.module, &p.path).as_deref() {
                 Ok("::Option::Some") => Some("Some"),
@@ -488,7 +524,7 @@ impl Machine<'_> {
             }
             return Ok(Val::sum(tag, value));
         }
-        if self.program.rules == Rules::V06 {
+        if self.program.rules.supports_v6() {
             if let Some((ty, name)) = self.program.float_member(&f.module, &p.path) {
                 let [Val::Float(v), rest @ ..] = &args[..] else {
                     return unknown(c.span(), "FLOAT_TYPE");
@@ -548,7 +584,7 @@ impl Machine<'_> {
             return self.assemble(&target, values, c.span());
         }
         if target == ALLOC {
-            if self.program.rules == Rules::V06 {
+            if self.program.rules.supports_v6() {
                 return unknown(c.span(), "BOX_LAYOUT");
             }
             self.s.stack.push(target);
@@ -583,7 +619,7 @@ impl Machine<'_> {
         if self.program.mixed.is_some() {
             self.s.callers.push(location(&f.file, c.span()));
         }
-        let result = if self.program.rules == Rules::V06 && !g.body.sig.generics.params.is_empty() {
+        let result = if self.program.rules.supports_v6() && !g.body.sig.generics.params.is_empty() {
             self.specialize(&target, g, args, c, f)
         } else {
             self.invoke(&target, g, Some(args))
@@ -603,7 +639,7 @@ impl Machine<'_> {
 // Only scalar values, unit and fully indexed fieldless enums can be copied
 // out of a sum. The canonical enum path also anchors identity for `?`.
 pub(super) fn payload(index: &Index, f: &Function, t: &Type) -> Option<String> {
-    let expanded = (index.rules == Rules::V06)
+    let expanded = (index.rules.supports_v6())
         .then(|| index.expand_type(&f.module, t))
         .flatten();
     let t = expanded.as_ref().unwrap_or(t);
@@ -615,7 +651,7 @@ pub(super) fn payload(index: &Index, f: &Function, t: &Type) -> Option<String> {
             let id = index.resolve(&f.module, &p.path).ok()?;
             if p.qself.is_none()
                 && (index.enums.contains_key(&id)
-                    || (index.rules == Rules::V06 && index.local.layouts.contains_key(&id)))
+                    || (index.rules.supports_v6() && index.local.layouts.contains_key(&id)))
             {
                 return Some(id);
             }

@@ -134,12 +134,12 @@ impl Machine<'_> {
                 }
             }
         }
-        if self.program.rules == Rules::V06 && matches!(a.left.as_ref(), Expr::Infer(_)) {
+        if self.program.rules.supports_v6() && matches!(a.left.as_ref(), Expr::Infer(_)) {
             self.discard(f, &a.right)?;
             return Ok(Val::Unit);
         }
         let value = self.eval(f, &a.right)?;
-        if self.program.rules == Rules::V06
+        if self.program.rules.supports_v6()
             && self.store_projection(f, &a.left, &value, None, a.span())?
         {
             return Ok(Val::Unit);
@@ -153,7 +153,7 @@ impl Machine<'_> {
             let Some(slot) = p.path.get_ident().and_then(|i| self.local(&i.to_string())) else {
                 return unknown(a.span(), "ASSIGN_PLACE");
             };
-            if self.program.rules == Rules::V06
+            if self.program.rules.supports_v6()
                 && (matches!(self.s.locals[slot].1, Val::Uninit | Val::Moved)
                     || matches!(
                         value,
@@ -235,7 +235,7 @@ impl Machine<'_> {
         Ok(())
     }
     pub(super) fn dispose(&mut self, v: Val, at: Span) -> Run<()> {
-        if self.program.rules == Rules::V06 {
+        if self.program.rules.supports_v6() {
             match v {
                 Val::Cursor(id) => return self.drop_cursor(id, at),
                 Val::Data(id) => return self.drop_data(id, at),
@@ -336,7 +336,7 @@ impl Machine<'_> {
         exprs: impl Iterator<Item = &'a Expr>,
     ) -> Run<Vec<Val>> {
         let mut values: Vec<_> = receiver.into_iter().collect();
-        let modern = self.program.rules == Rules::V06;
+        let modern = self.program.rules.supports_v6();
         for expr in exprs {
             if !modern
                 && values.iter().any(|v| v.id().is_some())

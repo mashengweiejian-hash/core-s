@@ -92,7 +92,7 @@ impl Pass {
 impl Index {
     pub(super) fn certify(&self, prior: &Value, r: &mut Report) -> Analysis {
         let nodes = self.nodes();
-        let public_symbols = if self.rules == Rules::V06 {
+        let public_symbols = if self.rules.supports_v6() {
             nodes
                 .iter()
                 .filter(|(_, node)| node.summary["visibility"] == "pub")

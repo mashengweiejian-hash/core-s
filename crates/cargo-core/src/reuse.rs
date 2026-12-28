@@ -230,7 +230,7 @@ impl Run {
         self.next["root"] = json!(digest(p.root.as_os_str().as_encoded_bytes()));
         let start = Instant::now();
         self.exe = image_stamp();
-        self.guard = if serving && enabled("tools") {
+        self.guard = if serving && enabled("tools") && o.bare().is_none() {
             tool_key(o, p)
         } else {
             None

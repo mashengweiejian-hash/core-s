@@ -103,7 +103,7 @@ impl Machine<'_> {
             .program
             .resolve(&f.module, &t.path)
             .map_err(|_| Signal::Stop("UNKNOWN", "UNSUPPORTED_SIGNATURE", ty.span()))?;
-        if self.program.rules == Rules::V06
+        if self.program.rules.supports_v6()
             && self.program.local.plain.contains(&target)
             && !self.program.records.contains_key(&target)
             && !self.program.enums.contains_key(&target)
@@ -168,7 +168,7 @@ impl Machine<'_> {
         }
     }
     pub(super) fn borrow_mut(&mut self, expr: &Expr) -> Run {
-        if self.program.rules == Rules::V06 {
+        if self.program.rules.supports_v6() {
             if let Some(v) = self.sequence_place(expr) {
                 return Ok(v);
             }
@@ -181,7 +181,7 @@ impl Machine<'_> {
         }
         // Promote a local scalar layout on its first explicit mutable
         // borrow. Both the caller and the callee retain the same place.
-        if self.program.rules == Rules::V06 {
+        if self.program.rules.supports_v6() {
             if let Expr::Path(p) = expr {
                 if let Some(slot) = p.path.get_ident().and_then(|i| self.local(&i.to_string())) {
                     if let Val::Plain(ty, data) = &self.s.locals[slot].1 {

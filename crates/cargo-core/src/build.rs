@@ -22,6 +22,9 @@ fn cargo(args: &[&str], o: &Options, channel: Option<&Channel>) -> Result<Output
         );
     }
     cmd.args(args).arg("--frozen");
+    if let Some(t) = o.bare().filter(|_| args[0] == "metadata") {
+        cmd.args(["--filter-platform", t]);
+    }
     if let Some(wrapper) = channel {
         wrapper.configure(&mut cmd);
     }
@@ -78,6 +81,7 @@ pub fn metadata(o: &Options) -> Result<Project> {
     Project::load(&metadata_json(o)?, o)
 }
 pub(crate) fn metadata_json(o: &Options) -> Result<Value> {
+    crate::bare::preflight(o)?;
     if o.agent_v3 {
         crate::governance::preflight()?;
     }
@@ -162,12 +166,14 @@ pub(crate) fn observed(
     r: &mut Report,
     counts: &mut Counts,
 ) -> Result<bool> {
+    crate::bare::preflight(o)?;
     let channel = Channel::open(&p.target, id)?;
     let out = cargo(
         &["check", "--lib", "--message-format=json"],
         o,
         Some(&channel),
     )?;
+    let mut roles = BTreeSet::new();
     let mut built = BTreeSet::new();
     let mut compiler_error = false;
     let mut mismatch = false;
@@ -176,6 +182,9 @@ pub(crate) fn observed(
         match event["reason"].as_str() {
             Some("compiler-message") => compiler_error |= diagnostic(p, &event, r),
             Some("compiler-artifact") => {
+                if let Some(t) = o.bare() {
+                    crate::bare::artifact(p, t, &event, &mut roles)?;
+                }
                 let id = event["package_id"].as_str().ok_or(Fault("BAD_ARTIFACT"))?;
                 let fresh = event["fresh"] == true;
                 if p.materials.contains_key(id) {
@@ -208,6 +217,17 @@ pub(crate) fn observed(
     }
     if !out.status.success() {
         return Err(Fault(check_failure(&out.stderr)));
+    }
+    if o.bare().is_some()
+        && p.units.values().any(|u| u.contract_macro)
+        && ["core_contracts", "core_spec"].iter().any(|name| {
+            !p.roles
+                .host
+                .iter()
+                .any(|(id, (n, _, _))| n == name && roles.contains(id))
+        })
+    {
+        return Err(Blocked("MISSING_HOST_ARTIFACT"));
     }
     if mismatch || built.len() != p.units.len() {
         return Err(Blocked("ARTIFACT_MISMATCH"));

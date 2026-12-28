@@ -23,7 +23,7 @@ impl Index {
     // Exact external identity, including ordinary aliases of std::env, its
     // functions and VarError. No fallback from a failed local resolution.
     pub(super) fn environment_symbol(&self, module: &str, p: &syn::Path) -> Option<&'static str> {
-        if self.rules != Rules::V06
+        if !self.rules.supports_v6()
             || self.is_core_only(module)
             || p.segments.iter().any(|s| !s.arguments.is_none())
         {

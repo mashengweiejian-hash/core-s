@@ -5,7 +5,7 @@ use syn::{Fields, PathArguments, Type};
 impl Index {
     pub(super) fn nominal_enum(&mut self, module: &str, e: &syn::ItemEnum) {
         let id = format!("{module}::{}", e.ident);
-        if self.rules == Rules::V06 {
+        if self.rules.supports_v6() {
             // Imports can refer to variants before we know their field effects.
             // A rejected declaration loses these tags at check_inventory.
             self.enums.insert(
@@ -35,7 +35,7 @@ impl Index {
 
     pub(super) fn nominal_struct(&mut self, module: &str, s: &syn::ItemStruct) {
         let id = format!("{module}::{}", s.ident);
-        if self.rules == Rules::V06 {
+        if self.rules.supports_v6() {
             self.local
                 .declarations
                 .insert(id, layout::Declaration::Struct(s.clone()));
@@ -77,7 +77,7 @@ impl Index {
         }
     }
     pub(super) fn classify_receivers(&mut self) {
-        if self.rules == Rules::V06 {
+        if self.rules.supports_v6() {
             self.bind_layouts();
             return;
         }

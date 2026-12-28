@@ -339,7 +339,7 @@ impl Machine<'_> {
         // unwinding. Approximate paths are still demoted by analyze_root.
         let unpaid = self.s.objects.iter().any(|o| {
             !o.finished
-                && (self.program.rules != Rules::V06 || !self.program.drops.contains_key(&o.ty))
+                && (!self.program.rules.supports_v6() || !self.program.drops.contains_key(&o.ty))
         });
         if self.s.no_panic || unpaid {
             return Err(Signal::Stop("PANIC", why, at));

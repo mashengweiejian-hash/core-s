@@ -111,7 +111,7 @@ impl Index {
     // follow closed paths and rebind every hop in the alias declaration scope.
     pub(super) fn impl_target(&self, module: &str, receiver: &syn::Path) -> Option<String> {
         let mut id = self.resolve(module, receiver).ok()?;
-        if self.rules != Rules::V06 {
+        if !self.rules.supports_v6() {
             return Some(id);
         }
         for _ in 0..32 {
@@ -339,6 +339,13 @@ impl Index {
                 absolute = true;
             }
         }
+        if self.rules == Rules::V08 && self.alloc.get(module) == parts.first() {
+            return match parts.get(1..)?.join("::").as_str() {
+                "vec::Vec" => Some("Vec"),
+                "boxed::Box" => Some("Box"),
+                _ => None,
+            };
+        }
         let prelude = !absolute && hops == 0;
         let name = parts.join("::");
         let name = name.as_str();
@@ -366,7 +373,7 @@ impl Index {
     }
 
     pub(super) fn field_kind(&self, module: &str, ty: &Type) -> Option<Field> {
-        if self.rules != Rules::V06 {
+        if !self.rules.supports_v6() {
             return None;
         }
         self.classify_field(module, ty, 0)
@@ -522,7 +529,7 @@ impl Index {
         module: &str,
         path: &syn::Path,
     ) -> Option<(&'static str, Option<Field>)> {
-        if self.rules != Rules::V06
+        if !self.rules.supports_v6()
             || path.segments.len() < 2
             || !path.segments.last()?.arguments.is_none()
         {
@@ -549,7 +556,7 @@ impl Index {
     }
 
     pub(super) fn empty_storage(&self, module: &str, path: &syn::Path) -> bool {
-        if self.rules != Rules::V06
+        if !self.rules.supports_v6()
             || path.segments.len() < 2
             || !path
                 .segments
@@ -571,7 +578,7 @@ impl Index {
     }
 
     pub(super) fn unbounded(&self, module: &str, path: &syn::Path) -> bool {
-        if self.rules != Rules::V06
+        if !self.rules.supports_v6()
             || path.segments.len() < 2
             || !path.segments.last().is_some_and(|s| s.ident == "Unbounded")
             || path.segments.iter().any(|s| !s.arguments.is_none())

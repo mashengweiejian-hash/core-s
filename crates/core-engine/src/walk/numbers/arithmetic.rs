@@ -100,7 +100,7 @@ impl Machine<'_> {
         if !width_ok(&a) || !width_ok(&b) {
             return unknown(at, "INTEGER_WIDTH");
         }
-        if self.program.rules == Rules::V06 {
+        if self.program.rules.supports_v6() {
             match op {
                 BinOp::Shl(_) | BinOp::Shr(_) => {
                     return self.bit_shift(&a, &b, matches!(op, BinOp::Shl(_)), at)

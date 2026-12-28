@@ -32,7 +32,7 @@ impl Machine<'_> {
         p: &ExprPath,
     ) -> Run<String> {
         let normal = self.program.call_target(&f.module, &p.path);
-        if self.program.rules != Rules::V06 {
+        if !self.program.rules.supports_v6() {
             return normal.map_err(|why| Signal::Stop("UNKNOWN", why, c.span()));
         }
         if let Ok(target) = normal {

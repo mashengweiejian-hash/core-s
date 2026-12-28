@@ -94,7 +94,7 @@ impl Machine<'_> {
     // Read only the result type here. The normal evaluator must still
     // execute eager producers and must only call lazy producers on None.
     fn produced_error(&self, f: &Function, p: &syn::ExprPath, argc: usize) -> Option<String> {
-        if self.program.rules != Rules::V06
+        if !self.program.rules.supports_v6()
             || p.qself.is_some()
             || p.path
                 .get_ident()
@@ -154,7 +154,7 @@ impl Machine<'_> {
                     .get_ident()
                     .is_some_and(|k| self.local(&k.to_string()).is_some())
                 {
-                    if self.program.rules == Rules::V06 {
+                    if self.program.rules.supports_v6() {
                         let slot = self.slot(e)?;
                         match &self.s.locals[slot].1 {
                             Val::Data(i) if !self.movable(&self.s.locals[slot].1) => {
@@ -213,7 +213,7 @@ impl Machine<'_> {
         // Only the v0.6 checked integer injection may widen a pre-built
         // Result. The source payload is validated on the Err branch.
         if source != dest
-            && (!modern || (self.program.rules != Rules::V06 && matches!(operand, Expr::Path(_))))
+            && (!modern || (!self.program.rules.supports_v6() && matches!(operand, Expr::Path(_))))
         {
             return None;
         }

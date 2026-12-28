@@ -1,0 +1,254 @@
+//! Closed cross-build profile. Keep host SDK code and target units distinct.
+use crate::{options::Options, project::Project, Error::Blocked, Result};
+use core_engine::{digest, Rules};
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    path::{Path, PathBuf},
+};
+
+pub fn supported(t: &str) -> bool {
+    matches!(t, "aarch64-unknown-none" | "x86_64-unknown-none")
+}
+
+impl Options {
+    pub fn bare(&self) -> Option<&str> {
+        self.target.as_deref().filter(|_| self.rules == Rules::V08)
+    }
+}
+
+// Check *before* Cargo sees a target-spec, wrapper or an implicit target.
+// Only the dev profile with checked arithmetic is currently modelled.
+pub fn preflight(o: &Options) -> Result<()> {
+    if o.rules != Rules::V08 {
+        return Ok(());
+    }
+    if o.bare().is_some_and(|t| !supported(t)) {
+        return Err(Blocked("UNSUPPORTED_TARGET"));
+    }
+    crate::governance::preflight()?;
+    let cwd = env::current_dir().map_err(|_| Blocked("CWD"))?;
+    let home = crate::reuse::cargo_home(&cwd).ok_or(Blocked("CARGO_HOME"))?;
+    for name in ["config", "config.toml"] {
+        let path = home.join(name);
+        if !matches!(path.symlink_metadata(), Err(e) if e.kind()==std::io::ErrorKind::NotFound) {
+            // An isolated, offline registry mirror may describe only sources.
+            // No compiler selection, target table, env or include is admitted.
+            let bad = || Blocked("UNVERIFIED_COMPILER_CONFIG");
+            let data = fs::read_to_string(&path).map_err(|_| bad())?;
+            let cfg: toml::Value = data.parse().map_err(|_| bad())?;
+            if !core_engine::source_path(&path)
+                || !cfg
+                    .as_table()
+                    .is_some_and(|m| m.keys().all(|s| s == "source"))
+            {
+                return Err(bad());
+            }
+        }
+    }
+    if o.bare().is_some()
+        && (o.release
+            || o.advisory
+            || env::vars_os().any(|(k, v)| {
+                let k = k.to_string_lossy().to_ascii_uppercase();
+                k.starts_with("CARGO_PROFILE_")
+                    || k == "CARGO_BUILD_TARGET"
+                    || (k == "RUSTFLAGS" && !v.is_empty())
+            }))
+    {
+        return Err(Blocked("UNVERIFIED_COMPILER_CONFIG"));
+    }
+    Ok(())
+}
+
+pub fn manifest(root: &Path) -> Result<()> {
+    let bad = || Blocked("UNVERIFIED_COMPILER_CONFIG");
+    let data = fs::read_to_string(root.join("Cargo.toml")).map_err(|_| bad())?;
+    let doc: toml::Value = data.parse().map_err(|_| bad())?;
+    if let Some(dev) = doc.get("profile").and_then(|p| p.get("dev")) {
+        let table = dev.as_table().ok_or_else(bad)?;
+        for (key, val) in table {
+            match key.as_str() {
+                "panic" if val.as_str() == Some("abort") => (),
+                "overflow-checks" if val.as_bool() == Some(true) => (),
+                _ => return Err(bad()),
+            }
+        }
+    }
+    Ok(())
+}
+
+pub type Pins = BTreeMap<PathBuf, String>;
+
+pub fn platform(
+    t: &str,
+    version: &str,
+    cfg: &str,
+    sysroot: &str,
+    lib: &str,
+    pins: &mut Pins,
+) -> Result<Value> {
+    let invalid = || Blocked("UNVERIFIED_TARGET");
+    let arch = t.split_once('-').ok_or_else(invalid)?.0;
+    let facts: BTreeSet<_> = cfg.lines().collect();
+    if !supported(t)
+        || !version.lines().any(|s| {
+            s.strip_prefix("release: ").is_some_and(|v| {
+                !v.contains('-')
+                    && v.split('.').count() == 3
+                    && v.split('.').all(|n| n.parse::<u32>().is_ok())
+            })
+        })
+        || !facts.contains(format!("target_arch=\"{arch}\"").as_str())
+        || ![
+            "target_pointer_width=\"64\"",
+            "target_endian=\"little\"",
+            "target_os=\"none\"",
+            "panic=\"abort\"",
+        ]
+        .iter()
+        .all(|s| facts.contains(s))
+    {
+        return Err(invalid());
+    }
+    let base = Path::new(sysroot.trim());
+    let dir = Path::new(lib.trim());
+    if !base.is_absolute()
+        || dir != base.join("lib/rustlib").join(t).join("lib")
+        || !dir.is_dir()
+        || !core_engine::source_path(dir)
+    {
+        return Err(Blocked("TARGET_COMPONENT_MISSING"));
+    }
+    let mut roles = BTreeSet::new();
+    for entry in fs::read_dir(dir).map_err(|_| invalid())? {
+        let path = entry.map_err(|_| invalid())?.path();
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(invalid)?;
+        let Some((prefix, rest)) = name.split_once('-') else {
+            continue;
+        };
+        if !matches!(prefix, "libcore" | "liballoc" | "libcompiler_builtins") {
+            continue;
+        }
+        let (id, ext) = rest.split_once('.').ok_or_else(invalid)?;
+        if id.is_empty()
+            || !id.bytes().all(|b| b.is_ascii_hexdigit())
+            || !matches!(ext, "rlib" | "rmeta")
+            || !roles.insert((prefix.to_owned(), ext.to_owned()))
+            || !core_engine::source_path(&path)
+            || !path.is_file()
+        {
+            return Err(invalid());
+        }
+        let bytes = fs::read(&path).map_err(|_| invalid())?;
+        if bytes.is_empty() {
+            return Err(invalid());
+        }
+        pins.insert(path, digest(bytes));
+    }
+    if !["libcore", "liballoc", "libcompiler_builtins"]
+        .iter()
+        .all(|name| roles.contains(&(name.to_string(), "rlib".into())))
+    {
+        return Err(Blocked("TARGET_COMPONENT_MISSING"));
+    }
+    Ok(
+        json!({"triple":t,"pointer_width":64,"endian":"little","panic":"abort","overflow_checks":true,
+        "profile":"dev","cfg":facts,"sysroot":digest(base.as_os_str().as_encoded_bytes()),
+        "libraries":digest(json!(pins).to_string())}),
+    )
+}
+
+#[derive(Default)]
+pub struct Graph {
+    // Package ID -> (target name, source, Cargo target kind). These are
+    // identity checks, independent of the output directory naming scheme.
+    pub host: BTreeMap<String, (String, PathBuf, String)>,
+}
+
+impl Graph {
+    pub fn add(&mut self, id: &str, p: &Value) -> Result<()> {
+        if !matches!(p["name"].as_str(), Some("core-contracts" | "core-spec"))
+            && !crate::trust::registry(p)
+        {
+            return Err(Blocked("UNVERIFIED_HOST_DEPENDENCY"));
+        }
+        let bad = || Blocked("HOST_GRAPH");
+        let expected = if p["name"] == "core-contracts" {
+            "proc-macro"
+        } else {
+            "lib"
+        };
+        let mut libs = p["targets"]
+            .as_array()
+            .ok_or_else(bad)?
+            .iter()
+            .filter(|a| a["kind"][0] == expected);
+        let lib = libs.next().ok_or_else(bad)?;
+        if libs.next().is_some() {
+            return Err(bad());
+        }
+        self.host.insert(
+            id.to_owned(),
+            (
+                lib["name"].as_str().ok_or_else(bad)?.to_owned(),
+                lib["src_path"].as_str().ok_or_else(bad)?.into(),
+                expected.into(),
+            ),
+        );
+        Ok(())
+    }
+}
+
+pub fn artifact(p: &Project, t: &str, event: &Value, seen: &mut BTreeSet<String>) -> Result<()> {
+    let bad = || Blocked("ARTIFACT_MISMATCH");
+    let id = event["package_id"].as_str().ok_or_else(bad)?;
+    let a = &event["target"];
+    let target = p.units.contains_key(id);
+    let base = if target {
+        p.target.join(t)
+    } else {
+        p.target.clone()
+    }
+    .join("debug");
+    let kind = a["kind"][0].as_str().ok_or_else(bad)?;
+    let mut script = false;
+    if !target {
+        let (name, src, role) = p.roles.host.get(id).ok_or_else(bad)?;
+        script = kind == "custom-build"
+            && matches!(
+                name.as_str(),
+                "proc_macro2" | "quote" | "syn" | "unicode_ident"
+            );
+        if !script
+            && (a["name"] != *name
+                || kind != role
+                || !crate::paths::source(a["src_path"].as_str(), src))
+        {
+            return Err(bad());
+        }
+    }
+    let files = event["filenames"].as_array().ok_or_else(bad)?;
+    if files.is_empty() || (!script && !seen.insert(id.into())) {
+        return Err(bad());
+    }
+    for file in files {
+        let path = Path::new(file.as_str().ok_or_else(bad)?);
+        if !crate::paths::inside(path, &base) || !path.is_file() || !core_engine::source_path(path)
+        {
+            return Err(bad());
+        }
+    }
+    if target
+        && !files
+            .iter()
+            .any(|f| f.as_str().is_some_and(|s| s.ends_with(".rmeta")))
+    {
+        return Err(bad());
+    }
+    Ok(())
+}

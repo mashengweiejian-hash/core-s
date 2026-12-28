@@ -67,6 +67,20 @@ impl Folder {
         )
     }
 
+    fn bind(&self, peer: &Peer, body: &mut Value) {
+        if let Some(ws) = self.key.as_ref().and_then(|k| peer.session.spaces.get(k)) {
+            if let Some(t) = ws.scope.get("target") {
+                body["target"] = t.clone();
+                body["rules"] = ws.scope["rules"].clone();
+                if !body["snapshot"].is_null() {
+                    if let Some(view) = &ws.current {
+                        body["platform"] = view.data["report"]["platform"].clone();
+                    }
+                }
+            }
+        }
+    }
+
     fn status(
         &self,
         peer: &mut Peer,
@@ -79,6 +93,7 @@ impl Folder {
         if let Some(revision) = self.client_revision {
             body["coreRevision"] = json!(revision);
         }
+        self.bind(peer, &mut body);
         peer.notify("core/status", body)
     }
 
@@ -94,6 +109,7 @@ impl Folder {
         if let Some(d) = location::path(uri).and_then(|p| self.docs.get(&p)) {
             body["version"] = json!(d.version)
         }
+        self.bind(peer, &mut body["core"]);
         peer.notify("textDocument/publishDiagnostics", body)
     }
 
@@ -118,10 +134,15 @@ impl Folder {
         self.status(peer, "RESTRICTED", Value::Null, json!([]))
     }
 
-    pub(super) fn grant(&mut self, peer: &mut Peer) -> io::Result<()> {
+    pub(super) fn grant(&mut self, peer: &mut Peer, target: Option<&str>) -> io::Result<()> {
         self.challenge = None;
         if allowed(&self.root) {
-            if let Ok(open) = peer.session.open(&json!({"root":self.root,"trusted":true})) {
+            let mut params = json!({"root":self.root,"trusted":true});
+            if let Some(t) = target {
+                params["target"] = json!(t);
+                params["rules"] = json!("v0.8");
+            }
+            if let Ok(open) = peer.session.open(&params) {
                 let key = open["scope"]["workspace"].as_str().unwrap().to_owned();
                 peer.session.spaces.get_mut(&key).unwrap().scope["editor"] = json!(true);
                 self.key = Some(key);

@@ -86,6 +86,13 @@ impl Index {
             return Err("NO_STD_PATH");
         }
         if self.rules.supports_v3() && !deps.contains_key(&parts[0]) {
+            if self.rules == super::Rules::V08 {
+                match parts.join("::").trim_start_matches("::") {
+                    "core::cmp::min" => return Ok("::core::cmp::min".into()),
+                    "core::mem::size_of" => return Ok("::core::mem::size_of".into()),
+                    _ => (),
+                }
+            }
             if let Some(key) = standard(&parts) {
                 return Ok(key.into());
             }
@@ -115,7 +122,7 @@ impl Index {
             parent.into()
         } else if let Some(dep) = deps.get(name) {
             dep.clone()
-        } else if imported && !(self.rules == super::Rules::V06 && scope.locals.contains(name)) {
+        } else if imported && !(self.rules.supports_v6() && scope.locals.contains(name)) {
             return Err("UNSUPPORTED_IMPORT_CHAIN");
         } else if scope.locals.contains(name) {
             i = 0;

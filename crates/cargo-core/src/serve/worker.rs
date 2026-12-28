@@ -17,7 +17,13 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
         return ExitCode::from(3);
     };
     let editor = args.get(2).is_some_and(|a| a == "--editor");
-    if args.len() != 2 + usize::from(editor) {
+    let pos = 2 + usize::from(editor);
+    let target = args.get(pos).cloned();
+    if args.len() != pos + usize::from(target.is_some())
+        || target.as_deref().is_some_and(|t| {
+            args.get(1).map(String::as_str) != Some("v0.8") || !crate::bare::supported(t)
+        })
+    {
         return ExitCode::from(3);
     }
     let Some(rules) = Rules::parse(&args[1]) else {
@@ -27,6 +33,7 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
         command: "check".into(),
         json: true,
         rules,
+        target,
         ..Options::default()
     };
     let mut job = Session {
@@ -52,7 +59,11 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
     let measure = crate::reuse::measuring().then(|| job.run.summary(&job));
     let symbols = job.report.diagnostic_index.take();
     let (code, mut report) = job.report.finish(&job.id);
-    if rules == Rules::V06 {
+    if o.bare().is_some() {
+        report["platform"] = job.platform;
+        report["l2"] = json!({"status":"NOT_RUN","reason":"CROSS_TARGET","executed":false});
+    }
+    if rules.supports_v6() {
         report["rules"] = json!(rules.name())
     }
     let db = if code == 0 {
@@ -85,6 +96,9 @@ pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
         }
         cmd.arg("--editor").env("CARGO_NET_OFFLINE", "true");
     }
+    if let Some(t) = scope.get("target") {
+        cmd.arg(t.as_str().ok_or(FAILED)?);
+    }
     let start = std::time::Instant::now();
     let output = process::capture(&mut cmd, stop, prior).map_err(|_| FAILED)?;
     let process_ns = start.elapsed().as_nanos() as u64;
@@ -104,7 +118,9 @@ pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
         || !report["snapshot"]
             .as_str()
             .is_some_and(|s| s.starts_with("s_") && s.len() == 66)
-        || (scope["rules"] == "v0.6" && report["rules"] != "v0.6")
+        || (matches!(scope["rules"].as_str(), Some("v0.6" | "v0.8"))
+            && report["rules"] != scope["rules"])
+        || scope["target"] != report["platform"]["triple"]
         || code > 2
         || (code == 0 && !doc["database"]["symbols"].is_object())
     {

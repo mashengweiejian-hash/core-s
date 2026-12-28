@@ -35,7 +35,7 @@ impl Machine<'_> {
     }
     pub(super) fn borrow_view(&mut self, f: &Function, e: &Expr) -> Run {
         let expr = e;
-        if self.program.rules == Rules::V06 {
+        if self.program.rules.supports_v6() {
             if let Expr::Index(i) = e {
                 if let Some(v) = self.sequence_place(&i.expr) {
                     if let Some(slice) = self.nested_slice(f, &v, i)? {

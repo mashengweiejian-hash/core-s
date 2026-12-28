@@ -112,6 +112,8 @@ struct Scope {
 }
 #[derive(Default)]
 struct Index {
+    target: Option<String>,
+    alloc: BTreeMap<String, String>,
     exports: imports::Exports,
     dispatch: dispatch::Dispatch,
     local: local::Local,
@@ -182,7 +184,31 @@ pub fn check_with_operations(
     advice: Option<Advice>,
     report: &mut Report,
 ) -> Analysis {
+    check_for_build(root, units, sources, prior, (rules, None), advice, report)
+}
+
+/// Use the selected, compiled target. No host cfg is substituted for a missing target.
+pub fn check_for_build(
+    root: &Path,
+    units: Vec<Unit>,
+    sources: &BTreeMap<PathBuf, String>,
+    prior: &Value,
+    (rules, target): (Rules, Option<&str>),
+    advice: Option<Advice>,
+    report: &mut Report,
+) -> Analysis {
+    if let Some(t) = target {
+        if rules != Rules::V08
+            || !matches!(t, "aarch64-unknown-none" | "x86_64-unknown-none")
+            || usize::BITS != 64
+            || !cfg!(target_endian = "little")
+        {
+            report.block("UNSUPPORTED_TARGET_LAYOUT");
+            return Analysis::default();
+        }
+    }
     let mut index = Index {
+        target: target.map(str::to_owned),
         rules,
         ..Index::default()
     };

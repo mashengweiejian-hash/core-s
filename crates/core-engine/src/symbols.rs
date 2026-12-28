@@ -174,7 +174,7 @@ impl Index {
         };
         // A dot call has no trait path in its AST. Even an otherwise empty
         // module can change its target by replacing a single import.
-        let types = if self.rules == Rules::V06 {
+        let types = if self.rules.supports_v6() {
             let scopes: Vec<_> = self
                 .scopes
                 .iter()
@@ -212,7 +212,7 @@ impl Index {
             let mut bind = Bindings {
                 index: self,
                 module: &f.module,
-                plain_scope: self.rules == Rules::V06
+                plain_scope: self.rules.supports_v6()
                     && f.body.sig.generics.params.is_empty()
                     && inventory::plain_block(&f.body.block),
                 names: Vec::new(),
@@ -240,7 +240,7 @@ impl Index {
             let signature = sig.to_token_stream().to_string();
             let mut visibility = f.body.vis.to_token_stream().to_string();
             // A pub item in a private module is not public at this path.
-            if self.rules == Rules::V06
+            if self.rules.supports_v6()
                 && visibility == "pub"
                 && self.private_modules.iter().any(|m| {
                     id.strip_prefix(m)

@@ -115,6 +115,7 @@ pub fn stamp(root: &Path, stop: &AtomicBool) -> Result<String, i32> {
 
 pub(crate) fn pins(project: &Project, s: &Snapshot) -> crate::Result<Value> {
     let mut files = s.sources.clone();
+    files.extend(s.libs.clone());
     for path in &project.pinned {
         let hash = file(path).map_err(|_| crate::Error::Blocked("STALE"))?;
         files.insert(path.clone(), hash);

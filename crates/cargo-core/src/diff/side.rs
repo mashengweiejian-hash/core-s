@@ -125,7 +125,7 @@ fn seal(
             json!({"scope":scope,"package_id":pkg,"features":u.features}),
         );
     }
-    let containers = s.binding["tools"]["rules"] == "v0.6";
+    let containers = matches!(s.binding["tools"]["rules"].as_str(), Some("v0.6" | "v0.8"));
     for (id, r) in db["symbols"].as_object().ok_or(Fault("MISSING_SYMBOLS"))? {
         // A qualified impl is indexed as <unit::Type as unit::Trait>::method.
         let owner = if containers {
@@ -185,8 +185,12 @@ fn seal(
     }
     let inactive =
         serde_json::from_value(db["inactive"].clone()).map_err(|_| Fault("INVENTORY_FORMAT"))?;
-    let meta = json!({"commit":commit,"snapshot":s.id,"lock":s.binding["lock"],"tools":s.binding["tools"],"config":s.binding["config"],
+    let mut meta = json!({"commit":commit,"snapshot":s.id,"lock":s.binding["lock"],"tools":s.binding["tools"],"config":s.binding["config"],
         "coverage":coverage,"units":packages,"diagnostics":diagnostics,"graph_complete":!gaps.contains("INCOMPLETE_GRAPH")});
+    if s.binding["tools"].get("platform").is_some() {
+        meta["graph"] = s.binding["graph"].clone();
+        meta["l2"] = json!({"executed":false});
+    }
     Ok(Side {
         meta,
         symbols,
@@ -266,12 +270,12 @@ impl Copy {
                 }
                 Err(e) => return Err(e),
             }
-            let analysis = core_engine::check_with_operations(
+            let analysis = core_engine::check_for_build(
                 &p.root,
                 p.units.values().cloned().collect(),
                 &s.sources,
                 &Value::Null,
-                o.rules,
+                (o.rules, o.bare()),
                 Some(Advice::Diff(s.binding["governance"]["entries"].clone())),
                 &mut report,
             );

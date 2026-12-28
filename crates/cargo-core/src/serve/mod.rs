@@ -269,7 +269,10 @@ impl<W: Write> Service<W> {
     }
 
     fn open(&mut self, p: &Value) -> Reply {
-        if !fields(p, &["root", "rules", "build", "trusted", "policy"]) {
+        if !fields(
+            p,
+            &["root", "rules", "build", "trusted", "policy", "target"],
+        ) {
             return Err(INVALID);
         }
         if p["trusted"] != true
@@ -283,6 +286,11 @@ impl<W: Write> Service<W> {
             Some(r) => r.as_str().ok_or(INVALID)?,
         };
         core_engine::Rules::parse(rule).ok_or(INVALID)?;
+        if p.get("target").is_some()
+            && (rule != "v0.8" || !p["target"].as_str().is_some_and(crate::bare::supported))
+        {
+            return Err(INVALID);
+        }
         let root = Path::new(p["root"].as_str().ok_or(INVALID)?);
         if !inputs::root_ok(root)
             || self
@@ -297,8 +305,11 @@ impl<W: Write> Service<W> {
         }
         self.next += 1;
         let key = format!("{}-w{}", self.epoch, self.next);
-        let scope = json!({"epoch":self.epoch,"workspace":key,"root":root,"policy":"local","trusted":true,
+        let mut scope = json!({"epoch":self.epoch,"workspace":key,"root":root,"policy":"local","trusted":true,
             "rules":rule,"build":"workspace","generation":0,"documents":{}});
+        if let Some(t) = p.get("target") {
+            scope["target"] = t.clone();
+        }
         self.spaces.insert(
             key,
             Workspace {
@@ -373,7 +384,11 @@ impl<W: Write> Service<W> {
                 return Ok(None);
             }
             "invalidate" => {
-                if !fields(p, &["scope", "saved", "documents"]) {
+                if !fields(p, &["scope", "saved", "documents", "target"])
+                    || (p.get("target").is_some()
+                        && (ws.scope["rules"] != "v0.8"
+                            || !p["target"].as_str().is_some_and(crate::bare::supported)))
+                {
                     return Err(INVALID);
                 }
                 let saved = p["saved"].as_bool().ok_or(INVALID)?;
@@ -386,6 +401,10 @@ impl<W: Write> Service<W> {
                     return Err(INVALID);
                 }
                 revoke(&mut self.out, &mut self.stats, ws, None, STALE)?;
+                if let Some(target) = p.get("target") {
+                    ws.scope["target"] = target.clone();
+                    ws.probes = Value::Null;
+                }
                 ws.saved = saved;
                 ws.scope["generation"] = json!(ws.scope["generation"].as_u64().unwrap() + 1);
                 ws.scope["documents"] = p["documents"].clone();

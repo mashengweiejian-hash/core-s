@@ -110,9 +110,16 @@ impl Editor {
         };
         // Only the reply to this server's outstanding, one-shot root challenge.
         if fields(v, &["jsonrpc", "id", "result"])
-            && v["result"] == json!({"uri":folder.uri,"trusted":true})
+            && (v["result"] == json!({"uri":folder.uri,"trusted":true})
+                || (fields(&v["result"], &["uri", "trusted", "rules", "target"])
+                    && v["result"]["uri"] == folder.uri
+                    && v["result"]["trusted"] == true
+                    && v["result"]["rules"] == "v0.8"
+                    && v["result"]["target"]
+                        .as_str()
+                        .is_some_and(crate::bare::supported)))
         {
-            folder.grant(&mut self.peer)
+            folder.grant(&mut self.peer, v["result"]["target"].as_str())
         } else {
             folder.restrict(&mut self.peer)
         }

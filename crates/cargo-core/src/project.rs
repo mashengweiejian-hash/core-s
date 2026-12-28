@@ -9,6 +9,7 @@ use std::{
 use Error::{Blocked, Fault};
 
 pub struct Project {
+    pub roles: crate::bare::Graph,
     pub policy: Option<crate::governance::Policy>,
     pub root: PathBuf,
     pub materials: BTreeMap<String, PathBuf>,
@@ -39,6 +40,13 @@ impl Project {
     pub fn load(m: &Value, o: &Options) -> Result<Self> {
         let root = PathBuf::from(text(&m["workspace_root"])?);
         let members = array(&m["workspace_members"])?;
+        let mut roles = crate::bare::Graph::default();
+        if o.bare().is_some() {
+            crate::bare::manifest(&root)?;
+            if !m["metadata"]["core"]["trusted_boundary"].is_null() {
+                return Err(Blocked("UNBOUND_TARGET_POLICY"));
+            }
+        }
         let proposed = &m["metadata"]["core"]["trusted_boundary"];
         let declared = &m["metadata"]["core"]["l2_bindings"];
         if !o.agent_v3
@@ -75,6 +83,9 @@ impl Project {
                     .parent()
                     .ok_or(Fault("BAD_MANIFEST"))?;
                 materials.insert(id.to_owned(), dir.to_owned());
+                if o.bare().is_some() {
+                    roles.add(id, package)?;
+                }
             }
             if crate::trust::registry(package) {
                 trusted.insert(id, text(&package["name"])?);
@@ -96,6 +107,9 @@ impl Project {
             let dir = manifest.parent().ok_or(Fault("BAD_MANIFEST"))?;
             if dir.join("tests").is_dir() {
                 extra.insert(dir.join("tests"));
+            }
+            if o.bare().is_some() && targets.iter().any(|t| t["kind"][0] == "bin") {
+                return Err(Blocked("UNCOVERED_BOOT_ENTRY"));
             }
             if package["metadata"]["core"]["role"] == "cli"
                 && targets.len() == 1
@@ -126,6 +140,7 @@ impl Project {
             let name = text(&t["name"])?.to_owned();
             let src = crate::paths::anchor(Path::new(text(&t["src_path"])?), &root);
             if !names.insert(name.clone())
+                || (o.rules == core_engine::Rules::V08 && name == "alloc")
                 || matches!(name.as_str(), "core" | "std" | "core_contracts")
                 || !src.starts_with(&root)
                 || !core_engine::source_path(&src)
@@ -200,7 +215,7 @@ impl Project {
                 let to = text(&edge["pkg"])?;
                 if !array(&edge["dep_kinds"])?
                     .iter()
-                    .any(|k| k["kind"].is_null() && k["target"].is_null())
+                    .any(|k| k["kind"].is_null() && (k["target"].is_null() || o.bare().is_some()))
                 {
                     return Err(Blocked("CONDITIONAL_DEPENDENCY"));
                 }
@@ -244,6 +259,7 @@ impl Project {
                         .clone()
                 };
                 if matches!(alias, "std" | "core" | "core_contracts")
+                    || (o.rules == core_engine::Rules::V08 && alias == "alloc")
                     || units
                         .get_mut(id)
                         .unwrap()
@@ -285,6 +301,7 @@ impl Project {
             units.retain(|_, u| keep.contains(&u.name));
         }
         Ok(Self {
+            roles,
             policy,
             bindings,
             materials,

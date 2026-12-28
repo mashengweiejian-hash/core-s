@@ -27,7 +27,7 @@ impl Machine<'_> {
         // Item scope covers the whole block, even uses before the declaration.
         for s in &b.stmts {
             let Stmt::Item(item) = s else { continue };
-            if self.program.rules == Rules::V06 {
+            if self.program.rules.supports_v6() {
                 if let syn::Item::Const(c) = item {
                     // A block item can shadow an imported constant before
                     // its textual declaration. Never use the imported value
@@ -83,7 +83,7 @@ impl Machine<'_> {
 
     fn statement(&mut self, f: &Function, s: &Stmt, last: bool) -> Run<Option<Val>> {
         match s {
-            Stmt::Item(syn::Item::Const(_)) if self.program.rules == Rules::V06 => (),
+            Stmt::Item(syn::Item::Const(_)) if self.program.rules.supports_v6() => (),
             Stmt::Local(l) if l.attrs.is_empty() => {
                 let pat = if let Pat::Type(t) = &l.pat {
                     &*t.pat
@@ -91,7 +91,7 @@ impl Machine<'_> {
                     &l.pat
                 };
                 let Some(init) = &l.init else {
-                    if self.program.rules == Rules::V06 {
+                    if self.program.rules.supports_v6() {
                         if let Pat::Ident(p) = pat {
                             if p.by_ref.is_none() && p.subpat.is_none() {
                                 self.s.locals.push((p.ident.to_string(), Val::Uninit));
@@ -101,7 +101,7 @@ impl Machine<'_> {
                     }
                     return unknown(l.span(), "UNINITIALIZED");
                 };
-                if self.program.rules == Rules::V06
+                if self.program.rules.supports_v6()
                     && matches!(pat, Pat::Wild(_))
                     && init.diverge.is_none()
                 {
@@ -129,7 +129,7 @@ impl Machine<'_> {
                 }
                 let (p, v) = if let Pat::Type(t) = &l.pat {
                     let mut v = v;
-                    if self.program.rules == Rules::V06 {
+                    if self.program.rules.supports_v6() {
                         self.check_argument(f, &t.ty, &mut v, t.span())?;
                     }
                     let v = if let (Val::Int(num), Type::Path(ty)) = (
@@ -161,7 +161,7 @@ impl Machine<'_> {
                         }
                         self.s.locals.push((name, v));
                     }
-                    Pat::TupleStruct(t) if self.program.rules == Rules::V06 => {
+                    Pat::TupleStruct(t) if self.program.rules.supports_v6() => {
                         self.bind_copy_tuple(f, t, v)?;
                     }
                     Pat::Wild(_) => self.dispose(v, l.span())?,
@@ -223,7 +223,7 @@ impl Machine<'_> {
         }
     }
     fn pattern(&mut self, f: &Function, p: &Pat, v: &Val) -> Run<bool> {
-        if self.program.rules == Rules::V06 && self.movable(v) {
+        if self.program.rules.supports_v6() && self.movable(v) {
             return unknown(p.span(), "OWNED_PATTERN");
         }
         if self.program.rules.supports_v3() {
@@ -298,7 +298,7 @@ impl Machine<'_> {
             return self.variant_match(f, e, id);
         }
         let value = match &*e.expr {
-            Expr::Tuple(pair) if self.program.rules == Rules::V06 && pair.elems.len() == 2 => {
+            Expr::Tuple(pair) if self.program.rules.supports_v6() && pair.elems.len() == 2 => {
                 self.environment_pair(f, pair)?
             }
             _ => self.eval(f, &e.expr)?,
@@ -309,7 +309,7 @@ impl Machine<'_> {
             }
             return self.variant_match(f, e, id);
         }
-        if self.program.rules == Rules::V06 && matches!(value, Val::Sum(..)) && self.movable(&value)
+        if self.program.rules.supports_v6() && matches!(value, Val::Sum(..)) && self.movable(&value)
         {
             return unknown(e.span(), "OWNED_PATTERN");
         }

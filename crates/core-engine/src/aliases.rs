@@ -5,7 +5,7 @@ use syn::{Expr, Lit, Type};
 
 impl Index {
     pub(super) fn bind_aliases(&mut self) {
-        if self.rules == Rules::V06 {
+        if self.rules.supports_v6() {
             self.resolve_dimensions();
         }
         for (id, (module, ty)) in &self.local.aliases {
@@ -16,7 +16,7 @@ impl Index {
         }
     }
     pub(super) fn expand_type(&self, module: &str, ty: &Type) -> Option<Type> {
-        if self.local.aliases.is_empty() && self.rules != Rules::V06 {
+        if self.local.aliases.is_empty() && !self.rules.supports_v6() {
             return None;
         }
         self.closed_type(module, ty, 0)
@@ -97,17 +97,17 @@ impl Index {
                 }
                 self.closed_type(scope, inner, depth + 1)
             }
-            Type::Reference(t) if t.mutability.is_none() || self.rules == Rules::V06 => {
+            Type::Reference(t) if t.mutability.is_none() || self.rules.supports_v6() => {
                 let mut r = t.clone();
                 *r.elem = self.closed_type(module, &t.elem, depth + 1)?;
                 Some(Type::Reference(r))
             }
             Type::Array(a)
-                if self.rules == Rules::V06
+                if self.rules.supports_v6()
                     || matches!(&a.len,Expr::Lit(l) if matches!(l.lit,Lit::Int(_))) =>
             {
                 let mut r = a.clone();
-                if self.rules == Rules::V06 {
+                if self.rules.supports_v6() {
                     let n = self.dimension(module, &a.len, 0)?;
                     r.len = syn::parse_quote!(#n);
                 }

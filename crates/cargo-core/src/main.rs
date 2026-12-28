@@ -1,4 +1,5 @@
 mod agent;
+mod bare;
 mod binding;
 mod build;
 mod diff;
@@ -30,6 +31,7 @@ type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Default)]
 struct Session {
+    platform: Value,
     serving: bool,
     run: reuse::Run,
     pins: Value,
@@ -49,6 +51,21 @@ impl Session {
         self.run.bind(o, &p, self.serving);
         let tools = snapshot::Toolchain::observed(o, &mut self.run)?;
         let s = p.snapshot(&tools)?;
+        if o.bare().is_some() {
+            self.platform = s.binding["tools"]["platform"].clone();
+            self.platform["graph"] = json!(p.graph);
+            self.platform["host_sdk"] = json!(p
+                .roles
+                .host
+                .values()
+                .map(|(name, _, _)| name)
+                .collect::<std::collections::BTreeSet<_>>());
+            self.platform["libraries_checked"] = json!(p
+                .units
+                .values()
+                .map(|unit| &unit.name)
+                .collect::<std::collections::BTreeSet<_>>());
+        }
         if self.serving {
             self.pins = serve::inputs::pins(&p, &s)?;
         }
@@ -63,12 +80,12 @@ impl Session {
         };
         let r = &mut self.report;
         if self.run.compile(|| build::check(&p, o, &s.id, r))? {
-            self.analysis = core_engine::check_with_operations(
+            self.analysis = core_engine::check_for_build(
                 &p.root,
                 p.units.values().cloned().collect(),
                 &s.sources,
                 &prior["database"],
-                o.rules,
+                (o.rules, o.bare()),
                 if o.agent_v3 {
                     {
                         let rows = s.binding["governance"]["entries"].clone();
@@ -99,13 +116,18 @@ impl Session {
                 return Err(e);
             }
         }
-        if (!o.agent_v3 || o.command == "check") && o.rules.supports_v2() {
+        if o.bare().is_none() && (!o.agent_v3 || o.command == "check") && o.rules.supports_v2() {
             self.preview = preview::verify(&p, o, &s, &tools, r, &mut self.analysis);
         }
         if self.serving {
             serve::barrier("snapshot", None);
         }
         let end = self.run.metadata(o).map_err(|_| Error::Blocked("STALE"))?;
+        let tools = if o.bare().is_some() {
+            snapshot::Toolchain::detect(o).map_err(|_| Error::Blocked("STALE"))?
+        } else {
+            tools
+        };
         if end.target != p.target
             || end
                 .snapshot(&tools)
@@ -139,6 +161,14 @@ impl Session {
             }
         }
         if success && matches!(o.command.as_str(), "verify" | "replay") {
+            if o.bare().is_some() {
+                self.level_two = Some(l2::Outcome {
+                    code: 2,
+                    status: "UNKNOWN",
+                    data: json!({"status":"NOT_RUN","reason":"CROSS_TARGET","executed":false}),
+                });
+                return Ok(());
+            }
             let outcome = l2::evaluate(o, &p, &s, &a.database);
             let after = build::metadata(o).map_err(|_| Error::Blocked("STALE"))?;
             if after.target != p.target
@@ -194,7 +224,7 @@ fn main() -> ExitCode {
     }
     if argv.len() == 1 && matches!(argv[0].as_str(), "--version" | "-V") {
         println!(
-            "cargo-core {} (rules v0.6 default, v0.1, v0.2, v0.3, v0.4 and v0.5 opt-in)",
+            "cargo-core {} (rules v0.6 default, v0.1, v0.2, v0.3, v0.4, v0.5 and v0.8 opt-in)",
             env!("CARGO_PKG_VERSION")
         );
         return ExitCode::SUCCESS;
@@ -241,8 +271,12 @@ fn main() -> ExitCode {
         body["schema"] = json!("core.agent.v2");
     }
     // Parse failures have no rule identity, even when the fallback defaults to v0.6.
-    if parsed && o.rules == core_engine::Rules::V06 {
+    if parsed && o.rules.supports_v6() {
         body["rules"] = json!(o.rules.name());
+    }
+    if o.bare().is_some() && !job.stale {
+        body["platform"] = job.platform;
+        body["l2"] = json!({"status":"NOT_RUN","reason":"CROSS_TARGET","executed":false});
     }
     if o.public_scope {
         body["public_symbols"] = json!(job.analysis.public_symbols);
@@ -273,6 +307,9 @@ fn main() -> ExitCode {
                 code = 3;
                 body["status"] = json!("ERROR");
             }
+        }
+        if o.bare().is_some() {
+            body["l2"]["executed"] = json!(false);
         }
     } else if let Some(name) = o.symbol.filter(|_| code == 0) {
         code = agent::answer(

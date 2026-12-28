@@ -8,6 +8,7 @@ pub enum Rules {
     V05,
     #[default]
     V06,
+    V08,
 }
 
 impl Rules {
@@ -19,6 +20,7 @@ impl Rules {
             "v0.4" => Some(Self::V04),
             "v0.5" => Some(Self::V05),
             "v0.6" => Some(Self::V06),
+            "v0.8" => Some(Self::V08),
             _ => None,
         }
     }
@@ -30,6 +32,7 @@ impl Rules {
             Self::V04 => "v0.4",
             Self::V05 => "v0.5",
             Self::V06 => "v0.6",
+            Self::V08 => "v0.8",
         }
     }
     // Resource advice and entry bindings are available from v0.2 onward.
@@ -47,7 +50,11 @@ impl Rules {
 
     /// Shared syntax and capabilities only. Evidence keys must use the exact name.
     pub fn supports_v5(self) -> bool {
-        matches!(self, Self::V05 | Self::V06)
+        self == Self::V05 || self.supports_v6()
+    }
+
+    pub fn supports_v6(self) -> bool {
+        matches!(self, Self::V06 | Self::V08)
     }
 }
 
@@ -64,6 +71,7 @@ mod tests {
             Rules::V04,
             Rules::V05,
             Rules::V06,
+            Rules::V08,
         ] {
             assert_eq!(Rules::parse(version.name()), Some(version));
         }

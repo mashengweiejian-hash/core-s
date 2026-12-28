@@ -68,7 +68,7 @@ impl Machine<'_> {
         let Val::Sum(tag, inner) = receiver else {
             return unknown(at, "SUM_RECEIVER");
         };
-        if self.program.rules == Rules::V06 && self.movable(&inner) {
+        if self.program.rules.supports_v6() && self.movable(&inner) {
             return unknown(at, "OWNED_SUM");
         }
         let arg = &m.args[0];
@@ -76,7 +76,7 @@ impl Machine<'_> {
         let apply = match (op.as_str(), tag) {
             ("ok_or", "Some" | "None") => {
                 let alt = self.eval(f, arg)?;
-                let copy_error = self.program.rules == Rules::V06
+                let copy_error = self.program.rules.supports_v6()
                     && (matches!(&alt,Val::Data(_) if !self.movable(&alt))
                         || matches!(&alt, Val::Tag(..)));
                 if !copy_error && !matches!(alt, Val::Bool(_) | Val::Int(_) | Val::Unit) {
@@ -108,7 +108,7 @@ impl Machine<'_> {
                     return unknown(at, "CLOSURE_SIGNATURE");
                 }
                 let mut uses = Uses {
-                    modern: self.program.rules == Rules::V06,
+                    modern: self.program.rules.supports_v6(),
                     ..Uses::default()
                 };
                 uses.visit_expr(&cl.body);

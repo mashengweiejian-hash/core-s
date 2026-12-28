@@ -164,7 +164,7 @@ impl Index {
     // The declaration pass reserves std, core and primitive spellings.
     // Reject ambiguous paths, local prefixes and Cargo replacements here too.
     fn float_path(&self, module: &str, path: &syn::Path) -> Option<String> {
-        if self.rules != Rules::V06 || path.segments.iter().any(|s| !s.arguments.is_none()) {
+        if !self.rules.supports_v6() || path.segments.iter().any(|s| !s.arguments.is_none()) {
             return None;
         }
         let scope = &self.scopes[module];
