@@ -106,6 +106,8 @@ fn constant_cfg(a: &Attribute) -> bool {
 #[derive(Default)]
 pub(super) struct Inspect {
     pub unsafe_inventory: bool,
+    pub inline_asm: bool,
+    allow_literal_asm: bool,
     pub nested: usize,
     function_body: bool,
     local_import: bool,
@@ -176,6 +178,21 @@ impl<'ast> Visit<'ast> for Inspect {
             self.unsafe_inventory = true;
             return;
         }
+        // A qualified builtin with literal templates cannot introduce Rust
+        // declarations. Keep the caller opaque, without hiding sibling roots.
+        let path = &m.path.segments;
+        if self.allow_literal_asm
+            && self.function_body
+            && path.len() == 3
+            && (path[0].ident == "core" || path[0].ident == "std")
+            && path[1].ident == "arch"
+            && path[2].ident == "asm"
+            && m.parse_body_with(Punctuated::<syn::LitStr, Token![,]>::parse_terminated)
+                .is_ok_and(|args| !args.is_empty())
+        {
+            self.inline_asm = true;
+            return;
+        }
         // Only expression macros whose arguments cannot declare new module items.
         let Some(id) = m.path.get_ident() else {
             self.unsafe_inventory = true;
@@ -218,8 +235,12 @@ fn opaque_tokens(tokens: proc_macro2::TokenStream) -> bool {
     })
 }
 
-pub(super) fn inspect(item: &syn::Item, static_binding: bool) -> Inspect {
-    let mut v = Inspect::default();
+pub(super) fn inspect(item: &syn::Item, rules: crate::Rules) -> Inspect {
+    let static_binding = rules.supports_v6();
+    let mut v = Inspect {
+        allow_literal_asm: rules == crate::Rules::V08 && matches!(item, syn::Item::Fn(_)),
+        ..Inspect::default()
+    };
     match item {
         syn::Item::Fn(f) => {
             v.visit_signature(&f.sig);

@@ -21,6 +21,7 @@ pub(super) struct Local {
     pub no_std: BTreeSet<String>,
     pub types: BTreeSet<String>,
     pub skipped: BTreeSet<String>,
+    raw_effects: BTreeSet<String>,
     pub blocked: BTreeMap<String, &'static str>,
 }
 impl Index {
@@ -37,7 +38,7 @@ impl Index {
         id: Option<&syn::Ident>,
         r: &mut Report,
     ) {
-        let inspected = audit::inspect(item, self.rules.supports_v6());
+        let inspected = audit::inspect(item, self.rules);
         if inspected.unsafe_inventory {
             r.issue(
                 "UNKNOWN",
@@ -49,6 +50,9 @@ impl Index {
         }
         if let Some(id) = id {
             let key = format!("{module}::{id}");
+            if inspected.inline_asm {
+                self.local.raw_effects.insert(key.clone());
+            }
             if matches!(item, Item::Struct(_) | Item::Enum(_)) {
                 self.local.types.insert(key.clone());
             }
@@ -172,6 +176,14 @@ impl Index {
         }
     }
     pub(super) fn local_guard(&self, f: &Function) -> Option<&'static str> {
+        if !self.local.raw_effects.is_empty()
+            && self
+                .local
+                .raw_effects
+                .contains(&format!("{}::{}", f.module, f.body.sig.ident))
+        {
+            return Some("UNMODELED_ASM");
+        }
         let mut v = Uses {
             index: self,
             module: &f.module,

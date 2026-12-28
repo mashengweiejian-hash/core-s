@@ -264,6 +264,24 @@ impl Machine<'_> {
 mod tests {
     use super::*;
     #[test]
+    fn guard_asm_is_inventory_only() {
+        let literal: syn::Item = syn::parse_quote!(
+            fn opaque() {
+                unsafe { core::arch::asm!("nop") }
+            }
+        );
+        let hidden: syn::Item = syn::parse_quote!(
+            fn opaque() {
+                unsafe { core::arch::asm!(include_str!("snippet")) }
+            }
+        );
+        let check = crate::audit::inspect(&literal, Rules::V08);
+        assert!(check.inline_asm && !check.unsafe_inventory);
+        assert!(crate::audit::inspect(&literal, Rules::V06).unsafe_inventory);
+        assert!(crate::audit::inspect(&hidden, Rules::V08).unsafe_inventory);
+    }
+
+    #[test]
     fn guard_workspace_priority() {
         for (level, code, status) in [
             (0, 0, "PASS"),
