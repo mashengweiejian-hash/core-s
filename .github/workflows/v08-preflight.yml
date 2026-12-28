@@ -1,0 +1,161 @@
+name: Core S v0.8 history preflight
+on:
+  push:
+    branches: [dev/v0.8-rc-preflight]
+permissions:
+  contents: read
+env:
+  PRODUCT: 0cb2dfdf91321f0d079cd57a6551eb6655a77b28
+  TREE: 986bb4de8169c5598a263de89c4d5a5bbb53235b
+  ORACLE: 67619e68af03b4c756fa859982c7455f158c329e
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONUTF8: '1'
+  CARGO_TERM_COLOR: never
+jobs:
+  history:
+    if: github.repository == 'mashengweiejian-hash/core-s' && github.run_attempt == '1'
+    strategy:
+      fail-fast: true
+      max-parallel: 6
+      matrix:
+        rule: [v0.1, v0.2, v0.3, v0.4, v0.5, v0.6]
+    name: Linux ${{ matrix.rule }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      RULE: ${{ matrix.rule }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify product and immutable Unix expectations
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "$PRODUCT"
+          test "$(git rev-parse "$PRODUCT^{tree}")" = "$TREE"
+          test "$(git diff --no-renames --name-only HEAD^ HEAD)" = .github/workflows/v08-preflight.yml
+          test "$(git rev-parse "$ORACLE:.github/workflows/v07/unix")" = 6d1f28986b7bf1eb1cbe747d09872911a86c662a
+          mkdir "$RUNNER_TEMP/judge"
+          git archive "$ORACLE:.github/workflows/v07/unix" | tar -x -C "$RUNNER_TEMP/judge"
+          git checkout --detach "$PRODUCT"
+          test -z "$(git status --porcelain)"
+          # The SDK declaration advanced twice. Authenticate both older
+          # files as well as the current one. No row or expectation changes.
+          cd "$RUNNER_TEMP/judge"
+          python3 -IB - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p=Path("legacy.py")
+          def h(b):return hashlib.sha256(b).hexdigest()
+          old="97f6b14a22772b64e006b8445ea90a56266caa865784c1dcf39e5aed1269c8c0"
+          new="ddfde691f59ea7bbe0af48cceb86516afcc78e25c4244976136ffd7f2ce0ad2d"
+          assert h(p.read_bytes())=="272944b71294ae3027ff5fcaa5e6756ea339ee75008f8bc7cb5fd5e3c02ac413"
+          text=p.read_text().replace(old,new).replace('    assert body.count(b"0.6.0") == 2','''    assert body.count(b"0.7.0") == 2
+              body = body.replace(b"0.7.0", b"0.6.0")
+              assert hashlib.sha256(body).hexdigest() == "'''+old+'''"
+              assert body.count(b"0.6.0") == 2''')
+          assert text.count(new)==1 and text.count(old)==1
+          p.write_text(text)
+          hist=Path('history.py')
+          hist.write_text(hist.read_text().replace('272944b71294ae3027ff5fcaa5e6756ea339ee75008f8bc7cb5fd5e3c02ac413',h(p.read_bytes())))
+          assert h(p.read_bytes())=="5eaa040c8c530b4a6baa01e101f3e45dcd014179beeaf40678fa9ccfa203bb1c"
+          assert h(hist.read_bytes())=="d5ab9b365158d81d6dd3ed2497c07c43ff39e2e8d6f4df7824df1d6e02a5d9eb"
+          PY
+      - name: Prepare locked inputs on stable
+        run: python3 -Bu scripts/ci.py prepare
+      - name: Install the exact parent release CLI offline
+        run: python3 -Bu scripts/ci.py install
+      - name: Compare one rule to its frozen ledger
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          cat > "$RUNNER_TEMP/judge/lane.py" <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+          from collections import Counter
+          import history as H
+          from legacy import sha, save, check_pins, run_one, TARGETS
+          assert sys.platform=="linux" and __debug__ and sys.version_info >= (3,12)
+          rule=os.environ["RULE"]
+          temp=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          out=temp/"preflight"
+          out.mkdir(mode=0o700)
+          cli=temp/"core-install/bin/cargo-core"
+          assert cli.is_file() and cli.resolve()==cli
+          identity=sha(cli)
+          info=subprocess.check_output(["rustc","-vV"],text=True)
+          assert "host: "+TARGETS[sys.platform] in info.splitlines()
+          version=subprocess.check_output([cli,"--version"],text=True).strip()
+          assert version.startswith("cargo-core 0.7.0 (rules v0.6 default,") and "v0.8" in version
+          assert os.environ['CARGO_NET_OFFLINE']=='true' and not os.environ.pop('CARGO_TARGET_DIR',None)
+          ledger,tables,approved=H.oracle()
+          want=tables[rule]
+          check_pins(cli,identity)
+          raw=temp/"raw"
+          work=raw/("g2-"+rule)
+          raw.mkdir(mode=0o700)
+          folder=work/rule
+          run=dict(product=os.environ["PRODUCT"],controller=os.environ['GITHUB_SHA'],attempt=1,
+                   run=os.environ['GITHUB_RUN_ID'],rule=rule,binary=identity,version=version,
+                   rustc=info,ledger=H.history_verify.LOCK_SHA,formal=False)
+          save(out/"start.json",run)
+          try:
+              if rule!=H.V6:
+                  result=run_one(cli,identity,work,rule,want,approved)
+                  rows=[json.loads(b) for b in (work/"ledger.jsonl").read_bytes().splitlines()]
+                  assert len(rows)==len(want)==result['rows'] and all(r['match'] and r['rule']==rule for r in rows)
+                  actual={r['key']:r['compared'] for r in rows}
+                  if rule=='v0.4':
+                      replays=[json.loads(b) for b in (work/"replays.jsonl").read_bytes().splitlines()]
+                      assert len(replays)==21 and Counter(x['symbol'] for x in replays)=={s:7 for s in H.binding.SUBJECTS}
+                      save(out/"replays.json",replays)
+              else:
+                  H.run(H.ROOT/"scripts/v06/history_scan.py",["--binary",cli,"--save",work],
+                        raw/"collect.log",cwd=H.ROOT,env=os.environ)
+                  H.history_verify.verify(cli,work)
+                  primary,extra=H.judge.load(work,rule,identity)
+                  assert not primary.keys() & extra.keys()
+                  actual={k:H.judge.tag(H.judge.portable(v)) for k,v in (primary|extra).items()}
+                  links=H.binding.check_links(folder,ledger["identities"])
+                  assert len(links)==3
+                  save(out/"bindings.json",links)
+              assert actual==want and len(actual)==(448 if rule=="v0.1" else 520)
+              changes=sorted(approved["reasons"]) if rule=='v0.5' else []
+              assert len(changes)==(45 if rule=='v0.5' else 0)
+              check_pins(cli,identity)
+              assert not subprocess.check_output(['git','status','--porcelain'])
+              save(out/"observed.json",actual)
+              save(out/"complete.json",dict(run,rows=len(actual),registered=changes,
+                                           replays=21 if rule=='v0.4' else 0,bindings=3 if rule==H.V6 else 0,unregistered=0))
+              print("HISTORY_PASS",rule,len(actual),identity)
+          except BaseException as exc:
+              H.diagnostic(work/(rule+'.log'))
+              # Only public case IDs and digest comparisons; never print transcripts.
+              partial=work/'ledger.jsonl'
+              failed=[]
+              if partial.is_file():
+                  failed=[r for r in map(json.loads,partial.read_bytes().splitlines()) if not r['match']]
+              if isinstance(exc,SystemExit) and str(exc).startswith("unregistered differences: "):
+                  failed=[k for k in want if k in str(exc)]
+              save(out/"hold.json",dict(run,error=type(exc).__name__,failed=failed))
+              print("HISTORY_HOLD",rule,type(exc).__name__,failed[:1])
+              raise SystemExit(1) from None
+          finally:
+              with (out/'SHA256SUMS').open('x') as fp:
+                  for p in sorted(out.glob('*.json')):
+                      print(sha(p),p.name,sep='  ',file=fp)
+          PY
+          python3 -Bu "$RUNNER_TEMP/judge/lane.py"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: history-${{ matrix.rule }}
+          path: ${{ runner.temp }}/preflight
+          if-no-files-found: error
+          retention-days: 14
