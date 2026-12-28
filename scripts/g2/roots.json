@@ -1,0 +1,322 @@
+[
+  {
+    "id": "A01",
+    "pattern": "inline_const",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe()->u8 {let a=[0u8;8];a[7]}\n",
+    "sha256": "e2e2923c0fec77c15daa82c4eed7a5b5330e87035586911b516de7c2934c290f",
+    "baseline": "UNKNOWN",
+    "reason": "ARRAY_READ_TYPE"
+  },
+  {
+    "id": "A02",
+    "pattern": "fixed_guard",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[u8;8],i:usize)->u8 {if i<8 {a[i]} else {0}}\n",
+    "sha256": "0d50abf44cde2d6d18bd72bb2fc28f72582ce83d2255fb388c97759e62501326",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "A03",
+    "pattern": "slice_guard",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[u8],i:usize)->u8 {if i<a.len() {a[i]} else {0}}\n",
+    "sha256": "f8befcd32905db5b88d009cc0f3962ff0b5380537b432af4e013a5752bc77de1",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "A04",
+    "pattern": "slice_no_guard",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[u8],i:usize)->u8 {a[i]}\n",
+    "sha256": "742f064c0acb372caff682be904d58fe2ab9f992b1a3d8cb00ac9786615ebeab",
+    "baseline": "REJECT",
+    "reason": "OUT_OF_BOUNDS"
+  },
+  {
+    "id": "A05",
+    "pattern": "slice_get",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[u8],i:usize)->u8 {match a.get(i) {Some(x)=>*x,None=>0}}\n",
+    "sha256": "b7575c0c7908a219e0de1dc7b303021c742fad5136d846c2fbe2954fccd2fb03",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "A06",
+    "pattern": "matrix_local",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(i:usize,j:usize)->u8 {let a=[[0u8;4];4];if i<4 && j<4 {a[i][j]} else {0}}\n",
+    "sha256": "8d0b1b842debe853d968a03888cff97796992d61776456e0bb2b5dbcd85e6de4",
+    "baseline": "UNKNOWN",
+    "reason": "ARRAY_ELEMENT"
+  },
+  {
+    "id": "A07",
+    "pattern": "matrix_ref",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[[u8;4];4],i:usize,j:usize)->u8 {if i<4 && j<4 {a[i][j]} else {0}}\n",
+    "sha256": "338da2ae65417f3acec5cf017bfccbd68a3d76a23fc3e37a8f19e0b2d1ad1c75",
+    "baseline": "UNKNOWN",
+    "reason": "UNSUPPORTED_SLICE"
+  },
+  {
+    "id": "A08",
+    "pattern": "matrix_const",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe()->u8 {let a=[[1u8,2],[3,4]];a[1][1]}\n",
+    "sha256": "92f0aab93e7d49884c09a50ebed96b594746601a20d87cef67c6a081dc2f0e5d",
+    "baseline": "UNKNOWN",
+    "reason": "UNSUPPORTED_EXPRESSION"
+  },
+  {
+    "id": "A09",
+    "pattern": "bool_slice",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[bool],i:usize)->bool {if i<a.len() {a[i]} else {false}}\n",
+    "sha256": "da9a5ffa0eb0bcbdbbb030a8c5abf3d16438a2195e94333c4426cd1083bf8e28",
+    "baseline": "UNKNOWN",
+    "reason": "UNSUPPORTED_SLICE"
+  },
+  {
+    "id": "A10",
+    "pattern": "mutable_guard",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&mut [u8],i:usize,x:u8){if i<a.len(){a[i]=x;}}\n",
+    "sha256": "b1849da4a487f8836ba0bb37af9bca51c1ebb7a4d72d6b287ef54cacc97ddfdf",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "I01",
+    "pattern": "enum_match",
+    "source": "#![no_std]\npub enum Phase { Idle, Ready, Sent }\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(s:Phase)->Phase {match s {Phase::Idle=>Phase::Ready,Phase::Ready=>Phase::Sent,Phase::Sent=>Phase::Idle}}\n",
+    "sha256": "711e9250b132603292fb81aa43b0f8dbed812e20a38b75e2550e13c3055d906c",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "I02",
+    "pattern": "state_scalar",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(s:u8)->u8 {match s {0=>1,1=>2,_=>0}}\n",
+    "sha256": "378e2818ddcc91b41ddaf7e6b74f2b27ec598926777986ae7ef23dae3cf0d17d",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "I03",
+    "pattern": "while_let",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[u8])->bool {let mut it=a.iter();while let Some(v)=it.next(){if *v==0{return true;}}false}\n",
+    "sha256": "4abff24f2074879cd885992953ce7597b8361dace5086c35aae9027d58e0b878",
+    "baseline": "UNKNOWN",
+    "reason": "UNSUPPORTED_EXPRESSION"
+  },
+  {
+    "id": "I04",
+    "pattern": "while_decrement",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(mut n:u8)->u8 {while n>0 {n-=1;} n}\n",
+    "sha256": "64c88b130c4db329f8121d6f834315195223902198f3a38c5773bc0060517560",
+    "baseline": "UNKNOWN",
+    "reason": "LOOP_CARRIED_STATE"
+  },
+  {
+    "id": "I05",
+    "pattern": "iter_any",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[u8])->bool {a.iter().any(|v| *v==0)}\n",
+    "sha256": "2598a96eb43d6cba61f402ef13e18aa3c9424533d7a123690726c80a1a715040",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "I06",
+    "pattern": "iter_mapped",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[u8])->bool {a.iter().map(|v|*v & 7).any(|x|x==1)}\n",
+    "sha256": "5e13b8a09c3d844769bc50e53f8f377c6cd6c893f4db47ecfd8f0c6178f91473",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "I07",
+    "pattern": "lazy_unused",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[u8]) {let _pending=a.iter().map(|x| *x+1);}\n",
+    "sha256": "3219bcbbd70e6decd77295bc43b1654020a08a2c2a2c9868b80ffb379cfef367",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "I08",
+    "pattern": "lazy_consumed",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[u8])->bool {a.iter().map(|x|*x+1).any(|y|y==0)}\n",
+    "sha256": "ffd283f60447e54a611fbc34cdf5fa038b3c31f37bd2f3129fe162447294fb4d",
+    "baseline": "REJECT",
+    "reason": "OVERFLOW"
+  },
+  {
+    "id": "I09",
+    "pattern": "iter_mut",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&mut [u8]) {for x in a.iter_mut(){*x=0;}}\n",
+    "sha256": "ecafe72e0e43ded582c58073643fcb628b0151dee258504d72d20aee53f677f2",
+    "baseline": "UNKNOWN",
+    "reason": "CONTAINER_METHOD"
+  },
+  {
+    "id": "I10",
+    "pattern": "iter_reverse",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[u8])->bool {a.iter().rev().any(|x|*x==0)}\n",
+    "sha256": "37d84707af91c6b4fdb3bc7b5d5a822eaea808c83430e57fd16aab86afa04e7d",
+    "baseline": "UNKNOWN",
+    "reason": "UNSUPPORTED_EXPRESSION"
+  },
+  {
+    "id": "R01",
+    "pattern": "ring_index",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(head:usize)->usize {(head+1)&7}\n",
+    "sha256": "65ba189085df7536da959c364ee782826532346ff39457dddeccbfe2955a5e5f",
+    "baseline": "REJECT",
+    "reason": "OVERFLOW"
+  },
+  {
+    "id": "R02",
+    "pattern": "ring_guard",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(head:usize)->usize {if head<8 {(head+1)&7} else {0}}\n",
+    "sha256": "79265c73a837ec04e2fd142228deaf466b6c4c0c044e4f56464f9a094d6f9377",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "R03",
+    "pattern": "ring_wrapping",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(head:usize)->usize {head.wrapping_add(1)&7}\n",
+    "sha256": "d29f4f0d4d4fcf8d673eee7ee8bd8aa79b5d7af570737f64252b360a3d0c48ab",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "R04",
+    "pattern": "ring_read",
+    "source": "#![no_std]\npub struct Ring { slots: [u8;8], head:usize, tail:usize }\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(q:&Ring)->u8 {if q.head<8 {q.slots[q.head]} else {0}}\n",
+    "sha256": "5f71166cfa1d49690e43a712a87711c7aab20fa7f6fd99b44eab8e2e88f8eaeb",
+    "baseline": "UNKNOWN",
+    "reason": "UNMODELED_TYPE_OR_DROP"
+  },
+  {
+    "id": "R05",
+    "pattern": "ring_push",
+    "source": "#![no_std]\npub struct Ring { slots: [u8;8], head:usize, tail:usize }\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(q:&mut Ring,x:u8)->bool {if q.tail>=8{return false;}let n=(q.tail+1)&7;if n==q.head{return false;}q.slots[q.tail]=x;q.tail=n;true}\n",
+    "sha256": "0e99b40701c6ef03e96a3b7979ccfd2c0b90a0c38930e9c29c3c8038c21cb943",
+    "baseline": "UNKNOWN",
+    "reason": "UNMODELED_TYPE_OR_DROP"
+  },
+  {
+    "id": "R06",
+    "pattern": "ring_slice",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(q:&mut [u8],head:usize,tail:usize,x:u8)->usize {if q.len()!=8 || tail>=8{return tail;}let n=(tail+1)&7;if n==head{return tail;}q[tail]=x;n}\n",
+    "sha256": "1188935792a6e8fa1729af813eb62d0fd1725bc6a8d4c877e1f1a90bbedcd51d",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "R07",
+    "pattern": "ring_pop",
+    "source": "#![no_std]\npub struct Ring { slots: [u8;8], head:usize, tail:usize }\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(q:&mut Ring)->Option<u8> {if q.head>=8 || q.head==q.tail {return None;}let x=q.slots[q.head];q.head=(q.head+1)%8;Some(x)}\n",
+    "sha256": "1070bf5ec775f502864eb44442f6a8b0ac1fc00af899cc4a51d056ce4a717b90",
+    "baseline": "UNKNOWN",
+    "reason": "UNMODELED_TYPE_OR_DROP"
+  },
+  {
+    "id": "R08",
+    "pattern": "slot_occupied",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&[Option<u8>;8],i:usize)->bool {i<8 && a[i].is_some()}\n",
+    "sha256": "07347daf7a9a341b4b592275cd164f09dd30be5692c805e170707f1ed573b2ae",
+    "baseline": "UNKNOWN",
+    "reason": "UNSUPPORTED_SLICE"
+  },
+  {
+    "id": "R09",
+    "pattern": "fixed_stack",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&mut [u64;8],n:usize,x:u64)->bool {if n>=8 {return false;}a[n]=x;true}\n",
+    "sha256": "480fb9a7eab5859e7a5096489a4c5992c03079845e0bf26b7743e51245e791ae",
+    "baseline": "UNKNOWN",
+    "reason": "RECORD_TYPE"
+  },
+  {
+    "id": "R10",
+    "pattern": "page_bitmap",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(a:&mut [u64],bit:usize){let i=bit/64;if i<a.len(){a[i]|=1u64<<(bit%64);}}\n",
+    "sha256": "66dc6d76123825b99daf2a907f17938bc60666bf251a04aadce5e6e9e5e9d30f",
+    "baseline": "UNKNOWN",
+    "reason": "DERIVED_COMPARISON"
+  },
+  {
+    "id": "W01",
+    "pattern": "mask64",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(x:u64)->u64 { x & 0xfff }\n",
+    "sha256": "5e742092e053112b58358db1c3249b9205bf341f5c911e5b06f68630d72b548f",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "W02",
+    "pattern": "align_down",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(x:usize)->usize {x & !4095usize}\n",
+    "sha256": "639c8108764c326b0840f523b0f6919a79cab086ca7d5b3c98d0071aee333834",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "W03",
+    "pattern": "guarded_shift",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(bit:u32)->u64 {if bit<64 {1u64<<bit} else {0}}\n",
+    "sha256": "f6a73391ae43e602c2ff48c27c280cda66767e3680dd53d09853e06707735a56",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "W04",
+    "pattern": "unguarded_shift",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(bit:u32)->u64 {1u64<<bit}\n",
+    "sha256": "0cf1742e3e48c40a2a9f5a2e9b9adf6859c271d8152e8cda3a3689671b7bfcf3",
+    "baseline": "REJECT",
+    "reason": "SHIFT_OUT_OF_RANGE"
+  },
+  {
+    "id": "W05",
+    "pattern": "checked_usize",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(addr:usize,n:usize)->Option<usize> {addr.checked_add(n)}\n",
+    "sha256": "5c486d72f37aa4cb325d444477ed8a6815e8bffc4a7bc9bebc9a3c74c24c0858",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "W06",
+    "pattern": "add_guard_max",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(x:u64)->u64 {if x<=u64::MAX-4096 {x+4096} else {0}}\n",
+    "sha256": "841a4f7e9669a714a885ab1233341a4e27fbeb830129431841eac9838be49377",
+    "baseline": "PASS",
+    "reason": null
+  },
+  {
+    "id": "W07",
+    "pattern": "add_no_guard",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(x:u64)->u64 {x+4096}\n",
+    "sha256": "b2f77f7f2878078b7a662b6fc7b43941ae943929a25a011a363faef9ba59e29b",
+    "baseline": "REJECT",
+    "reason": "OVERFLOW"
+  },
+  {
+    "id": "W08",
+    "pattern": "widen_u128",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(x:u64)->bool {(x as u128)*4096 <= 65535}\n",
+    "sha256": "c62b90b1bd1d49cd059dcf709150af9a2ec7ec5b992d66d4fc30803f45d246e5",
+    "baseline": "UNKNOWN",
+    "reason": "UNSUPPORTED_EXPRESSION"
+  },
+  {
+    "id": "W09",
+    "pattern": "mask128",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(x:u128)->u128 {x & 4095}\n",
+    "sha256": "cae77fb5d51297f0286b9280e0831fec9ecf4b9dd6b18a01bae0f3987e55951f",
+    "baseline": "UNKNOWN",
+    "reason": "UNSUPPORTED_SIGNATURE"
+  },
+  {
+    "id": "W10",
+    "pattern": "overflow128",
+    "source": "#![no_std]\n#[core_contracts::contract(no_alloc, no_panic)]\npub fn probe(x:u128)->u128 {x+1}\n",
+    "sha256": "3fc315ed38af62e0ec6cf19e11fb5c42245a74e996415d7ba3046ed2b1d4efee",
+    "baseline": "UNKNOWN",
+    "reason": "UNSUPPORTED_SIGNATURE"
+  }
+]

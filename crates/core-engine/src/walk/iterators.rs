@@ -87,6 +87,7 @@ impl Machine<'_> {
 // The handle is linear. Adaptors own their captures, consumers borrow the
 // handle, and a residual leaves it positioned *past* the failing element.
 mod callback;
+mod readonly;
 mod traversal;
 use crate::layout::Field;
 use callback::Callback;
@@ -374,6 +375,13 @@ impl Machine<'_> {
     pub(super) fn iterator_call(&mut self, f: &Function, m: &ExprMethodCall) -> Run {
         let op = m.method.to_string();
         let at = m.span();
+        if self.program.rules == Rules::V08 && op == "any" && m.args.len() == 1 {
+            if let Expr::MethodCall(rev) = &*m.receiver {
+                if rev.method == "rev" {
+                    return self.reverse_any(f, rev, &m.args[0], at);
+                }
+            }
+        }
         let adapt = matches!(op.as_str(), "map" | "enumerate" | "take");
         if matches!(op.as_str(), "iter" | "windows" | "chars" | "bytes") {
             return self.iter_source(f, m);

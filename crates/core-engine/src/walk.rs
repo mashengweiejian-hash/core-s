@@ -16,6 +16,7 @@ mod text;
 pub(super) use calls::plain_sum;
 mod control;
 mod difference;
+mod fixed;
 pub(crate) mod floats;
 mod fold;
 mod iterators;
@@ -63,6 +64,7 @@ enum Val {
     Slice(String, iterators::Kind),
     Plain(String, BTreeMap<String, Val>),
     Bytes(usize),
+    Fixed(Vec<Val>),
     Text(Option<String>),
     Words(text::Iter),
     Cursor(usize),

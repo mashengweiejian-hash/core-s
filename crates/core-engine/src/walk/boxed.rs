@@ -52,6 +52,7 @@ impl Machine<'_> {
             }
             // No hidden code. Leave reads of opaque payloads outside the subset.
             Field::Static | Field::Local(_) | Field::Sum => Val::Inert,
+            Field::Fixed(..) => return unknown(at, "FIXED_PLACE_REQUIRED"),
             Field::Storage => Val::Vector,
         };
         let release = self.program.zero_sized(inner) == Some(false);

@@ -117,6 +117,13 @@ impl Machine<'_> {
         Ok(self.register_sequence(Sequence::new(kind.clone(), len, cap), borrowed))
     }
 
+    pub(super) fn fixed_sequence(&mut self, ty: String, len: usize) -> Val {
+        let kind = Field::Vec(Box::new(Field::Scalar(ty)));
+        let mut seq = Sequence::new(kind, size(len as i128), size(len as i128));
+        seq.slice = true;
+        self.register_sequence(seq, true)
+    }
+
     pub(super) fn mutable_slice(&mut self, kind: Kind, key: &str, at: Span) -> Run {
         let field = Field::Vec(Box::new(Field::Scalar(kind.ty().into())));
         let val = self.sequence_input(&field, key, true, at)?;
@@ -210,6 +217,11 @@ impl Machine<'_> {
     pub(super) fn sequence_place(&self, e: &Expr) -> Option<Val> {
         let v = match e {
             Expr::Field(field) => {
+                if self.program.rules == Rules::V08 {
+                    if let Some(slot) = self.record_sequence(field) {
+                        return Some(slot);
+                    }
+                }
                 let base = self.data_place(&field.base)?;
                 &self.s.data[base]
                     .fields

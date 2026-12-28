@@ -535,6 +535,14 @@ impl Index {
                             .fields
                             .iter()
                             .map(|f| {
+                                if self.rules == Rules::V08
+                                    && crate::layout::fixed_array(&f.ty).is_some()
+                                {
+                                    return Some((
+                                        f.ident.as_ref()?.to_string(),
+                                        f.ty.to_token_stream().to_string(),
+                                    ));
+                                }
                                 let syn::Type::Path(ty) = &f.ty else {
                                     return None;
                                 };

@@ -233,7 +233,7 @@ impl Index {
             types
         };
         let types = if self.rules == Rules::V08 {
-            digest(json!([types, self.target, self.alloc]).to_string())
+            digest(json!([types, self.target, self.alloc, "fixed-layout-v1"]).to_string())
         } else {
             types
         };

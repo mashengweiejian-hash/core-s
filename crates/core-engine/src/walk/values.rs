@@ -119,6 +119,9 @@ impl Machine<'_> {
         self.tick(e.span())?;
         match e {
             Expr::Path(p) => self.read(f, p),
+            Expr::Array(_) | Expr::Repeat(_) if self.program.rules == Rules::V08 => {
+                self.fixed_literal(f, e)
+            }
             Expr::Repeat(r) if self.program.rules.supports_v5() => self.byte_repeat(f, r),
             Expr::Reference(r) if self.program.rules.supports_v5() && r.mutability.is_none() => {
                 self.borrow_view(f, &r.expr)
@@ -165,6 +168,9 @@ impl Machine<'_> {
                 self.bounded_loop(f, &l.body, None)
             }
             Expr::While(l) if self.program.rules.supports_v6() && l.label.is_none() => {
+                if self.program.rules == Rules::V08 && matches!(&*l.cond, Expr::Let(_)) {
+                    return self.while_some(f, l);
+                }
                 self.bounded_loop(f, &l.body, Some(&l.cond))
             }
             Expr::Break(b)
@@ -362,6 +368,9 @@ impl Machine<'_> {
                     return self.sequence_index(f, &seq, i);
                 }
                 let idx = self.eval(f, &i.index)?;
+                if let (Val::Fixed(items), Val::Int(n)) = (&seq, &idx) {
+                    return self.fixed_read(items, n, i.span());
+                }
                 if let (Val::Bytes(size), Val::Int(n)) = (&seq, &idx) {
                     self.index_bound(n, *size, i.span())?;
                     return unknown(i.span(), "ARRAY_READ_TYPE");
@@ -548,6 +557,13 @@ impl Machine<'_> {
         }
         if receiver.sequence_id().is_some() {
             return self.sequence_method(f, m, receiver);
+        }
+        if let Val::Fixed(items) = &receiver {
+            return match (name.as_str(), m.args.len()) {
+                ("len", 0) => Ok(Val::Int(Num::constant(items.len() as i128).typed("usize"))),
+                ("is_empty", 0) => Ok(Val::Bool(items.is_empty())),
+                _ => unknown(m.span(), "FIXED_METHOD"),
+            };
         }
         if let Val::StrArg(key) = &receiver {
             if m.args.is_empty() && name == "len" {

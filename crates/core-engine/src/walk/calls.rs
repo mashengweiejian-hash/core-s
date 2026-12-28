@@ -46,6 +46,33 @@ impl Machine<'_> {
                 Type::Reference(r) => (r.elem.as_ref(), true),
                 other => (other, false),
             };
+            if self.program.rules == Rules::V08 {
+                if let Type::Reference(r) = ty {
+                    match base {
+                        Type::Array(a)
+                            if r.mutability.is_none() && matches!(&*a.elem, Type::Array(_)) =>
+                        {
+                            return self.matrix_input(a, key);
+                        }
+                        Type::Array(_) if r.mutability.is_some() => {
+                            if let Some((t, n)) = crate::layout::fixed_array(base) {
+                                return Ok(self.fixed_sequence(t, n));
+                            }
+                        }
+                        Type::Slice(s)
+                            if r.mutability.is_none()
+                                && matches!(&*s.elem,Type::Path(t) if t.qself.is_none() && t.path.is_ident("bool")) =>
+                        {
+                            return self.mutable_slice(
+                                Kind::Integer("bool".into()),
+                                key,
+                                ty.span(),
+                            );
+                        }
+                        _ => (),
+                    }
+                }
+            }
             if let Type::Slice(s) = base {
                 if borrowed {
                     if let Some(kind) = Kind::element(&s.elem, self.program.rules) {
@@ -71,7 +98,13 @@ impl Machine<'_> {
             if let Type::Path(p) = base {
                 if let Ok(id) = self.program.resolve(&f.module, &p.path) {
                     if matches!(self.managed(&id), Some((_, None))) {
-                        if matches!(ty, Type::Reference(r) if r.mutability.is_some())
+                        if (matches!(ty, Type::Reference(r) if r.mutability.is_some())
+                            || (self.program.rules == Rules::V08
+                                && borrowed
+                                && self.program.local.layouts[&id]
+                                    .fields
+                                    .iter()
+                                    .any(|(_, k)| matches!(k, Field::Fixed(..)))))
                             && self.scalar_record(&id)
                         {
                             return self.record_input(f, base, key);
@@ -489,7 +522,11 @@ impl Machine<'_> {
                                     "u16" | "i16" => 2,
                                     "u32" | "i32" | "f32" | "char" => 4,
                                     "u64" | "i64" | "f64" => 8,
-                                    "usize" | "isize" => i128::from(usize::BITS / 8),
+                                    "usize" | "isize" => match self.program.target.as_deref() {
+                                        Some("aarch64-unknown-none" | "x86_64-unknown-none") => 8,
+                                        None => std::mem::size_of::<usize>() as i128,
+                                        _ => return unknown(c.span(), "UNKNOWN_LAYOUT"),
+                                    },
                                     _ => return unknown(c.span(), "UNKNOWN_LAYOUT"),
                                 };
                                 return Ok(Val::Int(Num::constant(width).typed("usize")));

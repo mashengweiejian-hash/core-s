@@ -130,6 +130,7 @@ impl Machine<'_> {
                 Field::Scalar(t) => Num::named(t, &label).map_or(Val::Inert, Val::Int),
                 Field::Static => Val::Inert,
                 Field::Unit => Val::Unit,
+                Field::Fixed(..) => return unknown(at, "FIXED_PLACE_REQUIRED"),
                 Field::Storage => Val::Vector,
                 Field::Sum => Val::Inert,
                 Field::Local(id) if self.program.local.layouts[id].managed => {

@@ -168,6 +168,13 @@ def plan():
     files, packages = changed(), workspace()
     check_selection(packages)
     jobs, selected = select(files, packages)
+    if PARALLEL and ("rules" in jobs or any(
+            p.startswith(("scripts/g2/", "scripts/check_layout.py")) for p in files or [])):
+        # Keep target denominators and work directories independent. An engine
+        # change must also exercise the full workspace and both frozen matrices.
+        selected = sorted(packages)
+        jobs = sorted(set(jobs) | {"fmt", "rust", "contracts", "rules", "session",
+                                   "g2host", "g2arm", "g2x86"})
     if PARALLEL and "rules" in jobs and "bare" not in jobs:
         jobs.append("bare")
     if PARALLEL and "session" in jobs:
@@ -229,6 +236,8 @@ def rust():
                 if "test" in target["kind"] and target["name"] != "contracts":
                     args.extend(("--test", target["name"]))
         call("cargo", "test", "--locked", "-p", name, *args)
+        if name == "core-engine":
+            call("cargo", "test", "--locked", "-p", name, "--doc")
 
 
 def run(task):
@@ -236,18 +245,21 @@ def run(task):
         return plan()
     if task == "fmt":
         return call("cargo", "fmt", "--all", "--check")
-    if task == "bare":
+    if task in ("bare", "g2host", "g2arm", "g2x86", "g2all"):
         if PARALLEL:
             if (os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
                     or os.environ.get("RUNNER_OS") not in ("Linux", "Windows")):
                 raise RuntimeError("bare targets require an isolated hosted runner")
-            call("rustup", "target", "add", "aarch64-unknown-none", "x86_64-unknown-none")
+            if task != "g2host":
+                call("rustup", "target", "add", "aarch64-unknown-none", "x86_64-unknown-none")
             call("cargo", "fetch", "--locked")
             call("cargo", "fetch", "--locked", "--manifest-path", "examples/starter/Cargo.toml")
         os.environ["CARGO_NET_OFFLINE"] = "true"
         call("cargo", "build", "--frozen", "-p", "cargo-core", "--config", "profile.dev.package.sha2.opt-level=3")
         target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
         os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
+        if task.startswith("g2"):
+            return call(sys.executable, "-Bu", "scripts/check_layout.py", task[2:])
         return call(sys.executable, "-Bu", "scripts/check_bare.py")
     if task in G5:
         receipts = ROOT / "target/g5"

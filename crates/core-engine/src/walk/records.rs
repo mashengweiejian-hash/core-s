@@ -70,6 +70,12 @@ impl Machine<'_> {
                     Field::Scalar(ty)
                         if spelling == ty && (ty == "bool" || Num::named(ty, "leaf").is_some()) => {
                     }
+                    Field::Fixed(t, n)
+                        if self.program.rules == Rules::V08
+                            && syn::parse_str::<Type>(spelling)
+                                .ok()
+                                .and_then(|a| crate::layout::fixed_array(&a))
+                                == Some((t.clone(), *n)) => {}
                     Field::Local(child)
                         if syn::parse_str(spelling)
                             .ok()
@@ -228,6 +234,19 @@ impl Machine<'_> {
             self.tick(at)?;
             let name = format!("{prefix}{field}");
             let term = format!("{key}.{name}");
+            if self.program.rules == Rules::V08 && width.starts_with('[') {
+                if !self.scalar_record(target) || !prefix.is_empty() {
+                    return unknown(at, "FIXED_RECORD_LAYOUT");
+                }
+                let Some((t, n)) = syn::parse_str::<Type>(width)
+                    .ok()
+                    .and_then(|a| crate::layout::fixed_array(&a))
+                else {
+                    return unknown(at, "FIXED_RECORD_LAYOUT");
+                };
+                r.0.insert(name, (width.clone(), self.fixed_sequence(t, n)));
+                continue;
+            }
             let value = if let Some(n) = Num::named(width, &term) {
                 Val::Int(n)
             } else if self.program.rules.supports_v2() && width == "bool" {
@@ -267,17 +286,41 @@ impl Machine<'_> {
             }
         }
     }
+    pub(super) fn record_sequence(&self, field: &ExprField) -> Option<Val> {
+        let (root, path) = self.projection(field)?;
+        let (_, v @ Val::Sequence(..)) = self.s.records[root].0.get(&path)? else {
+            return None;
+        };
+        Some(v.clone())
+    }
     pub(super) fn read_leaf(&mut self, id: usize, name: &str, at: Span) -> Run {
         self.s.projected |= name.contains('.');
         match self.s.records[id].0.get(name) {
+            // A by-value copy of an array must not become a mutable alias.
+            Some((_, Val::Sequence(..))) => unknown(at, "FIXED_FIELD_ESCAPE"),
             Some((_, v)) => Ok(v.clone()),
             None => unknown(at, "RECORD_FIELD"),
         }
     }
     pub(super) fn write_field(&mut self, id: usize, name: String, value: Val, at: Span) -> Run {
+        if self.program.rules == Rules::V08 {
+            // Only model publication following a slot store on this path.
+            // Standalone cursor mutation (including read/pop) is not covered.
+            let mut slots = self.s.records[id]
+                .0
+                .values()
+                .filter_map(|(_, v)| v.sequence_id())
+                .peekable();
+            if slots.peek().is_some() && !slots.any(|i| self.s.sequences[i].revision > 0) {
+                return unknown(at, "UNPAIRED_FIELD_WRITE");
+            }
+        }
         let Some((width, _)) = self.s.records[id].0.get(&name) else {
             return unknown(at, "RECORD_FIELD");
         };
+        if width.starts_with('[') {
+            return unknown(at, "FIXED_FIELD_REPLACE");
+        }
         let next = match value {
             Val::Int(n) if width != "bool" => {
                 let typed = n.typed(width);

@@ -31,6 +31,7 @@ impl Declaration {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Field {
     Scalar(String),
+    Fixed(String, usize),
     Static,
     Unit,
     Local(String),
@@ -42,6 +43,33 @@ pub(super) enum Field {
     // A standard sum whose alternatives have trivial destruction.
     Sum,
 }
+pub(super) fn array_len(expr: &syn::Expr) -> Option<usize> {
+    let syn::Expr::Lit(lit) = expr else {
+        return None;
+    };
+    let syn::Lit::Int(n) = &lit.lit else {
+        return None;
+    };
+    n.base10_parse().ok()
+}
+
+// Only direct primitive arrays. Never infer a width from an alias or an
+// overloaded index operation. A borrowed fixed place needs no allocation.
+pub(super) fn fixed_array(ty: &Type) -> Option<(String, usize)> {
+    let Type::Array(a) = ty else { return None };
+    let Type::Path(p) = &*a.elem else { return None };
+    let ty = p.path.get_ident()?.to_string();
+    if p.qself.is_some()
+        || !matches!(
+            ty.as_str(),
+            "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize"
+        )
+    {
+        return None;
+    }
+    Some((ty, array_len(&a.len)?))
+}
+
 type Slots = Vec<(String, Field)>;
 
 #[derive(Clone, Debug, Default)]
@@ -236,6 +264,14 @@ impl Index {
                         .map_or_else(|| i.to_string(), ToString::to_string);
                     if !field.attrs.iter().all(audit::passive) || !names.insert(name.clone()) {
                         return None;
+                    }
+                    if self.rules == Rules::V08
+                        && matches!(fields, Fields::Named(_))
+                        && matches!(decl, Declaration::Struct(_))
+                    {
+                        if let Some((t, n)) = fixed_array(&field.ty) {
+                            return Some((name, Field::Fixed(t, n)));
+                        }
                     }
                     Some((name, self.field_kind(module, &field.ty)?))
                 })
@@ -493,6 +529,7 @@ impl Index {
 
     pub(super) fn zero_sized(&self, field: &Field) -> Option<bool> {
         match field {
+            Field::Fixed(_, n) => Some(*n == 0),
             Field::Unit => Some(true),
             Field::Local(id) => self.local.layouts.get(id)?.zst,
             Field::Sum => None,
