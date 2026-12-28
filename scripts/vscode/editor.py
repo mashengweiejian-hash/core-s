@@ -287,6 +287,10 @@ def exercise(base, bundle, scenario=None):
             if not receipt["ok"]:
                 print("G4 event trail", [(e["step"], e["status"]) for e in receipt["events"]])
                 print("G4 control", receipt.get("observed"))
+            if scenario and not receipt["ok"]:
+                observed=receipt.get("observed") or {}
+                print("G4 failed state", key, observed.get("status"), observed.get("version"),
+                      observed.get("dirty"), observed.get("codes"), flush=True)
             require(receipt["ok"], f"{key}_{receipt.get('code')}_driver_{receipt.get('line')}")
             require(receipt["version"] == pin["name"] and receipt["phase"] == key, "EDITOR_ID")
             pids.extend(receipt["pids"])

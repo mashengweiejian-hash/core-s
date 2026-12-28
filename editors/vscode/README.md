@@ -10,4 +10,6 @@ Use **Core S: Show Contract Witness** and **Core S: Show Affected Entrypoints** 
 
 In Restricted Mode, tools stay off. If the server is incompatible, select a compatible installation and run **Core S: Restart Language Server**. Use **Core S: Revoke Core S Trust** to stop this window’s checks. For lasting revocation, remove the grant under Manage Workspace Trust.
 
-The client displays the server's evidence under the frozen v0.6 rules. A missing or stale result does not establish a contract.
+The default is the frozen v0.6 host check. To opt into v0.8, select a bare target in `coreS.bareTarget` and explicitly enable `coreS.displayBoundaries` in User Settings. The server must support the v3 receipt protocol. The setting permits display only. Each trusted boundary still requires an external, target-specific owner grant. Clear the target to return to v0.6.
+
+A CONDITIONAL workspace includes at least one TRUSTED root. Only PROVED roots count towards the independent proof rate. Edits and target changes withdraw the current result. A missing or stale result does not establish a contract.

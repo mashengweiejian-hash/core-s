@@ -19,6 +19,7 @@ struct Bindings<'a> {
     module: &'a str,
     plain_scope: bool,
     signature: &'a syn::Signature,
+    returned: Option<&'a syn::ExprCall>,
     names: Vec<String>,
     calls: BTreeSet<String>,
     opaque: bool,
@@ -42,14 +43,48 @@ impl Bindings<'_> {
                 c.args
                     .iter()
                     .any(|e| matches!(e,Expr::Lit(v) if matches!(v.lit,syn::Lit::Int(_))))
-                    && self
+                    && (self
                         .signature
                         .inputs
                         .iter()
                         .all(|p| matches!(p,FnArg::Typed(t) if primitive(&t.ty)))
+                        || self.returned.is_some_and(|tail| std::ptr::eq(tail, c))
+                            && self.returns_length(c))
             }
             _ => false,
         }
+    }
+
+    // In a single tail expression there are no intervening local bindings.
+    // A standard borrowed Vec's inherent len() fixes Ord to usize even when
+    // the function has a non-scalar parameter. Visit the receiver as usual.
+    fn returns_length(&self, c: &syn::ExprCall) -> bool {
+        c.args.iter().any(|arg| {
+            let Expr::MethodCall(m) = arg else {
+                return false;
+            };
+            let Expr::Path(p) = m.receiver.as_ref() else {
+                return false;
+            };
+            if m.method != "len" || !m.args.is_empty() || m.turbofish.is_some() || p.qself.is_some()
+            {
+                return false;
+            }
+            self.signature.inputs.iter().any(|arg| {
+                let FnArg::Typed(t) = arg else { return false };
+                let (Pat::Ident(id), Type::Reference(r)) = (&*t.pat, &*t.ty) else {
+                    return false;
+                };
+                id.by_ref.is_none()
+                    && id.subpat.is_none()
+                    && p.path.is_ident(&id.ident)
+                    && r.mutability.is_none()
+                    && matches!(
+                        self.index.field_kind(self.module, &r.elem),
+                        Some(layout::Field::Vec(_))
+                    )
+            })
+        })
     }
 
     // A qualified tuple variant constructs a value. Its arguments may
@@ -249,6 +284,10 @@ impl Index {
                 index: self,
                 module: &f.module,
                 signature: &f.body.sig,
+                returned: match f.body.block.stmts.as_slice() {
+                    [Stmt::Expr(Expr::Call(c), None)] => Some(c),
+                    _ => None,
+                },
                 plain_scope: self.rules.supports_v6()
                     && f.body.sig.generics.params.is_empty()
                     && inventory::plain_block(&f.body.block),

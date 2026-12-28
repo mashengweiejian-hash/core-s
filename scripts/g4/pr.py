@@ -85,6 +85,8 @@ def check(q):
             for a,b,rc,name,reason in PAIRS:
                 d=gate(q,(a,b),t,pin)
                 minimal=project(d,set())
+                if b!="opaque":
+                    assert d["graph_complete"] and not d["incomplete"]
                 assert minimal=={"verdict":VERDICTS[rc]}
                 view=project(d,{PREFIX+"front",PREFIX+"peek"})
                 if reason:
