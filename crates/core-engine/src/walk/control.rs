@@ -223,6 +223,38 @@ impl Machine<'_> {
         }
     }
     fn pattern(&mut self, f: &Function, p: &Pat, v: &Val) -> Run<bool> {
+        if self.program.rules == Rules::V08
+            && matches!(v, Val::Sum("None", _))
+            && matches!(p,Pat::TupleStruct(t) if t.path.is_ident("Some") && self.program.resolve(&f.module,&t.path).as_deref()==Ok("::Option::Some"))
+        {
+            return Ok(false);
+        }
+        if let Val::Sum("Some", payload) = v {
+            if let Val::Guard(ticket) = **payload {
+                // The scrutinee is consumed by eval. Bind exactly once and
+                // never turn a borrowed or wildcard pattern into a move.
+                let Pat::TupleStruct(t) = p else {
+                    return unknown(p.span(), "GUARD_PATTERN");
+                };
+                if t.qself.is_some()
+                    || !t.path.is_ident("Some")
+                    || t.elems.len() != 1
+                    || self.program.resolve(&f.module, &t.path).as_deref() != Ok("::Option::Some")
+                {
+                    return unknown(p.span(), "GUARD_PATTERN");
+                }
+                let Pat::Ident(i) = &t.elems[0] else {
+                    return unknown(p.span(), "GUARD_PATTERN");
+                };
+                if i.by_ref.is_some() || i.subpat.is_some() || !i.attrs.is_empty() {
+                    return unknown(p.span(), "GUARD_PATTERN");
+                }
+                self.s
+                    .locals
+                    .push((i.ident.to_string(), Val::Guard(ticket)));
+                return Ok(true);
+            }
+        }
         if self.program.rules.supports_v6() && self.movable(v) {
             return unknown(p.span(), "OWNED_PATTERN");
         }

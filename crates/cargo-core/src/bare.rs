@@ -183,12 +183,34 @@ pub fn platform(
 
 #[derive(Default)]
 pub struct Graph {
+    pub providers: BTreeMap<String, (String, PathBuf)>,
     // Package ID -> (target name, source, Cargo target kind). These are
     // identity checks, independent of the output directory naming scheme.
     pub host: BTreeMap<String, (String, PathBuf, String)>,
 }
 
 impl Graph {
+    pub fn provider(&mut self, id: &str, p: &Value, root: &Path) -> Result<()> {
+        let bad = || Blocked("UNVERIFIED_GUARD_DEPENDENCY");
+        let [lib] = p["targets"].as_array().ok_or_else(bad)?.as_slice() else {
+            return Err(bad());
+        };
+        let src = PathBuf::from(lib["src_path"].as_str().ok_or_else(bad)?);
+        if !p["source"].is_null()
+            || p["dependencies"] != json!([])
+            || lib["kind"] != json!(["lib"])
+            || !crate::paths::inside(&src, root)
+            || !core_engine::source_path(&src)
+        {
+            return Err(bad());
+        }
+        self.providers.insert(
+            id.into(),
+            (lib["name"].as_str().ok_or_else(bad)?.into(), src),
+        );
+        Ok(())
+    }
+
     pub fn add(&mut self, id: &str, p: &Value) -> Result<()> {
         if !matches!(p["name"].as_str(), Some("core-contracts" | "core-spec"))
             && !crate::trust::registry(p)
@@ -240,7 +262,15 @@ pub fn artifact(p: &Project, t: &str, event: &Value, seen: &mut BTreeSet<String>
     let bad = || Blocked("ARTIFACT_MISMATCH");
     let id = event["package_id"].as_str().ok_or_else(bad)?;
     let a = &event["target"];
-    let target = p.units.contains_key(id);
+    let target = p.units.contains_key(id) || p.roles.providers.contains_key(id);
+    if let Some((name, src)) = p.roles.providers.get(id) {
+        if a["name"] != *name
+            || a["kind"] != json!(["lib"])
+            || !crate::paths::source(a["src_path"].as_str(), src)
+        {
+            return Err(bad());
+        }
+    }
     if let Some(u) = p.units.get(id) {
         if a["name"] != u.name
             || a["kind"] != json!(["lib"])
@@ -323,7 +353,11 @@ pub fn artifact(p: &Project, t: &str, event: &Value, seen: &mut BTreeSet<String>
 // A successful exit is insufficient. Require the selected units and
 // the entire reviewed host closure on this invocation, even for fresh crates.
 pub fn complete(p: &Project, seen: &BTreeSet<String>) -> Result<()> {
-    if p.units.keys().any(|id| !seen.contains(id)) {
+    if p.units
+        .keys()
+        .chain(p.roles.providers.keys())
+        .any(|id| !seen.contains(id))
+    {
         return Err(Blocked("ARTIFACT_MISMATCH"));
     }
     if p.units.values().any(|u| u.contract_macro)

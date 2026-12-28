@@ -201,9 +201,6 @@ impl Project {
         }
         let mut binding = json!({"tools":tool.binding,"config":digest(json!(configs).to_string()),"units":identities,
           "graph":self.graph,"manifests":digest(json!(manifests).to_string()),"lock":hash_file(&self.root.join("Cargo.lock"))?});
-        if let Some(ref p) = self.policy {
-            binding["governance"] = p.binding(&tool.binding)?;
-        }
         if !self.bindings.is_empty() {
             binding["l2_bindings"] = json!(self.bindings);
         }
@@ -228,6 +225,9 @@ impl Project {
                 return Err(Blocked("SOURCE_ENCODING"));
             }
             sources.insert(path.clone(), hash_file(&path)?);
+        }
+        if let Some(ref p) = self.policy {
+            binding["governance"] = p.binding(&binding, &sources, &self.root)?;
         }
         let id = format!("s_{}", digest(json!([binding, sources]).to_string()));
         Ok(Snapshot {

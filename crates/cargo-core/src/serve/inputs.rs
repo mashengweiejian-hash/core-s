@@ -120,13 +120,27 @@ pub(crate) fn pins(project: &Project, s: &Snapshot) -> crate::Result<Value> {
         let hash = file(path).map_err(|_| crate::Error::Blocked("STALE"))?;
         files.insert(path.clone(), hash);
     }
-    Ok(json!(files))
+    let mut pins = json!(files);
+    if let Some(policy) = &project.policy {
+        pins["$boundary-policy"] = policy.display_pin.clone();
+    }
+    Ok(pins)
+}
+
+pub fn display_fresh(pins: &Value) -> bool {
+    pins.get("$boundary-policy")
+        .is_none_or(crate::governance::current_display)
 }
 
 pub fn fresh(pins: &Value, stop: &AtomicBool) -> bool {
     pins.as_object().is_some_and(|files| {
         files.iter().all(|(p, h)| {
-            !stop.load(Ordering::Acquire) && file(Path::new(p)).is_ok_and(|d| d == *h)
+            !stop.load(Ordering::Acquire)
+                && if p == "$boundary-policy" {
+                    display_fresh(pins)
+                } else {
+                    file(Path::new(p)).is_ok_and(|d| d == *h)
+                }
         })
     })
 }

@@ -43,7 +43,10 @@ impl Project {
         let mut roles = crate::bare::Graph::default();
         if o.bare().is_some() {
             crate::bare::manifest(&root)?;
-            if !m["metadata"]["core"]["trusted_boundary"].is_null() {
+            if m["metadata"]["core"]["trusted_boundary"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["kind"] != "guard"))
+            {
                 return Err(Blocked("UNBOUND_TARGET_POLICY"));
             }
         }
@@ -84,7 +87,17 @@ impl Project {
                     .ok_or(Fault("BAD_MANIFEST"))?;
                 materials.insert(id.to_owned(), dir.to_owned());
                 if o.bare().is_some() {
-                    roles.add(id, package)?;
+                    if policy.as_ref().is_some_and(|p| p.external.contains(id)) {
+                        if !proposed.as_array().is_some_and(|rows| {
+                            rows.iter()
+                                .any(|r| r["kind"] == "guard" && r["package"] == package["name"])
+                        }) {
+                            return Err(Blocked("UNBOUND_TARGET_POLICY"));
+                        }
+                        roles.provider(id, package, &root)?;
+                    } else {
+                        roles.add(id, package)?;
+                    }
                 }
             }
             if crate::trust::registry(package) {

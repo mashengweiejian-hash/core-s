@@ -50,7 +50,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Run selected fast gate
-        if: runner.os != 'Windows' || (matrix.task != 'bare' && !startsWith(matrix.task, 'g2') && matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse' && matrix.task != 'parity' && matrix.task != 'm5diff' && matrix.task != 'lsp' && matrix.task != 'vscode' && matrix.task != 'pr' && matrix.task != 'readonly' && matrix.task != 'public97')
+        if: runner.os != 'Windows' || (matrix.task != 'bare' && !startsWith(matrix.task, 'g2') && !startsWith(matrix.task, 'g3') && matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse' && matrix.task != 'parity' && matrix.task != 'm5diff' && matrix.task != 'lsp' && matrix.task != 'vscode' && matrix.task != 'pr' && matrix.task != 'readonly' && matrix.task != 'public97')
         shell: bash
         run: |
           if [[ "$TASK" == "vscode" ]]; then
@@ -59,7 +59,7 @@ jobs:
             "$PY" -B scripts/fast_ci.py "$TASK"
           fi
       - name: Run Git or session checks with the native linker in the isolated test account
-        if: runner.os == 'Windows' && (matrix.task == 'bare' || startsWith(matrix.task, 'g2') || matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse' || matrix.task == 'parity' || matrix.task == 'm5diff' || matrix.task == 'lsp' || matrix.task == 'vscode' || matrix.task == 'pr' || matrix.task == 'readonly' || matrix.task == 'public97')
+        if: runner.os == 'Windows' && (matrix.task == 'bare' || startsWith(matrix.task, 'g2') || startsWith(matrix.task, 'g3') || matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse' || matrix.task == 'parity' || matrix.task == 'm5diff' || matrix.task == 'lsp' || matrix.task == 'vscode' || matrix.task == 'pr' || matrix.task == 'readonly' || matrix.task == 'public97')
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'

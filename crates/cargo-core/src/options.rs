@@ -33,6 +33,7 @@ pub struct Options {
     pub public_scope: bool,
     pub agent_v2: bool,
     pub agent_v3: bool,
+    pub display_boundaries: bool,
     pub invariant: bool,
     pub advisory: bool,
     pub disabled: bool,

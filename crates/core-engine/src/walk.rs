@@ -19,6 +19,7 @@ mod difference;
 mod fixed;
 pub(crate) mod floats;
 mod fold;
+mod guards;
 mod iterators;
 mod loops;
 mod numbers;
@@ -71,6 +72,7 @@ enum Val {
     Indexed(Box<(Num, Val)>),
     Tag(String, String),
     Own(usize),
+    Guard(usize),
     Ref(usize),
     Record(records::Place),
     Moved,
@@ -127,6 +129,7 @@ struct Frame {
     used: usize,
     budget: usize,
     objects: Vec<Object>,
+    guards: Vec<guards::Ticket>,
     data: Vec<aggregates::Aggregate>,
     projected_rows: BTreeSet<usize>,
     cursors: Vec<iterators::Cursor>,
@@ -343,7 +346,7 @@ impl Machine<'_> {
             !o.finished
                 && (!self.program.rules.supports_v6() || !self.program.drops.contains_key(&o.ty))
         });
-        if self.s.no_panic || unpaid {
+        if self.s.no_panic || unpaid || self.s.guards.iter().any(|t| t.live) {
             return Err(Signal::Stop("PANIC", why, at));
         }
         unknown(at, "UNMODELED_UNWIND")

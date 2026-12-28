@@ -1,5 +1,11 @@
 //! core.session.v1. One owner linearizes revocation, subscription changes
 //! and publication. Only disposable workers hold a cache lease or run Cargo.
+fn receipts(p: &Value) -> bool {
+    p["rules"] == "v0.8"
+        && p["evidence"] == "core.agent.v3"
+        && p["display_target"] == p["target"].as_str().unwrap_or("host")
+}
+
 pub(crate) mod inputs;
 pub(crate) mod lsp;
 mod process;
@@ -129,19 +135,34 @@ impl Workspace {
             .ok_or(INVALID)?;
         let view = self.current.as_ref().ok_or(STALE)?;
         let data = &view.data;
-        if data["code"] != 0 || data["report"]["snapshot"] != p["snapshot"] {
+        if (data["code"] != 0
+            && !(receipts(&self.scope) && data["report"]["coverage"]["complete"] == true))
+            || data["report"]["snapshot"] != p["snapshot"]
+        {
             return Err(STALE);
         }
         let mut report = data["report"].clone();
         report["command"] = json!(method);
-        let code = crate::agent::answer(
-            &mut report,
-            method,
-            name,
-            &data["database"],
-            &data["change"],
-        );
-        if stamp.as_ref() != Ok(&view.stamp) {
+        let code = if method == "impact" && receipts(&self.scope) {
+            let roots = serde_json::from_value(report["roots"].clone()).map_err(|_| FAILED)?;
+            if let Some(value) = crate::evidence::impact(name, &data["database"], &roots) {
+                report["result"] = value;
+                report["status"] = json!("FOUND");
+                0
+            } else {
+                report["status"] = json!("NOT_FOUND");
+                2
+            }
+        } else {
+            crate::agent::answer(
+                &mut report,
+                method,
+                name,
+                &data["database"],
+                &data["change"],
+            )
+        };
+        if stamp.as_ref() != Ok(&view.stamp) || !inputs::display_fresh(&data["pins"]) {
             self.current = None;
             return Err(STALE);
         }
@@ -271,7 +292,16 @@ impl<W: Write> Service<W> {
     fn open(&mut self, p: &Value) -> Reply {
         if !fields(
             p,
-            &["root", "rules", "build", "trusted", "policy", "target"],
+            &[
+                "root",
+                "rules",
+                "build",
+                "trusted",
+                "policy",
+                "target",
+                "evidence",
+                "display_target",
+            ],
         ) {
             return Err(INVALID);
         }
@@ -279,6 +309,9 @@ impl<W: Write> Service<W> {
             || p.get("policy").is_some_and(|v| v != "local")
             || p.get("build").is_some_and(|v| v != "workspace")
         {
+            return Err(DENIED);
+        }
+        if (p.get("evidence").is_some() || p.get("display_target").is_some()) && !receipts(p) {
             return Err(DENIED);
         }
         let rule = match p.get("rules") {
@@ -309,6 +342,10 @@ impl<W: Write> Service<W> {
             "rules":rule,"build":"workspace","generation":0,"documents":{}});
         if let Some(t) = p.get("target") {
             scope["target"] = t.clone();
+        }
+        if receipts(p) {
+            scope["evidence"] = p["evidence"].clone();
+            scope["display_target"] = p["display_target"].clone();
         }
         self.spaces.insert(
             key,
@@ -403,6 +440,9 @@ impl<W: Write> Service<W> {
                 revoke(&mut self.out, &mut self.stats, ws, None, STALE)?;
                 if let Some(target) = p.get("target") {
                     ws.scope["target"] = target.clone();
+                    if ws.scope["evidence"] == "core.agent.v3" {
+                        ws.scope["display_target"] = target.clone();
+                    }
                     ws.probes = Value::Null;
                 }
                 ws.saved = saved;
@@ -525,7 +565,7 @@ impl<W: Write> Service<W> {
         // Serialize the terminal frame only after the last input check.
         let batch = ws.batch.take().unwrap();
         let reply = result.and_then(|data| {
-            if stamp.as_ref() != Ok(&batch.stamp) {
+            if stamp.as_ref() != Ok(&batch.stamp) || !inputs::display_fresh(&data["pins"]) {
                 return Err(STALE);
             }
             let mut body = json!({"report":data["report"],"scope":ws.scope,

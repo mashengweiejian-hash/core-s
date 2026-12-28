@@ -18,6 +18,11 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
     };
     let editor = args.get(2).is_some_and(|a| a == "--editor");
     let pos = 2 + usize::from(editor);
+    let receipts = args.get(pos).is_some_and(|v| v == "--receipts");
+    if receipts && args.get(1).map(String::as_str) != Some("v0.8") {
+        return ExitCode::from(3);
+    }
+    let pos = pos + usize::from(receipts);
     let target = args.get(pos).cloned();
     if args.len() != pos + usize::from(target.is_some())
         || target.as_deref().is_some_and(|t| {
@@ -32,6 +37,9 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
     let o = Options {
         command: "check".into(),
         json: true,
+        agent_v3: receipts,
+        display_boundaries: receipts,
+        disabled: receipts,
         rules,
         target,
         ..Options::default()
@@ -66,7 +74,27 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
     if rules.supports_v6() {
         report["rules"] = json!(rules.name())
     }
-    let db = if code == 0 {
+    let complete = receipts && job.analysis.database["inventory"]["coverage"]["complete"] == true;
+    let mut strict = code;
+    if receipts {
+        report["schema"] = json!("core.agent.v3");
+        if complete {
+            report["coverage"] = job.analysis.database["inventory"]["coverage"].clone();
+            report["roots"] = crate::evidence::projection(&job.analysis.database);
+            if code == 0 && report["coverage"]["U"] != 0 {
+                strict = 2;
+                report["status"] = json!("UNKNOWN");
+            } else if code == 0 && report["coverage"]["T"] != 0 {
+                strict = 2;
+                report["status"] = json!("CONDITIONAL");
+            }
+        }
+        report["workspace_status"] = report["status"].clone();
+        report["strict_exit_code"] = json!(strict);
+        report["l2"]["executed"] = json!(false);
+    }
+    let code = strict;
+    let db = if code == 0 || complete {
         job.analysis.database
     } else if let Some(rows) = symbols.filter(Value::is_object) {
         json!({"symbols":rows})
@@ -96,6 +124,9 @@ pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
         }
         cmd.arg("--editor").env("CARGO_NET_OFFLINE", "true");
     }
+    if super::receipts(scope) {
+        cmd.arg("--receipts");
+    }
     if let Some(t) = scope.get("target") {
         cmd.arg(t.as_str().ok_or(FAILED)?);
     }
@@ -113,7 +144,12 @@ pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
     }
     let report = &doc["report"];
     let code = doc["code"].as_u64().ok_or(FAILED)?;
-    if report["schema"] != "core.agent.v1"
+    if report["schema"]
+        != (if super::receipts(scope) {
+            "core.agent.v3"
+        } else {
+            "core.agent.v1"
+        })
         || report["command"] != "check"
         || !report["snapshot"]
             .as_str()

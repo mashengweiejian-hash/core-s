@@ -72,6 +72,13 @@ impl Folder {
             if ws.scope["rules"] == "v0.8" {
                 body["rules"] = ws.scope["rules"].clone();
             }
+            if super::super::receipts(&ws.scope) && !body["snapshot"].is_null() {
+                if let Some(data) = self.view(peer) {
+                    body["coverage"] = data["report"]["coverage"].clone();
+                    body["display_target"] = ws.scope["display_target"].clone();
+                    body["workspace_status"] = data["report"]["workspace_status"].clone();
+                }
+            }
             if let Some(t) = ws.scope.get("target") {
                 body["target"] = t.clone();
                 if !body["snapshot"].is_null() {
@@ -141,6 +148,7 @@ impl Folder {
         peer: &mut Peer,
         v08: bool,
         target: Option<&str>,
+        receipts: bool,
     ) -> io::Result<()> {
         self.challenge = None;
         if allowed(&self.root) {
@@ -150,6 +158,10 @@ impl Folder {
             }
             if let Some(t) = target {
                 params["target"] = json!(t);
+            }
+            if receipts {
+                params["evidence"] = json!("core.agent.v3");
+                params["display_target"] = json!(target.unwrap_or("host"));
             }
             if let Ok(open) = peer.session.open(&params) {
                 let key = open["scope"]["workspace"].as_str().unwrap().to_owned();

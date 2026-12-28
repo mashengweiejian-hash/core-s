@@ -22,6 +22,9 @@ impl Machine<'_> {
         evaluated
     }
     fn assume(&self, row: &Value, args: &[Val], at: Span) -> Run {
+        if row["kind"] == "guard" {
+            return unknown(at, "GUARD_BINDING");
+        }
         if row.is_null() {
             return unknown(at, "UNMODELED_EXTERNAL");
         }

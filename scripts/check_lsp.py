@@ -22,11 +22,12 @@ LATENCY = []
 
 def accepts(state, msg):
     current = state.get(msg["core"]["root"], {})
-    return (current.get("status") in ("REJECT", "UNKNOWN") and
+    return ((current.get("status") in ("REJECT", "UNKNOWN") or
+             (current.get("display_target") and current.get("status") in ("PASS", "CONDITIONAL"))) and
             all(msg["core"].get(k) == current.get(k) for k in ("epoch", "generation", "snapshot")))
 
 FIX = ROOT / "crates/core-engine/tests/fixtures/capacity"
-FINAL = {"PASS", "REJECT", "UNKNOWN", "ERROR"}
+FINAL = {"PASS", "REJECT", "UNKNOWN", "CONDITIONAL", "ERROR"}
 CHECK = "textDocument/publishDiagnostics"
 STATUS = "core/status"
 TRUST = "core/requestTrust"
@@ -91,7 +92,7 @@ class Editor:
             self.trust[uri] = msg["id"]
         elif method == STATUS:
             assert "id" not in msg and type(params["generation"]) is int
-            if params["status"] in ("PASS", "REJECT", "UNKNOWN"):
+            if params["status"] in ("PASS", "REJECT", "UNKNOWN", "CONDITIONAL"):
                 assert params["snapshot"]
             else:
                 assert not params.get("snapshot")

@@ -149,7 +149,8 @@ fn seal(
             gaps.insert("INCOMPLETE_GRAPH".to_owned());
         }
         if !r["declared"].is_null()
-            && matches!(r["evidence"].as_str(), Some("unknown" | "trusted_boundary"))
+            && (r["evidence"] == "unknown"
+                || (r["evidence"] == "trusted_boundary" && s.binding["tools"]["rules"] != "v0.8"))
         {
             gaps.insert("INCOMPLETE_EVIDENCE".into());
         }
@@ -187,6 +188,9 @@ fn seal(
         serde_json::from_value(db["inactive"].clone()).map_err(|_| Fault("INVENTORY_FORMAT"))?;
     let mut meta = json!({"commit":commit,"snapshot":s.id,"lock":s.binding["lock"],"tools":s.binding["tools"],"config":s.binding["config"],
         "coverage":coverage,"units":packages,"diagnostics":diagnostics,"graph_complete":!gaps.contains("INCOMPLETE_GRAPH")});
+    if s.binding["tools"]["rules"] == "v0.8" {
+        meta["roots"] = crate::evidence::projection(db);
+    }
     if s.binding["tools"].get("platform").is_some() {
         meta["graph"] = s.binding["graph"].clone();
         meta["l2"] = json!({"executed":false});

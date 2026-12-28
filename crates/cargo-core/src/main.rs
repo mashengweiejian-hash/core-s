@@ -116,7 +116,15 @@ impl Session {
                 return Err(e);
             }
         }
-        if o.bare().is_none() && (!o.agent_v3 || o.command == "check") && o.rules.supports_v2() {
+        if o.bare().is_none()
+            && (!o.agent_v3
+                || (o.command == "check"
+                    && !(o.rules.name() == "v0.8"
+                        && s.binding["governance"]["entries"]
+                            .as_object()
+                            .is_some_and(|m| !m.is_empty()))))
+            && o.rules.supports_v2()
+        {
             self.preview = preview::verify(&p, o, &s, &tools, r, &mut self.analysis);
         }
         if self.serving {
@@ -140,6 +148,9 @@ impl Session {
         self.run.validate(o, &end)?;
         let a = &mut self.analysis;
         let success = (!o.agent_v3 || a.database["inventory"]["coverage"]["U"] == 0)
+            && (!o.agent_v3
+                || o.rules.name() != "v0.8"
+                || a.database["inventory"]["coverage"]["T"] == 0)
             && !a.database.is_null()
             && r.roots > 0
             && r.diagnostics.iter().all(|v| v["severity"] == "warning");

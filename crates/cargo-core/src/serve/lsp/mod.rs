@@ -112,6 +112,22 @@ impl Editor {
         if fields(v, &["jsonrpc", "id", "result"])
             && (v["result"] == json!({"uri":folder.uri,"trusted":true})
                 || v["result"] == json!({"uri":folder.uri,"trusted":true,"rules":"v0.8"})
+                || (fields(
+                    &v["result"],
+                    &[
+                        "uri",
+                        "trusted",
+                        "rules",
+                        "target",
+                        "evidence",
+                        "display_target",
+                    ],
+                ) && super::receipts(&v["result"])
+                    && v["result"]["uri"] == folder.uri
+                    && v["result"]["trusted"] == true
+                    && v["result"]
+                        .get("target")
+                        .is_none_or(|t| t.as_str().is_some_and(crate::bare::supported)))
                 || (fields(&v["result"], &["uri", "trusted", "rules", "target"])
                     && v["result"]["uri"] == folder.uri
                     && v["result"]["trusted"] == true
@@ -124,6 +140,7 @@ impl Editor {
                 &mut self.peer,
                 v["result"]["rules"] == "v0.8",
                 v["result"]["target"].as_str(),
+                super::receipts(&v["result"]),
             )
         } else {
             folder.restrict(&mut self.peer)

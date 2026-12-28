@@ -168,6 +168,21 @@ fn missing(issue: &Value) -> Option<String> {
 pub(super) fn diagnostics(data: &Value, root: &Path, utf8: bool) -> BTreeMap<String, Vec<Value>> {
     let mut view = View::new(root, &data["pins"], utf8);
     let mut out = BTreeMap::<String, Vec<Value>>::new();
+    if let Some(roots) = data["report"]["roots"].as_object() {
+        for (id, row) in roots {
+            let Some(loc) = view.at(&data["database"]["symbols"][id]["span"]) else {
+                continue;
+            };
+            let Some(uri) = loc["uri"].as_str() else {
+                continue;
+            };
+            out.entry(uri.into()).or_default().push(json!({
+                "source":"Core S","code":row["evidence"],"severity":3,"range":loc["range"],
+                "message":format!("{id} {}",row["grade"].as_str().unwrap_or("UNKNOWN (U)")),
+                "data":{"symbol":id,"receipt":row}
+            }));
+        }
+    }
     for d in data["report"]["diagnostics"]
         .as_array()
         .into_iter()
@@ -355,10 +370,29 @@ pub(super) fn lookup(
     let issue = first(rows, issues, id);
     match method {
         "core/witness" => Some(witness(&mut view, rows, issue?)),
-        "core/impact" => Some(impact(&mut view, rows, issues, id)),
+        "core/impact" => {
+            let mut result = impact(&mut view, rows, issues, id);
+            if report["roots"].is_object() {
+                let roots = serde_json::from_value(report["roots"].clone()).ok()?;
+                result["receipt"] = crate::evidence::impact(id, &data["database"], &roots)?;
+            }
+            Some(result)
+        }
         "textDocument/hover" => {
             let loc = view.at(at)?;
             let row = &rows[id];
+            if let Some(receipt) = report["roots"].get(id) {
+                let value = format!(
+                    "{}\n{} ({})\n{}",
+                    id,
+                    receipt["grade"].as_str()?,
+                    report["rules"].as_str()?,
+                    receipt
+                );
+                return Some(
+                    json!({"contents":{"kind":"plaintext","value":value},"range":loc["range"]}),
+                );
+            }
             let evidence = issue
                 .and_then(|d| d["code"].as_str())
                 .or_else(|| row["evidence"].as_str())

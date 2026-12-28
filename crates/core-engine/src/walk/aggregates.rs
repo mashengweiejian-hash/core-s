@@ -62,9 +62,12 @@ impl Machine<'_> {
     pub(super) fn movable(&self, v: &Val) -> bool {
         match v {
             Val::Data(id) => !self.program.local.layouts[&self.s.data[*id].ty].copy,
-            Val::Cursor(_) | Val::Vector | Val::Own(_) | Val::Boxed(_) | Val::Sequence(_, true) => {
-                true
-            }
+            Val::Guard(_)
+            | Val::Cursor(_)
+            | Val::Vector
+            | Val::Own(_)
+            | Val::Boxed(_)
+            | Val::Sequence(_, true) => true,
             Val::Sum(_, inner) => self.movable(inner),
             _ => false,
         }

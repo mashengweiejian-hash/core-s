@@ -6,7 +6,7 @@ mod boundary;
 mod layout;
 mod local;
 mod nominal;
-pub use boundary::boundary_signature;
+pub use boundary::{boundary_signature, guard_profile};
 mod constants;
 pub use constants::text_inputs;
 mod declarations;

@@ -2,6 +2,7 @@
 //! The invoking account, its toolchain, and its Cargo home are trusted, never
 //! a manifest, a repository-local Cargo configuration, or an SDK namesake.
 mod boundary;
+mod guards;
 use crate::{options::Options, preview::pool, Error::Blocked, Result};
 use core_engine::digest;
 use serde_json::{json, Value};
@@ -19,6 +20,8 @@ pub struct Policy {
     fingerprint: String,
     host: String,
     valid_until: u64,
+    guards: Vec<guards::Proposal>,
+    pub display_pin: Value,
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
@@ -272,6 +275,8 @@ impl Policy {
             }
         }
         let mut host = String::new();
+        let mut guards = Vec::new();
+        let policy_hash = digest(local.to_string());
         let mut contracts = BTreeMap::new();
         if !m["metadata"]["core"]["trusted_boundary"].is_null() {
             let mut ids = BTreeSet::new();
@@ -279,14 +284,25 @@ impl Policy {
                 let id = text(row, "id")?;
                 let key = text(row, "binding")?;
                 let target = text(row, "target")?;
-                if !ids.insert(id) || !host.is_empty() && host != target {
+                let resource = row["kind"] == "guard" && o.rules == core_engine::Rules::V08;
+                if !ids.insert(id) || (!resource && !host.is_empty() && host != target) {
                     return Err(Blocked("CONFLICTING_BOUNDARY"));
                 }
-                host = target.to_owned();
+                if !resource {
+                    host = target.to_owned();
+                }
                 let dep = aliases
                     .get(key)
                     .and_then(|&(from, to)| deps.get(to).map(|d| (from, d)));
-                let (call, item) = boundary::bind(
+                if resource {
+                    let proposal = guards::Proposal::new(row, dep, &local, o, m)?;
+                    if let Some(exp) = row["expires"].as_u64().filter(|e| *e > now) {
+                        end = end.min(exp)
+                    }
+                    guards.push(proposal);
+                    continue;
+                }
+                let (call, mut item) = boundary::bind(
                     row,
                     dep.map(|(from, d)| {
                         let unit = key.split_once("::").map_or("", |x| x.0);
@@ -303,6 +319,9 @@ impl Policy {
                     &mut end,
                     o,
                 )?;
+                if o.display_boundaries && local["boundaries"][id]["display"] != true {
+                    item["reason"] = json!("BOUNDARY_DISPLAY");
+                }
                 if contracts.insert(call, item).is_some() {
                     return Err(Blocked("CONFLICTING_BOUNDARY"));
                 }
@@ -315,9 +334,17 @@ impl Policy {
             fingerprint,
             host,
             valid_until: end,
+            guards,
+            display_pin: json!({"root":root,"policy":policy_hash,"until":end}),
         })
     }
-    pub fn binding(&self, tools: &Value) -> Result<Value> {
+    pub fn binding(
+        &self,
+        build: &Value,
+        sources: &BTreeMap<PathBuf, String>,
+        root: &Path,
+    ) -> Result<Value> {
+        let tools = &build["tools"];
         if self.valid_until <= time()? {
             return Err(Blocked("STALE"));
         }
@@ -327,8 +354,25 @@ impl Policy {
                 e["reason"] = json!("BOUNDARY_TARGET")
             }
         }
+        for proposal in &self.guards {
+            proposal.bind(build, sources, root, &mut entries)?;
+        }
         Ok(json!({"policy":self.fingerprint,"entries":entries}))
     }
+}
+
+pub fn current_display(pin: &Value) -> bool {
+    let Some(root) = pin["root"].as_str() else {
+        return false;
+    };
+    let Ok(mut local) = policy(Path::new(root)) else {
+        return false;
+    };
+    if let Some(obj) = local.as_object_mut() {
+        obj.remove("advisory");
+    }
+    time().is_ok_and(|t| pin["until"].as_u64().is_some_and(|end| t < end))
+        && pin["policy"] == digest(local.to_string())
 }
 
 // The approval is a presentation/exit decision, never a proof input.

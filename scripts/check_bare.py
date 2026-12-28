@@ -55,6 +55,7 @@ class Trial:
     def __init__(self, base):
         self.cli = Path(shutil.which("cargo-core")).resolve()
         lab = Lab(base / "lab", self.cli)
+        self.lab = lab
         self.repo = lab.work / "repo"
         self.app = self.repo / "examples/starter"
         shutil.copytree(ROOT / "examples/starter", self.app, ignore=shutil.ignore_patterns("target"))

@@ -446,6 +446,9 @@ impl Machine<'_> {
                 return unknown(end, "RESOURCE_ESCAPE");
             }
         }
+        if let Some(ticket) = out.guard_id() {
+            self.guard_return(ticket, id, root, end)?;
+        }
         if matches!(out, Val::Ref(_) | Val::Record(_) | Val::Loan(_)) || out.has_projection() {
             return unknown(end, "BORROW_ESCAPE");
         }
@@ -480,11 +483,27 @@ impl Machine<'_> {
         {
             return unknown(c.span(), "SHADOWED_CALL");
         }
+        if self.program.rules == Rules::V08 && p.qself.is_none() {
+            if let Some(row) = self.program.guard_edge(&f.module, &p.path) {
+                return self.guard_call(f, c, row);
+            }
+        }
         // Older rules do not track partially evaluated argument lists.
         let direct = (self.program.replacements.is_some() && self.s.stack.len() == 1)
             .then(|| self.live_call(f, c))
             .flatten();
         let mut args = self.operands(f, None, c.args.iter())?;
+        if self.program.rules == Rules::V08
+            && args.len() == 1
+            && args[0].guard_id().is_some()
+            && p.qself.is_none()
+            && p.path.segments.len() == 3
+            && p.path.segments[0].ident == "core"
+            && p.path.segments[1].ident == "mem"
+            && p.path.segments[2].ident == "forget"
+        {
+            return Err(Signal::Stop("MUST_EXIT", "GUARD_FORGOTTEN", c.span()));
+        }
         if p.qself.is_some() {
             let id = self.qualified(f, p, &args)?;
             let method = &self.program.functions[&id];

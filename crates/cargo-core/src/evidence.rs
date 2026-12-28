@@ -9,7 +9,18 @@ use std::{
 
 type Roots = BTreeMap<String, Value>;
 
-fn impact(name: &str, db: &Value, roots: &Roots) -> Option<Value> {
+pub(crate) fn projection(db: &Value) -> Value {
+    let mut roots = Roots::new();
+    for (id, row) in db["symbols"].as_object().into_iter().flatten() {
+        if !row["grade"].is_null() {
+            roots.insert(id.clone(),json!({"evidence":row["evidence"],"grade":row["grade"],"boundaries":row["boundaries"],
+                "reasons":row["reasons"],"footprint":row["footprint"]}));
+        }
+    }
+    json!(roots)
+}
+
+pub(crate) fn impact(name: &str, db: &Value, roots: &Roots) -> Option<Value> {
     let mut callers = BTreeSet::new();
     let mut recheck = BTreeSet::new();
     let mut affected = Roots::new();
@@ -141,7 +152,7 @@ pub fn finish(job: Session, o: &Options) -> ExitCode {
                 body["l2"] = result.data;
             } else {
                 body["l2"] = json!({"status":"NOT_RUN","reason":"L1_REQUIRED"});
-                if o.bare().is_some() {
+                if o.bare().is_some() || o.rules.name() == "v0.8" {
                     body["l2"]["executed"] = json!(false);
                 }
             }

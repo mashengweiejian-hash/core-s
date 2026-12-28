@@ -137,10 +137,17 @@ impl Index {
                     "id":key,"version":site["version"],"digest":site["digest"],
                     "requires":["no_alloc","no_panic"],"reason":null,"sites":[]})
                 });
+                if let Some(guard) = site.get("guard") {
+                    item["guard"] = guard.clone();
+                }
                 if !site["reason"].is_null() {
                     item["reason"] = site["reason"].clone()
                 }
-                item["sites"].as_array_mut().unwrap().push(json!({"path":site["path"],"span":site["span"],"callers":site["callers"],"reason":site["reason"]}));
+                let mut point = json!({"path":site["path"],"span":site["span"],"callers":site["callers"],"reason":site["reason"]});
+                if let Some(event) = site.get("operation") {
+                    point["operation"] = event.clone();
+                }
+                item["sites"].as_array_mut().unwrap().push(point);
             }
             let state = if let Some(issues) = failed.get(id) {
                 if issues.iter().any(|v| v["severity"] == "error") {
@@ -161,6 +168,22 @@ impl Index {
                 "verified"
             };
             row["evidence"] = json!(state);
+            if self.rules == Rules::V08 {
+                row["grade"] = json!(match state {
+                    "verified" => "PROVED (V)",
+                    "trusted_boundary" => "TRUSTED (T)",
+                    "violation" => "REJECT (F)",
+                    _ => "UNKNOWN (U)",
+                });
+                row["reasons"] = json!(failed
+                    .get(id)
+                    .into_iter()
+                    .flatten()
+                    .map(|v| json!({
+                        "code":v["code"],"reason":v["reason"],"path":v["path"]
+                    }))
+                    .collect::<Vec<_>>());
+            }
             row["boundaries"] = json!(deps.into_values().collect::<Vec<_>>());
             row["unresolved"] = json!(unresolved);
             row["footprint"] = json!(ev.visited);

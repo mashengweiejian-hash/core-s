@@ -102,6 +102,7 @@ impl<'ast> Visit<'ast> for Bindings<'_> {
                 self.calls.insert(id);
             } else if !self.constructor(p, c.args.len())
                 && !self.primitive_call(p, c)
+                && self.index.guard_edge(self.module, &p.path).is_none()
                 && !matches!(
                     p.path
                         .segments
@@ -233,7 +234,7 @@ impl Index {
             types
         };
         let types = if self.rules == Rules::V08 {
-            digest(json!([types, self.target, self.alloc, "fixed-layout-v1"]).to_string())
+            digest(json!([types, self.target, self.alloc, "fixed-layout-v1+guard-v1"]).to_string())
         } else {
             types
         };

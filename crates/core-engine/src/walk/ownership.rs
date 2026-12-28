@@ -237,6 +237,7 @@ impl Machine<'_> {
     pub(super) fn dispose(&mut self, v: Val, at: Span) -> Run<()> {
         if self.program.rules.supports_v6() {
             match v {
+                Val::Guard(id) => return self.drop_guard(id, at),
                 Val::Cursor(id) => return self.drop_cursor(id, at),
                 Val::Data(id) => return self.drop_data(id, at),
                 Val::Boxed(id) => return self.drop_box(id, at),
@@ -276,6 +277,9 @@ impl Machine<'_> {
         Ok(())
     }
     pub(super) fn finish_root(&mut self, at: Span) -> Run<()> {
+        if self.s.guards.iter().any(|t| t.live || !t.disposed) {
+            return unknown(at, "GUARD_ESCAPE");
+        }
         for id in 0..self.s.objects.len() {
             if !self.s.objects[id].disposed {
                 self.discharge(id, at, "UNPAID_AT_EXIT")?;

@@ -74,3 +74,75 @@ pub fn boundary_signature(src: &str, row: &Value) -> bool {
     syn::parse_file(&template)
         .is_ok_and(|a| a.to_token_stream().to_string() == ast.to_token_stream().to_string())
 }
+
+// One no_std provider per family. Compare the complete parsed module, not a
+// last path segment, a "released" flag or the mere existence of a Drop impl.
+// The two foreign effects remain assumptions even for a matching adapter.
+pub fn guard_profile(src: &str, row: &Value) -> Option<&'static str> {
+    let family = row["family"].as_str()?;
+    let acquire = row["path"].as_str().filter(|n| valid(n))?;
+    let release = row["release"].as_str().filter(|n| valid(n))?;
+    let (fields, signature, raw) = match family {
+        "SpinLockGuard" => (
+            "lock,owner",
+            "(u64,u64)->Option<SpinLockGuard>;(&mut SpinLockGuard,u64,u64)->()",
+            "spin",
+        ),
+        "IrqGuard" => (
+            "cpu,context,level,saved",
+            "(u64,u64,u64,u64)->Option<IrqGuard>;(&mut IrqGuard,u64,u64,u64,u64)->()",
+            "irq",
+        ),
+        _ => return None,
+    };
+    if acquire == release || row["signature"] != signature {
+        return None;
+    }
+    let typed = fields
+        .split(',')
+        .map(|x| format!("{x}:u64"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let stored = fields
+        .split(',')
+        .map(|x| format!("self.{x}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let source = syn::parse_file(src).ok()?.to_token_stream().to_string();
+    let interface = format!(
+        r#"
+        #![no_std]
+        pub struct {family} {{ {typed}, live:bool }}
+        unsafe extern "C" {{
+            fn {raw}_begin({typed})->bool;
+            fn {raw}_end({typed});
+        }}
+        pub fn {acquire}({typed})->Option<{family}> {{
+            if unsafe {{ {raw}_begin({fields}) }} {{
+                Some({family} {{ {fields}, live:true }})
+            }} else {{None}}
+        }}
+        pub fn {release}(g:&mut {family},{typed}) {{
+            unsafe {{ {raw}_end({fields}) }}
+            g.live=false;
+        }}
+    "#
+    );
+    let automatic = format!("if self.live {{ unsafe {{ {raw}_end({stored}) }} self.live=false; }}");
+    for (profile, body) in [
+        ("automatic", Some(automatic.as_str())),
+        ("empty", Some("")),
+        ("manual", None),
+    ] {
+        let mut text = interface.clone();
+        if let Some(body) = body {
+            text.push_str(&format!(
+                "impl Drop for {family} {{fn drop(&mut self) {{{body}}}}}"
+            ));
+        }
+        if syn::parse_file(&text).ok()?.to_token_stream().to_string() == source {
+            return Some(profile);
+        }
+    }
+    None
+}
