@@ -22,19 +22,14 @@ impl Val {
 }
 
 impl Index {
-    pub(crate) fn guard_reserved(&self, unit: &str, name: &str) -> bool {
-        self.rules == Rules::V08
-            && self
-                .mixed
-                .as_ref()
-                .and_then(Value::as_object)
-                .is_some_and(|rows| {
-                    rows.iter().any(|(path, row)| {
-                        row["kind"] == "guard"
-                            && path.split("::").next() == Some(unit)
-                            && (row["family"] == name || path.rsplit("::").next() == Some(name))
-                    })
-                })
+    pub(crate) fn guard_reserved(rows: Option<&Value>, unit: &str, name: &str) -> bool {
+        rows.and_then(Value::as_object).is_some_and(|rows| {
+            rows.iter().any(|(path, row)| {
+                row["kind"] == "guard"
+                    && path.split("::").next() == Some(unit)
+                    && (row["family"] == name || path.rsplit("::").next() == Some(name))
+            })
+        })
     }
 
     pub(crate) fn guard_edge(&self, module: &str, path: &syn::Path) -> Option<&Value> {

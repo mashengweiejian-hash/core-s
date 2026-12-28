@@ -265,7 +265,9 @@ impl Index {
                 }
             }
             let reserved = |name: &str| {
-                if self.guard_reserved(krate, name) {
+                if self.rules == Rules::V08
+                    && Self::guard_reserved(self.mixed.as_ref(), krate, name)
+                {
                     return true;
                 }
                 scalar(name)
