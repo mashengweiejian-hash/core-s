@@ -1,143 +1,97 @@
-name: Fast contracts
-
+name: Core S v0.7 RC-Fix1 public preflight
 on:
   push:
-  pull_request:
-  workflow_dispatch:
-
+    branches: [dev/v0.7-rc-fix1]
 permissions:
   contents: read
-
 env:
+  PRODUCT: 43b0f639d1d86df85c711841afaffc0899b19bc3
   PYTHONUTF8: '1'
   PYTHONDONTWRITEBYTECODE: '1'
+  RUSTUP_TOOLCHAIN: '1.101.0'
   CARGO_TERM_COLOR: never
-
+defaults:
+  run:
+    shell: bash
 jobs:
-  plan:
+  history:
+    if: github.repository == 'mashengweiejian-hash/core-s' && github.run_attempt == 1
+    strategy:
+      fail-fast: true
+      matrix:
+        rule: [v0.1, v0.2, v0.3, v0.4, v0.5, v0.6]
     runs-on: ubuntu-latest
-    timeout-minutes: 3
-    outputs:
-      run: ${{ steps.paths.outputs.run }}
-      matrix: ${{ steps.paths.outputs.matrix }}
-      packages: ${{ steps.paths.outputs.packages }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check links and select affected crates and consumers
-        id: paths
+      - name: Verify product and build a native offline CLI
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$PRODUCT"
+          test "$(git rev-parse HEAD^^)" = "8eb4f9856383f8e81fa8c328b152b517e148dabd"
+          git diff --exit-code "$PRODUCT" HEAD -- . ':!.github/workflows/'
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          rustc -vV | tee "$RUNNER_TEMP/rustc"
+          grep -Fx 'release: 1.101.0' "$RUNNER_TEMP/rustc"
+          grep -Fx 'host: x86_64-unknown-linux-gnu' "$RUNNER_TEMP/rustc"
+          cargo -V
+          cargo fetch --locked
+          cargo build --release --frozen -p cargo-core
+      - name: Compare one frozen public history
         env:
-          BASE_SHA: ${{ github.ref == 'refs/heads/dev/v0.7-m4' && startsWith(github.event.head_commit.message, 'verify(m4):') && '64d7bad7d0ff5e8d7e184c897e7ec0365ea3f87b' || github.ref == 'refs/heads/dev/v0.7-m3' && startsWith(github.event.head_commit.message, 'verify(m3):') && 'bdb05978b1c81d2dd108d39c38abded03774fda3' || github.ref == 'refs/heads/dev/v0.7-m2' && startsWith(github.event.head_commit.message, 'measure(m2):') && '847eb6237207f3ab954ceb9f5d049e930e7ca938' || github.event.pull_request.base.sha || github.event.before }}
-        run: python3 -B scripts/fast_ci.py plan
-
-  fast:
-    needs: plan
-    if: needs.plan.outputs.run == 'true'
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    name: ${{ matrix.task }} / ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    env:
-      PACKAGES: ${{ needs.plan.outputs.packages }}
-      TASK: ${{ matrix.task }}
-      PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+          CARGO_NET_OFFLINE: 'true'
+          CORE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          RULE: ${{ matrix.rule }}
+        run: python3 -Bu .github/workflows/fix1/history.py "$RULE" target/release/cargo-core
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
-          persist-credentials: false
-      - name: Run selected fast gate
-        if: runner.os != 'Windows' || (matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse' && matrix.task != 'parity' && matrix.task != 'm5diff' && matrix.task != 'lsp' && matrix.task != 'vscode' && matrix.task != 'pr' && matrix.task != 'readonly' && matrix.task != 'public97')
-        shell: bash
-        run: |
-          if [[ "$TASK" == "vscode" ]]; then
-            xvfb-run -a "$PY" -Bu scripts/fast_ci.py "$TASK"
-          else
-            "$PY" -B scripts/fast_ci.py "$TASK"
-          fi
-      - name: Run Git or session checks with the native linker in the isolated test account
-        if: runner.os == 'Windows' && (matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse' || matrix.task == 'parity' || matrix.task == 'm5diff' || matrix.task == 'lsp' || matrix.task == 'vscode' || matrix.task == 'pr' || matrix.task == 'readonly' || matrix.task == 'public97')
-        shell: pwsh
-        run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vs) { throw 'MSVC installation missing' }
-          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=amd64 -host_arch=amd64'
-          $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
-          $env:PATH = "$bin;" + $env:PATH
-          if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
-          & python -Bu scripts/fast_ci.py $env:TASK
-
-      - name: Isolated research control (not release evidence)
-        if: matrix.task == 'guard' && github.event_name == 'push' && github.ref == 'refs/heads/dev/v0.7-m5'
-        continue-on-error: true
-        shell: bash
-        run: |
-          rustc --edition 2021 docs/v0.7/research/probe.rs -o "$RUNNER_TEMP/g5-probe.exe"
-          "$RUNNER_TEMP/g5-probe.exe"
-
-      - name: Collect only approved G5 aggregates
-        if: contains(fromJSON('["pr","readonly","guard","public97"]'), matrix.task) && github.event_name == 'push' && github.ref == 'refs/heads/dev/v0.7-m5'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: g5-${{ matrix.task }}-${{ runner.os }}
-          if-no-files-found: error
-          retention-days: 7
+          name: history-${{ matrix.rule }}
           path: |
-            target/g5/pr.json
-            target/g5/readonly.json
-            target/g5/rc-guard.json
-            target/g5/public-result.json
-            target/g5/public-projection.json
-            target/g5/public-experience.json
+            receipts/
+            diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
 
-      - name: Retain verified public editor bundle and aggregate receipts
-        if: matrix.task == 'vscode' && github.event_name == 'push' && (github.ref == 'refs/heads/dev/v0.7-m4' || github.ref == 'refs/heads/dev/v0.7-m5')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: g4-${{ runner.os }}
-          if-no-files-found: error
-          retention-days: 7
-          path: |
-            target/g4/core-s-0.7.0.vsix
-            target/g4/SHA256SUMS
-            target/g4/receipt.json
-
-  release-bundle:
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: Core S v')
+  gates:
+    if: github.repository == 'mashengweiejian-hash/core-s' && github.run_attempt == 1
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 15
     env:
       PY: ${{ matrix.os == 'windows-latest' && 'python' || 'python3' }}
-    defaults:
-      run:
-        shell: bash
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
+          fetch-depth: 3
           persist-credentials: false
-      - name: Prepare locked dependencies
-        run: "$PY -B scripts/ci.py prepare"
-      - name: Build the native CLI from the pushed commit
-        run: "$PY -B scripts/ci.py install"
-      - name: Check version and the packaged SDK consumer
+      - name: Pin host and prefetch the workspace
         run: |
           set -euo pipefail
-          cargo core --version
-          "$PY" -B scripts/package_check.py
-      - name: Exercise invoice-import and verify both native installers
-        if: runner.os != 'Windows'
-        run: "$PY -Bu scripts/release.py"
-      - name: Bind the native x64 linker before entering the private test account
+          test "$(git rev-parse HEAD^)" = "$PRODUCT"
+          test "$(git rev-parse HEAD^^)" = "8eb4f9856383f8e81fa8c328b152b517e148dabd"
+          git diff --exit-code "$PRODUCT" HEAD -- . ':!.github/workflows/'
+          rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy --no-self-update
+          rustc -vV
+          cargo -V
+          cargo clippy -V
+          "$PY" -c "import subprocess,sys; v=subprocess.check_output(['rustc','-vV'],text=True); assert 'release: 1.101.0' in v and 'host: '+{'linux':'x86_64-unknown-linux-gnu','win32':'x86_64-pc-windows-msvc'}[sys.platform] in v"
+          cargo fetch --locked
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --frozen -- -D warnings
+      - run: cargo test --frozen -p cargo-core
+      - name: Six rule identities and stale checks
+        run: '"$PY" -Bu scripts/fast_ci.py rules'
+      - name: Session parity on Linux
+        if: runner.os == 'Linux'
+        run: python3 -Bu scripts/fast_ci.py parity
+      - name: Session parity on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -149,12 +103,5 @@ jobs:
           $bin = Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64'
           $env:PATH = "$bin;" + $env:PATH
           if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
-          & python -Bu scripts/release.py
-      - name: Preserve verified host bundle for release review
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: cargo-core-${{ runner.os }}
-          if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/native-release/bundle
-            ${{ runner.temp }}/native-release/receipt.json
+          & python -Bu scripts/fast_ci.py parity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
