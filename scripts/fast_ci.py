@@ -83,6 +83,8 @@ def select(files, packages):
             jobs.add("session")
         elif path == "scripts/check_lsp.py" or path.startswith("scripts/lsp_"):
             jobs.add("lsp")
+        elif path == "scripts/check_bare.py":
+            jobs.add("bare")
         elif path == "scripts/check_rules.py":
             jobs.add("rules")
         elif path in ("scripts/check_sdk.py", "scripts/check_m5_protocol.py") or path.startswith("skills/"):
@@ -166,6 +168,8 @@ def plan():
     files, packages = changed(), workspace()
     check_selection(packages)
     jobs, selected = select(files, packages)
+    if PARALLEL and "rules" in jobs and "bare" not in jobs:
+        jobs.append("bare")
     if PARALLEL and "session" in jobs:
         jobs.append("parity")
     if PARALLEL and "diff" in jobs:
@@ -232,6 +236,16 @@ def run(task):
         return plan()
     if task == "fmt":
         return call("cargo", "fmt", "--all", "--check")
+    if task == "bare":
+        if PARALLEL:
+            call("rustup", "target", "add", "aarch64-unknown-none", "x86_64-unknown-none")
+            call("cargo", "fetch", "--locked")
+            call("cargo", "fetch", "--locked", "--manifest-path", "examples/starter/Cargo.toml")
+        os.environ["CARGO_NET_OFFLINE"] = "true"
+        call("cargo", "build", "--frozen", "-p", "cargo-core", "--config", "profile.dev.package.sha2.opt-level=3")
+        target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
+        os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
+        return call(sys.executable, "-Bu", "scripts/check_bare.py")
     if task in G5:
         receipts = ROOT / "target/g5"
         receipts.mkdir(parents=True, exist_ok=True)
