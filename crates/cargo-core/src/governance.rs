@@ -99,7 +99,7 @@ pub(crate) fn policy(root: &Path) -> Result<Value> {
     Ok(doc)
 }
 
-fn tree(dir: &Path) -> Result<String> {
+pub(crate) fn tree(dir: &Path) -> Result<String> {
     let mut files = BTreeMap::new();
     if !core_engine::source_path(dir) {
         return Err(Blocked("PACKAGE_PATH"));

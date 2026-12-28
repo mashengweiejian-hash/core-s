@@ -167,6 +167,10 @@ class Trial:
     def switch(self):
         self.source(SPLIT)
         first = self.request(ARM)
+        detailed = self.request(ARM, "check", "--schema", "core.agent.v3", "--stats", "--preview-stats")
+        assert detailed["suggestions"]["status"] == "disabled" and detailed["preview_cache"] == []
+        assert detailed["l2"]["executed"] is False and detailed["coverage"]["V"] == 1
+        assert detailed["platform"]["triple"] == ARM
         assert self.request(ARM, "query", "meter::probe", "--snapshot", first["snapshot"])["result"]["evidence"] == "verified"
         self.stale(X86, first["snapshot"], V8, "meter::probe")
         bad = self.request(X86, "check", "--stats", rc=1)
@@ -191,6 +195,9 @@ class Trial:
         blocked("json", t="custom.json")
         blocked("other", t="wasm32-unknown-unknown")
         blocked("env", env=dict(self.env, CARGO_BUILD_TARGET=X86))
+        blocked("wrapper", env=dict(self.env, RUSTC_WRAPPER="unapproved-wrapper"))
+        blocked("flags", env=dict(self.env, CARGO_ENCODED_RUSTFLAGS="-Coverflow-checks=no"))
+        blocked("toolchain", env=dict(self.env, RUSTC_BOOTSTRAP="1"))
         blocked("profile", env=dict(self.env, CARGO_PROFILE_DEV_OVERFLOW_CHECKS="false"))
         blocked("release", "check", "--release")
         cfg = self.app / ".cargo/config.toml"
@@ -198,6 +205,16 @@ class Trial:
         cfg.write_bytes(b'[build]\ntarget = "x86_64-unknown-none"\n')
         blocked("config")
         cfg.unlink()
+        ancestor = self.app.parent / ".cargo"
+        ancestor.mkdir()
+        override = ancestor / "config.toml"
+        override.write_bytes(b'[build]\ntarget = "x86_64-unknown-none"\n')
+        blocked("parent_config")
+        override.unlink()
+        override = self.app / "rust-toolchain.toml"
+        override.write_bytes(b'[toolchain]\nchannel = "stable"\n')
+        blocked("local_toolchain")
+        override.unlink()
         for name, data in [("build.rs", 'fn main(){std::fs::write("ran",b"bad").unwrap();}'),
                            ("src/main.rs", "#![no_std]\n#![no_main]\n")]:
             file = self.app / name
@@ -262,6 +279,7 @@ class Trial:
     def clients(self):
         self.source(SPLIT)
         with Client(self.base, self.env) as client:
+            denied({-32602}, client.open, self.app, rules="v0.7")
             denied({-32602}, client.open, self.app, target=ARM)
             denied({-32602}, client.open, self.app, rules=V8, target="target.json")
             denied({-32002}, client.call, "open", dict(root=str(self.app), trusted=False,
@@ -310,6 +328,36 @@ class Trial:
             assert not ed.visible(self.app)
         emit("lsp", sequence=["PASS","REJECT","PASS"], revoked=True, generations=generations)
 
+    def host_roundtrip(self):
+        self.source(NO + COMMON)
+        stamps = {t: self.request(t)["snapshot"] for t in [None, *TARGETS]}
+        assert len(set(stamps.values())) == 3
+        for t in TARGETS:
+            self.stale(t, stamps[None], V8, "meter::probe")
+            self.stale(None, stamps[t], V8, "meter::probe")
+        with Client(self.base, self.env) as client:
+            for t in (None, ARM, X86, None):
+                ws = client.open(self.app, rules=V8, target=t)
+                assert client.check(ws)["snapshot"] == stamps[t]
+                client.close(ws)
+        with editor(self.base, self.env, self.app) as ed:
+            uri = self.app.as_uri()
+            ed.authorize(self.app, False)
+            ed.open(self.src, 1)
+            for t in (None, ARM, X86, None):
+                ed.notify("core/revalidateTrust", dict(uri=uri))
+                ed.sync()
+                auth = dict(uri=uri, trusted=True, rules=V8)
+                if t:
+                    auth["target"] = t
+                ed.send(id=ed.trust.pop(uri), result=auth)
+                ed.expect(self.app, "STALE")
+                ed.save(self.src)
+                state = ed.complete(self.app, "PASS")
+                assert state["snapshot"] == stamps[t] and state.get("target") == t
+                assert state["rules"] == V8
+        emit("host_roundtrip", stale=8, serve=4, lsp=4)
+
     def revisions(self):
         def git(*args):
             return invoke(["git","-c","core.autocrlf=false","-c","user.name=Fixture",
@@ -336,12 +384,15 @@ class Trial:
     def conditional(self):
         self.source(NO + SAFE)
         original = self.manifest.read_text()
+        baseline = self.request(ARM)
         try:
             self.manifest.write_text(original.replace("[dependencies]",
                 """[target.'cfg(target_os = "none")'.dependencies]"""), newline="\n")
             for t in TARGETS:
-                assert self.request(t)["status"]=="PASS"
-            emit("filtered_graph", targets=2)
+                d = self.request(t)
+                assert d["status"] == "PASS" and d["platform"]["graph"] != baseline["platform"]["graph"]
+            self.stale(ARM, baseline["snapshot"], V8, "meter::probe")
+            emit("filtered_graph", targets=2, stale=2)
         finally:
             self.manifest.write_text(original,newline="\n")
 
@@ -358,6 +409,7 @@ def main():
         trial.clients()
         trial.revisions()
         trial.races()
+        trial.host_roundtrip()
         emit("complete", build_cells=4, negatives=4)
 
 

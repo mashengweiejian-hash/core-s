@@ -232,8 +232,10 @@ impl<'a> Visit<'a> for Uses<'_> {
     fn visit_path(&mut self, path: &'a syn::Path) {
         if self.index.is_core_only(self.module)
             && path.segments.first().is_some_and(|s| {
-                s.ident == "std"
-                    || (s.ident == "Box"
+                let raw = s.ident.to_string();
+                let name = raw.trim_start_matches("r#");
+                name == "std"
+                    || (name == "Box"
                         && !(self.index.rules == Rules::V08
                             && self.index.alloc.contains_key(self.module)
                             && self.index.scopes[self.module].aliases.contains_key("Box")))

@@ -18,11 +18,40 @@ struct Bindings<'a> {
     index: &'a Index,
     module: &'a str,
     plain_scope: bool,
+    signature: &'a syn::Signature,
     names: Vec<String>,
     calls: BTreeSet<String>,
     opaque: bool,
 }
 impl Bindings<'_> {
+    // Only close the edge for a resolved primitive operation. In particular,
+    // a user-defined Ord::cmp can call other code. Still visit each argument.
+    fn primitive_call(&self, path: &syn::ExprPath, c: &syn::ExprCall) -> bool {
+        if self.index.rules != Rules::V08 || path.qself.is_some() || !self.plain_scope {
+            return false;
+        }
+        let mut path = path.path.clone();
+        let last = path.segments.last_mut().unwrap();
+        let args = std::mem::replace(&mut last.arguments, syn::PathArguments::None);
+        match self.index.resolve(self.module, &path).as_deref() {
+            Ok("::core::mem::size_of") if c.args.is_empty() => {
+                matches!(args,syn::PathArguments::AngleBracketed(a)
+                    if a.args.len()==1 && matches!(a.args.first(),Some(syn::GenericArgument::Type(t)) if primitive(t)))
+            }
+            Ok("::core::cmp::min") if args.is_none() && c.args.len() == 2 => {
+                c.args
+                    .iter()
+                    .any(|e| matches!(e,Expr::Lit(v) if matches!(v.lit,syn::Lit::Int(_))))
+                    && self
+                        .signature
+                        .inputs
+                        .iter()
+                        .all(|p| matches!(p,FnArg::Typed(t) if primitive(&t.ty)))
+            }
+            _ => false,
+        }
+    }
+
     // A qualified tuple variant constructs a value. Its arguments may
     // still call arbitrary functions and are always visited below. Only
     // discharge the syntactic edge for a closed, uniquely resolved enum.
@@ -72,6 +101,7 @@ impl<'ast> Visit<'ast> for Bindings<'_> {
             if let Some(id) = target.filter(|s| self.index.functions.contains_key(s)) {
                 self.calls.insert(id);
             } else if !self.constructor(p, c.args.len())
+                && !self.primitive_call(p, c)
                 && !matches!(
                     p.path
                         .segments
@@ -202,6 +232,11 @@ impl Index {
         } else {
             types
         };
+        let types = if self.rules == Rules::V08 {
+            digest(json!([types, self.target, self.alloc]).to_string())
+        } else {
+            types
+        };
         let mut nodes = BTreeMap::new();
         let defs = self.functions.iter().map(|(id, f)| (id.clone(), f)).chain(
             self.drops
@@ -212,6 +247,7 @@ impl Index {
             let mut bind = Bindings {
                 index: self,
                 module: &f.module,
+                signature: &f.body.sig,
                 plain_scope: self.rules.supports_v6()
                     && f.body.sig.generics.params.is_empty()
                     && inventory::plain_block(&f.body.block),

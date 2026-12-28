@@ -69,9 +69,11 @@ impl Folder {
 
     fn bind(&self, peer: &Peer, body: &mut Value) {
         if let Some(ws) = self.key.as_ref().and_then(|k| peer.session.spaces.get(k)) {
+            if ws.scope["rules"] == "v0.8" {
+                body["rules"] = ws.scope["rules"].clone();
+            }
             if let Some(t) = ws.scope.get("target") {
                 body["target"] = t.clone();
-                body["rules"] = ws.scope["rules"].clone();
                 if !body["snapshot"].is_null() {
                     if let Some(view) = &ws.current {
                         body["platform"] = view.data["report"]["platform"].clone();
@@ -134,13 +136,20 @@ impl Folder {
         self.status(peer, "RESTRICTED", Value::Null, json!([]))
     }
 
-    pub(super) fn grant(&mut self, peer: &mut Peer, target: Option<&str>) -> io::Result<()> {
+    pub(super) fn grant(
+        &mut self,
+        peer: &mut Peer,
+        v08: bool,
+        target: Option<&str>,
+    ) -> io::Result<()> {
         self.challenge = None;
         if allowed(&self.root) {
             let mut params = json!({"root":self.root,"trusted":true});
+            if v08 {
+                params["rules"] = json!("v0.8");
+            }
             if let Some(t) = target {
                 params["target"] = json!(t);
-                params["rules"] = json!("v0.8");
             }
             if let Ok(open) = peer.session.open(&params) {
                 let key = open["scope"]["workspace"].as_str().unwrap().to_owned();

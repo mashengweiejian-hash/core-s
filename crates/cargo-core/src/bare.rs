@@ -29,6 +29,14 @@ pub fn preflight(o: &Options) -> Result<()> {
     }
     crate::governance::preflight()?;
     let cwd = env::current_dir().map_err(|_| Blocked("CWD"))?;
+    for dir in cwd.ancestors() {
+        for name in ["rust-toolchain", "rust-toolchain.toml"] {
+            if !matches!(dir.join(name).symlink_metadata(), Err(e) if e.kind()==std::io::ErrorKind::NotFound)
+            {
+                return Err(Blocked("TOOLCHAIN_OVERRIDE"));
+            }
+        }
+    }
     let home = crate::reuse::cargo_home(&cwd).ok_or(Blocked("CARGO_HOME"))?;
     for name in ["config", "config.toml"] {
         let path = home.join(name);
@@ -92,6 +100,7 @@ pub fn platform(
     let invalid = || Blocked("UNVERIFIED_TARGET");
     let arch = t.split_once('-').ok_or_else(invalid)?.0;
     let facts: BTreeSet<_> = cfg.lines().collect();
+    let unique = |k: &str| facts.iter().filter(|s| s.starts_with(k)).count() == 1;
     if !supported(t)
         || !version.lines().any(|s| {
             s.strip_prefix("release: ").is_some_and(|v| {
@@ -100,6 +109,15 @@ pub fn platform(
                     && v.split('.').all(|n| n.parse::<u32>().is_ok())
             })
         })
+        || ![
+            "target_arch=",
+            "target_endian=",
+            "target_pointer_width=",
+            "panic=",
+            "target_os=",
+        ]
+        .into_iter()
+        .all(unique)
         || !facts.contains(format!("target_arch=\"{arch}\"").as_str())
         || ![
             "target_pointer_width=\"64\"",
@@ -115,7 +133,7 @@ pub fn platform(
     let base = Path::new(sysroot.trim());
     let dir = Path::new(lib.trim());
     if !base.is_absolute()
-        || dir != base.join("lib/rustlib").join(t).join("lib")
+        || dir != base.join("lib").join("rustlib").join(t).join("lib")
         || !dir.is_dir()
         || !core_engine::source_path(dir)
     {
@@ -178,6 +196,20 @@ impl Graph {
             return Err(Blocked("UNVERIFIED_HOST_DEPENDENCY"));
         }
         let bad = || Blocked("HOST_GRAPH");
+        if crate::trust::registry(p) {
+            let root = Path::new(p["manifest_path"].as_str().ok_or_else(bad)?)
+                .parent()
+                .ok_or_else(bad)?;
+            let tree = crate::governance::tree(root)?;
+            let key = format!(
+                "{}-{}",
+                p["name"].as_str().ok_or_else(bad)?,
+                p["version"].as_str().ok_or_else(bad)?
+            );
+            if !crate::preview::pool::CHAIN.contains(&(key.as_str(), tree.as_str())) {
+                return Err(Blocked("SDK_DEPENDENCY_CHANGED"));
+            }
+        }
         let expected = if p["name"] == "core-contracts" {
             "proc-macro"
         } else {
@@ -209,6 +241,14 @@ pub fn artifact(p: &Project, t: &str, event: &Value, seen: &mut BTreeSet<String>
     let id = event["package_id"].as_str().ok_or_else(bad)?;
     let a = &event["target"];
     let target = p.units.contains_key(id);
+    if let Some(u) = p.units.get(id) {
+        if a["name"] != u.name
+            || a["kind"] != json!(["lib"])
+            || !crate::paths::source(a["src_path"].as_str(), &u.src)
+        {
+            return Err(bad());
+        }
+    }
     let base = if target {
         p.target.join(t)
     } else {
@@ -233,22 +273,52 @@ pub fn artifact(p: &Project, t: &str, event: &Value, seen: &mut BTreeSet<String>
         }
     }
     let files = event["filenames"].as_array().ok_or_else(bad)?;
-    if files.is_empty() || (!script && !seen.insert(id.into())) {
+    if files.is_empty() || (!script && seen.contains(id)) {
         return Err(bad());
     }
     for file in files {
         let path = Path::new(file.as_str().ok_or_else(bad)?);
-        if !crate::paths::inside(path, &base) || !path.is_file() || !core_engine::source_path(path)
+        if !crate::paths::inside(path, &base)
+            || !path.is_file()
+            || !crate::paths::direct(path)
+            || !path.metadata().is_ok_and(|m| m.len() > 0)
         {
             return Err(bad());
         }
     }
-    if target
-        && !files
+    if !script {
+        let ext = match (target, kind) {
+            (true, "lib") => "rmeta",
+            (false, "proc-macro") => env::consts::DLL_EXTENSION,
+            (false, "lib") => "rlib",
+            _ => return Err(bad()),
+        };
+        let name = a["name"].as_str().ok_or_else(bad)?;
+        let prefix = if kind == "proc-macro" {
+            env::consts::DLL_PREFIX
+        } else {
+            "lib"
+        };
+        let stem = format!("{prefix}{name}-");
+        let suffix = format!(".{ext}");
+        let matches = files
             .iter()
-            .any(|f| f.as_str().is_some_and(|s| s.ends_with(".rmeta")))
-    {
-        return Err(bad());
+            .filter_map(|f| Path::new(f.as_str()?).file_name()?.to_str())
+            .filter(|file| {
+                file.strip_prefix(&stem)
+                    .and_then(|s| s.strip_suffix(&suffix))
+                    .is_some_and(|hash| {
+                        !hash.is_empty() && hash.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
+            })
+            .count();
+        if matches != 1 {
+            return Err(bad());
+        }
+        seen.insert(id.into());
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
