@@ -175,6 +175,20 @@ Linux x86_64 GNU 的 starter、concrete 绝对 P50 / P95 上限分别保持 **14
 
 Linux x86_64 GNU 的 starter、concrete 绝对 P50 / P95 上限仍为 140 / 280 ms、140 / 430 ms。共享 windows-latest 严格沿用 `a18e6da` 的裁决。各端独立计分，36 对 CLI 无回退对照、`de159ff` 的第 5 节历史分担及其余必过项全部保留。
 
+### 书面变更记录 · 2026-12-28 · 共享 Windows 宿主非 Cargo 开销硬线校准
+
+项目负责人书面批准本记录自独立 v0.7 RC #4 起生效。保留原 G2 冻结表、RC #1 和 #2 的 HOLD、既有共享 Windows 与 macOS 校准记录。[RC #3（#52206649170）](https://github.com/mashengweiejian-hash/core-s/actions/runs/52206649170) 的 Windows reuse / starter B 臂 P50 为 488.5101 ms，超过当时的 470 ms 上限，按原口径永久 HOLD。旧批次不追溯重算、不补测、不拼分。
+
+跨宿主复核显示，Windows 的 Cargo 子进程耗时波动明显。为同时约束非 Cargo 开销、整请求耗时和同机收益，仅对 **GitHub 共享 windows-latest（x86_64 MSVC）** 采用下列五项裁决。starter 和 concrete 各跑 reuse 与 published 两组，四格独立计量。每格热态单改 40 对，AB、BA 交错各 20 对，正改后独立恢复。reuse A 为同候选关闭复用，published A 为原版 v0.6.0 CLI，B 均为开启复用的候选服务。每格须同时满足五项要求，缺样、不可比或任一硬线不达即 HOLD。
+
+1. **非 Cargo 开销。** 对每条 B 臂热态单改，以整数纳秒计算 `B_core = ns − exclusive_ns["cargo_check"] − exclusive_ns["metadata"]`。逐条核验它精确等于 `tools`、`cli`、`revalidate`、`worker_other`、`worker_launch_ipc_exit` 和 `outer` 六个互斥项之和，容差 0 ns。八个互斥项须完整且非负，重叠的通知耗时不再相加。保留每对的原值。40 个 B_core 升序第 20 项（P50）须 ≤ 100 ms。
+2. **整请求安全阀。** B 臂整请求升序第 20 项（P50），starter 与 concrete 均须 ≤ 600 ms。另列 P50 ≤ 500 ms 挑战结果。
+3. **配对收益。** 严格满足 B < A 的对数 ≥ 30/40，平局不计。每对先取带符号差 B − A，再取升序第 20 项 Δ P50，须 ≤ −50 ms。禁止用两臂各自的分位数相减。
+4. **复用与完整检查。** B 臂 40/40 逐条核验 `tools = 0`、`cli = 0`、`metadata = 2`、`cargo check = 1`，额外预演编译与建池均为 0。输入、结论、重算范围与实例数须一致。完整 `cargo check` 与两次持久化 `sync_all()` 保持不变。
+5. **尾部与参考值留档。** A、B 各自保留全部原值、未裁剪的 P95（第 38 项）、最慢值与对号，逐条列出严格超过 600 ms 的样本和可观测分项。原版发行包缺少内部计时须标明缺失。原 starter 470 / 850 ms、concrete 450 / 600 ms 的 P50 / P95 作为快型安静宿主参考，在共享宿主仅记录，越过参考值不单独触发停线。
+
+Linux x86_64 GNU 仍按 starter 140 / 280 ms、concrete 140 / 430 ms 的绝对 P50 / P95 上限裁决。共享本机 macOS ARM64 沿用 `b724e67` 四项口径。第 5 节历史分担、各端 36 对 CLI 对照及其余要求均不变。
+
 ## 5. RC 与发行边界
 
 ### 先验证编排，再申请正式批次
