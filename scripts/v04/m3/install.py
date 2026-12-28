@@ -80,13 +80,15 @@ def verify(folder,pin,version):
     raw=read(folder/'SHA256SUMS',1024)
     need(sha(raw)==pin)
     lines=raw.decode('ascii').splitlines()
-    # Local bundles use two lines. Release sums cover all three hosts and the source.
+    # Two local lines. Public releases also pin the source and, since 0.7, the VSIX.
     if len(lines)==2:
         names=[name,PROGRAM]
         exe=PROGRAM
     else:
         hosts=['aarch64-apple-darwin','x86_64-pc-windows-msvc','x86_64-unknown-linux-gnu']
         names=[package(version,h) for h in hosts]+[f'core-s-{version}.tar.gz']
+        if tuple(map(int,version.split('.'))) >= (0,7,0):
+            names.append(f'core-s-{version}.vsix')
         names+=[h+'/cargo-core'+('.exe' if 'windows' in h else '') for h in hosts]
         exe=host+'/'+PROGRAM
     need(len(lines)==len(names))

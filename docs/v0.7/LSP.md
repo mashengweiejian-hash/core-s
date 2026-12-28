@@ -1,4 +1,4 @@
-# Core S 编辑器协议（v0.7 开发版，M3 / M4）
+# Core S 编辑器协议（0.7.0）
 
 `cargo core lsp` 通过 stdio 提供 [LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) 的下述子集。服务在同一进程内调用[工作区会话](SESSION.md)，每个根只有一个调度器、一个可见发布槽和一套[复用与失效规则](REUSE.md)。沿用冻结的 `v0.6`、本机默认构建、工作区 L1 和本地策略。没有 `v0.7` 证明规则。既有 [CLI 协议](../protocol.md) 不变。
 

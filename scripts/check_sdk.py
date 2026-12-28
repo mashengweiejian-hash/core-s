@@ -33,8 +33,8 @@ def wrapper_probe(t, parent, snapshot):
 
 
 def previous_sdks():
-    """Exercise exact reviewed 0.2 through 0.5 manifests with the same SDK source."""
-    for version in ("0.2.0", "0.2.1", "0.3.0", "0.4.0", "0.5.0"):
+    """Exercise exact reviewed 0.2 through 0.6 manifests with the same SDK source."""
+    for version in ("0.2.0", "0.2.1", "0.3.0", "0.4.0", "0.5.0", "0.6.0"):
         with tempfile.TemporaryDirectory(prefix="paired-sdk-") as tmp:
             parent = Path(tmp).resolve()
             t = Trial(parent, "starter")
@@ -42,8 +42,8 @@ def previous_sdks():
                          parent / "crates/core-contracts/Cargo.toml",
                          parent / "crates/core-spec/Cargo.toml"):
                 raw = path.read_bytes()
-                require(b'0.6.0"' in raw, "version fixture")
-                path.write_bytes(raw.replace(b'0.6.0"', version.encode() + b'"'))
+                require(b'0.7.0"' in raw, "version fixture")
+                path.write_bytes(raw.replace(b'0.7.0"', version.encode() + b'"'))
             t.cargo("check", "--workspace", "--frozen")
             for rules in ("v0.2", "v0.3", "v0.4", "v0.5", "v0.6"):
                 require(t.core("check", "--rules", rules)["status"] == "PASS", version)

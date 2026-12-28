@@ -1,8 +1,16 @@
 # Core S
 
-**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.6.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.6.0)
+**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.7.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.7.0)
 
 Core S is a Cargo subcommand for reviewing changes to Rust contracts. It checks annotated roots in a supported subset of Rust and reports where the evidence stops.
+
+## Check contracts as you edit
+
+**Core S 0.7.0 keeps the v0.6 proof rules.** The CLI, SDK and VS Code client share the product version. Earlier rules remain selectable. `--rules v0.7` is rejected.
+
+- Install [`core-s-0.7.0.vsix`](docs/v0.7/VSCODE.md) and set `coreS.executable` in **User Settings** to the absolute path of your trusted `cargo-core` 0.7.0 outside the workspace. The extension starts no tools in Restricted Mode. After you trust a local folder, save to check it. Editing withdraws the previous result immediately.
+- Follow a violation from a checked entry to the failing operation, then look up affected callers. The [language server](docs/v0.7/LSP.md) (`cargo core lsp`) uses the same checker as [`cargo core serve --stdio`](docs/v0.7/SESSION.md). [Reuse](docs/v0.7/REUSE.md) cuts repeated probes and Windows wrapper I/O while retaining a full `cargo check`.
+- Use the [PR gate](docs/v0.7/PR_GATE.md) for committed changes. The [local read-only AI interface](docs/v0.7/READONLY.md) exposes authorized results from existing receipts without building, editing files or calling a model.
 
 ## Both checks pass. What disappeared?
 
@@ -39,14 +47,15 @@ The [guarded `enqueue`](crates/core-engine/tests/fixtures/capacity/enqueue/input
 
 - v0.6 also tracks enum fields, moves, implicit destruction, selected closures and lazy iterators. Floating-point analysis covers allocation and panic effects only. It gives no accuracy guarantee.
 - Among [97 roots in eight public libraries](docs/v0.6/tables/m5-roots.csv), the expansion group had 92 unknowns. New proofs (34) and confirmed violations (6) resolved **40/92 (43.478%)**. Excluding two witnesses that require inconsistent internal fields leaves **38/92 (41.304%)**. These rates describe this fixed sample only.
-- [Joint acceptance](docs/v0.6/RC.md) used one candidate commit, workflow revision and joint lock. Linux and Windows ran in CI. Apple Silicon macOS ran separately. All hosts met the cost gate. Both Windows single-edit medians exceeded the 500 ms stretch target. GitHub Releases distributes the CLI and source. The five packages remain unpublished on crates.io.
+- [RC #5](docs/v0.7/RC.md) passed on Linux, Windows and Apple Silicon macOS in one coordinated run. Linux checked all 3,048 historical outcomes and macOS sampled 24. All four Windows service medians were below 500 ms. The shared runner's `published/concrete` P95 reached 1,213.075 ms. The report details the long tail and the optional goals without dedicated measurements.
+- GitHub Releases distributes the CLI, source and VSIX. All five packages remain unpublished on crates.io.
 
 ## Three-minute quickstart
 
 Use stable Rust, Cargo and a native linker to check projects. The demos use Python 3.11+. For a prebuilt CLI on **Linux x86_64 GNU**, **Windows x86_64 MSVC** or **Apple Silicon macOS**, enter the tagged checkout and run the last command with cargo-binstall installed.
 
 ```sh
-git clone --branch v0.6.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.7.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
 ```
@@ -79,7 +88,7 @@ Start with a small Cargo workspace containing the library you want to check. Wit
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.6.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.7.0" }
 ```
 
 ```rust

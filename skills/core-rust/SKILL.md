@@ -1,15 +1,17 @@
 ---
 name: core-rust
-description: 在接入 cargo-core v0.6 的 Rust 工作区检查 no_alloc、no_panic 和资源履约，查询调用影响，复核 MUST_EXIT、ALLOC 和 PANIC，缩减或重放 core_verify 行为反例。适用于维护受检函数与跨 crate 合约。
+description: 在接入 cargo-core 0.7.0 的 Rust 工作区检查 no_alloc、no_panic 和资源履约，查询调用影响，复核 MUST_EXIT、ALLOC 和 PANIC，缩减或重放 core_verify 行为反例。适用于维护受检函数与跨 crate 合约。
 ---
 
 # Core S · Rust contract checks
 
 Use the default `v0.6` rules with `core.agent.v1` for routine checks. For a trusted local fast check run `cargo core check --json --no-suggestions`. Request `--schema core.agent.v2` only on a v0.3, v0.4, v0.5 or v0.6 check to review declared replacements. Keep raw diagnostics private. Use the public broker for isolated agents and verify the chosen edit with L1, replay and L2.
 
-受信 CLI 默认使用 v0.6。复查历史判定时用 `--rules` 指定 v0.1、v0.2、v0.3、v0.4 或 v0.5，切换规则后重新检查。受限代理保留历史默认值。使用 v0.6 时，由受信执行方将 `CORE_PUBLIC_POLICY` 指向工作区外的受保护绝对路径，每次调用末尾都加 `--rules v0.6`，包括 replay。原始快照与反例编号只由受信执行方保存和传入。
+受信 CLI 0.7.0 默认使用 v0.6 规则，不接受 `--rules v0.7`。复查历史判定时用 `--rules` 指定 v0.1、v0.2、v0.3、v0.4 或 v0.5，切换规则后重新检查。受限代理保留历史默认值。使用 v0.6 时，由受信执行方将 `CORE_PUBLIC_POLICY` 指向工作区外的受保护绝对路径，每次调用末尾都加 `--rules v0.6`，包括 replay。原始快照与反例编号只由受信执行方保存和传入。
 
 ## 选择执行边界
+
+若任务只允许查阅已有证据，请让受信宿主通过[本地只读接口](../../docs/v0.7/READONLY.md)调用 `scripts/readonly.py` 中的 `read`。仅使用已核实的 `query`、`impact` 或已过滤的提交对照收据。草稿、过期或权限不足时停下，不用旧结果补空白。提交对照不包含未保存编辑。此模式不运行下方构建和验证命令。
 
 在受信仓库执行 Cargo。进入工作区根，确认工具版本指纹、锁文件与离线依赖匹配。受限任务只让本地受信执行方运行本技能的 `scripts/agent.py`，仅接收经过投影的 JSON。禁止把完整 Cargo 日志、原始 CLI 输出或缓存发给隔离端。脚本和公开策略由执行方固定并保护，执行方保留完整检查职责。
 

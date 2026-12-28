@@ -1,5 +1,27 @@
 # Changelog · 变更记录
 
+## 0.7.0
+
+### English
+
+CLI, SDK and VS Code extension 0.7.0 ship together. Proof rules still default to `v0.6`. Choose `v0.1` through `v0.5` explicitly for earlier decisions. `--rules v0.7` is invalid.
+
+- **Check on save.** [`cargo core lsp`](docs/v0.7/LSP.md) and the [VSIX](docs/v0.7/VSCODE.md) show diagnostics, contracts, witnesses and affected callers. Edits revoke old evidence immediately. The extension starts no tools in untrusted workspaces.
+- **Reuse work.** [`cargo core serve --stdio`](docs/v0.7/SESSION.md) merges equivalent requests, supports cancellation and isolates workspaces. [Tool and metadata reuse](docs/v0.7/REUSE.md) and a lighter Windows compiler wrapper preserve the full Cargo check and durable cache writes.
+- **Review changes.** A [PR gate template](docs/v0.7/PR_GATE.md) checks committed revisions. The [local read-only AI interface](docs/v0.7/READONLY.md) filters existing receipts without starting tools or calling models.
+- **Compatibility.** General CLI argument errors omit `rules` when parsing fails. A valid v0.6 selection still appears on runtime errors.
+- **Acceptance.** [RC #5](docs/v0.7/RC.md) passed all required stages on the same candidate in one coordinated run. Linux checked 3,048 historical cases and macOS sampled 24. Both ran 21 replay cases and three v0.6 binding checks. The Windows service met the 500 ms median challenge in all four comparisons. On the shared runner, `published/concrete` P95 was 1,213.075 ms. The report lists optional goals without dedicated measurements.
+
+### 简体中文
+
+CLI、SDK 与 VS Code 扩展同步发布 0.7.0。默认证明规则仍为 `v0.6`，可显式选择 `v0.1` 至 `v0.5`，不接受 `--rules v0.7`。
+
+- **保存复查。** [`cargo core lsp`](docs/v0.7/LSP.md) 与 [VSIX](docs/v0.7/VSCODE.md) 展示诊断、契约、违规路径与受影响入口。编辑立即撤证，未信任工作区不启动工具。
+- **复用与取消。** [`cargo core serve --stdio`](docs/v0.7/SESSION.md) 合并等价请求、支持取消并隔离工作区。[工具与元数据复用](docs/v0.7/REUSE.md)及 Windows 编译包装器优化保留完整 Cargo 检查与持久缓存同步。
+- **协作。** [PR 门禁模板](docs/v0.7/PR_GATE.md)比较已提交修订。[本地 AI 只读接口](docs/v0.7/READONLY.md)过滤已有收据，不启动工具或调用模型。
+- **兼容性。** 通用 CLI 参数解析失败时错误对象省略 `rules`。合法选定 v0.6 后发生运行期错误，仍保留规则身份。
+- **验收。** [RC #5](docs/v0.7/RC.md) 同提交同批三端必过项全部通过。Linux 完整核验 3,048 项历史，macOS 抽检 24 项，二者各完成 21 项反例与 3 项 v0.6 重放绑定。Windows 四格均达到 500 ms 中位数挑战目标，共享宿主 `published/concrete` P95 为 1,213.075 ms。报告另列未单测的非阻断挑战项。
+
 ## 0.6.0
 
 ### English

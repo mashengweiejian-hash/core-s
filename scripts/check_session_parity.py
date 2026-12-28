@@ -90,7 +90,13 @@ def compare_lookups(client, ws, lab, app, symbol, snapshot, release, baseline):
         same(actual, expected, (app.name, method))
 
 
-def fixture(lab, name):
+def previous_sdk(data):
+    # Only the comparison against the published CLI needs a shared older SDK.
+    assert b'0.7.0"' in data
+    return data.replace(b'0.7.0"', b'0.6.0"')
+
+
+def fixture(lab, name, release=None):
     # Reuse the canonical public source and edit recipe with the checkout's SDK.
     files = INPUTS("starter" if name == "enqueue" else name)
     if name == "enqueue":
@@ -109,12 +115,14 @@ def fixture(lab, name):
     for rel, content in files.items():
         path = app / rel
         path.parent.mkdir(parents=True, exist_ok=True)
+        if release and rel in ("Cargo.toml", "Cargo.lock"):
+            content = previous_sdk(content)
         path.write_bytes(content)
     return app, symbol, files["src/lib.rs"], changed
 
 
 def cycle(client, lab, name, release):
-    app, symbol, original, changed = fixture(lab, name)
+    app, symbol, original, changed = fixture(lab, name, release)
     src = app / "src/lib.rs"
     ws = client.open(app)
     versions = []
@@ -195,6 +203,9 @@ def main(tmp):
         version = subprocess.check_output([release, "--version"], env=lab.env, cwd=tmp, timeout=20)
         assert version.startswith(b"cargo-core 0.6.0 (rules v0.6 default")
         print("v0.6.0 control", digest, flush=True)
+        for crate in ("core-contracts", "core-spec"):
+            manifest = lab.work / "repo/crates" / crate / "Cargo.toml"
+            manifest.write_bytes(previous_sdk(manifest.read_bytes()))
     with Client(tmp, lab.env) as client:
         starter = cycle(client, lab, "starter", release)
         cycle(client, lab, "concrete", release)

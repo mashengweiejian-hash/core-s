@@ -10,8 +10,8 @@ from urllib.parse import unquote
 
 from ci import ROOT, call
 
-# Full development checks only, using the same public inputs as the fast lanes.
-DEVELOPMENT = os.environ.get("GITHUB_REF") in ("refs/heads/dev/v0.7-m2", "refs/heads/dev/v0.7-m3", "refs/heads/dev/v0.7-m4", "refs/heads/dev/v0.7-m5") and os.environ.get("GITHUB_EVENT_NAME") == "push"
+# Run independent, public comparison lanes in parallel on hosted CI.
+PARALLEL = os.environ.get("GITHUB_ACTIONS") == "true"
 
 
 G5 = {
@@ -166,9 +166,9 @@ def plan():
     files, packages = changed(), workspace()
     check_selection(packages)
     jobs, selected = select(files, packages)
-    if DEVELOPMENT and "session" in jobs:
+    if PARALLEL and "session" in jobs:
         jobs.append("parity")
-    if DEVELOPMENT and "diff" in jobs:
+    if PARALLEL and "diff" in jobs:
         jobs.append("m5diff")
     # The plan job doubles as the documentation gate. Do not feed PR paths to a shell.
     for rel in (files if files is not None else output("git", "ls-files", "*.md").splitlines()):
@@ -246,7 +246,7 @@ def run(task):
     if task == "contracts":
         return matrix()
     if task == "rust":
-        if DEVELOPMENT:
+        if set(json.loads(os.environ.get("PACKAGES", "[]"))) == set(workspace()):
             call("cargo", "clippy", "--workspace", "--all-targets", "--frozen", "--", "-D", "warnings")
             return call("cargo", "test", "--workspace", "--frozen")
         return rust()
@@ -277,7 +277,7 @@ def run(task):
         return call(sys.executable, "-Bu", "scripts/check_session_parity.py")
     if task == "session":
         call(sys.executable, "-Bu", "scripts/check_session.py", "--debug")
-        if DEVELOPMENT:  # In its own parallel lane with the verified release binary.
+        if PARALLEL:  # In its own parallel lane with the verified release binary.
             return
         return call(sys.executable, "-Bu", "scripts/check_session_parity.py")
     if task == "pilot":
@@ -295,7 +295,7 @@ def run(task):
     call(sys.executable, "-Bu", f"scripts/check_{task}.py")
     if task == "diff":
         call(sys.executable, "-Bu", "scripts/check_enqueue.py")
-        if not DEVELOPMENT:
+        if not PARALLEL:
             call(sys.executable, "-Bu", "scripts/check_m5_diff.py", "--demo")
     if task == "sdk":
         call(sys.executable, "-Bu", "scripts/check_m5_protocol.py")

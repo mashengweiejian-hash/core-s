@@ -4,13 +4,13 @@ Core S 在保存时调用本机的 [LSP 服务](LSP.md)。编辑器显示当前�
 
 ## 安装与授权
 
-1. 从同一候选取得 `core-s-0.7.0.vsix` 和 `SHA256SUMS`。在包含这两个文件的目录中运行 `sha256sum -c SHA256SUMS` 或 `shasum -a 256 -c SHA256SUMS`。PowerShell 可用 `Get-FileHash -Algorithm SHA256 .\core-s-0.7.0.vsix` 逐字核对。摘要不符时停止。
+1. 从 [GitHub Release v0.7.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.7.0) 下载 `core-s-0.7.0.vsix` 和 `SHA256SUMS`。先独立确认清单摘要，再将 `sha256sum core-s-0.7.0.vsix` 或 `shasum -a 256 core-s-0.7.0.vsix` 的结果与清单中扩展对应行逐字核对。PowerShell 可用 `Get-FileHash -Algorithm SHA256 .\core-s-0.7.0.vsix`。摘要不符时停止。
 2. 在扩展面板选择 **Install from VSIX…**，安装校验过的包。扩展只含客户端，无遥测，不会下载工具或依赖。若从源码打包，请在仓库根目录执行 `python3 scripts/vscode/package.py --out target/g4`。打包只需 Python 标准库，负载由白名单固定。
-3. 从同一候选源码用 `cargo build --locked --release -p cargo-core` 构建服务。把生成的 `cargo-core`（Windows 为 `cargo-core.exe`）放到工作区以外、由自己控制的安装目录。准备好 stable 工具链、项目锁文件及本地依赖缓存。
+3. [安装同版本 CLI](../protocol.md)，或用 v0.7.0 源码执行 `cargo build --locked --release -p cargo-core`。把可执行文件 `cargo-core`（Windows 为 `cargo-core.exe`）放到工作区以外、由自己控制的安装目录。准备好 stable 工具链、项目锁文件及本地依赖缓存。
 4. 在 **User Settings** 搜索 `coreS.executable`，填入该文件的真实绝对路径。不要使用符号链接、脚本、别名或相对路径。留空即不启动。工作区设置无法指定程序。扩展离线启动该程序，使用独立临时工作目录。
 5. 打开包含 `Cargo.toml` 的本地项目根。先按 [Workspace Trust](https://code.visualstudio.com/docs/editing/workspaces/workspace-trust) 审阅构建脚本、过程宏和依赖。只有愿意让这些代码运行时才授信。如果关闭了 Workspace Trust 功能，客户端仍然停用。受限模式不启动 CLI，也不回复肯定授权。保存全部相关文件，再保存一次 Rust 文件。
 
-扩展版本为 0.7.0，开发期 CLI 包版本仍为 0.6.0。握手还要求支持当前修订回显、UTF-16、工作区信任、完整文档同步和两类导航。旧发行版仅有相同包版本号无法满足这些条件。远程和虚拟工作区不在本版范围内。
+发行版扩展与 CLI 均为 **0.7.0**，使用 **v0.6** 证明规则。握手还要求支持当前修订回显、UTF-16、工作区信任、完整文档同步和两类导航。若安装过 RC 客户端，请换用正式发行附件，二者虽同名却绑定不同的 CLI 版本。远程和虚拟工作区不在本版范围内。
 
 ## 从一次保存定位到写入点
 

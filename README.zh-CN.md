@@ -1,8 +1,16 @@
 # Core S
 
-[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.6.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.6.0)
+[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.7.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.7.0)
 
 Core S 是用于审查 Rust 契约变化的 Cargo 子命令。它沿控制流检查已标注入口，在超出支持范围时明确指出证据缺口。
+
+## 在编辑器里检查契约
+
+**Core S 0.7.0 沿用 v0.6 证明规则。** CLI、SDK 与 VS Code 客户端的产品版本一致。仍可指定旧规则，`--rules v0.7` 会被拒绝。
+
+- 安装 [`core-s-0.7.0.vsix`](docs/v0.7/VSCODE.md)，在**用户设置**中把 `coreS.executable` 指向工作区外可信的 `cargo-core` 0.7.0 绝对路径。受限模式不启动工具。授信后，保存本地项目即可检查，继续编辑会立即撤下旧结论。
+- 从受检入口沿违规路径跳到出错操作，再反查受影响的调用方。[语言服务](docs/v0.7/LSP.md) `cargo core lsp` 与[持久化工作区服务](docs/v0.7/SESSION.md) `cargo core serve --stdio` 共用验证逻辑。[复用机制](docs/v0.7/REUSE.md)减少重复探测和 Windows 包装器读写，同时保留完整的 `cargo check`。
+- 用 [PR 门禁](docs/v0.7/PR_GATE.md)比较已提交的修订。[本地 AI 只读接口](docs/v0.7/READONLY.md)只展示已有收据中的授权结果，不构建、不改文件、不调用模型。
 
 ## 两次检查都通过，哪条保证消失了？
 
@@ -39,14 +47,15 @@ cargo test --locked -p core-engine --test contracts
 
 - v0.6 还分析带字段枚举、移动、隐式析构、部分闭包和惰性迭代器。受支持的浮点分析只判断分配和恐慌效应，不保证数值精度。
 - [8 个公开库的 97 个入口](docs/v0.6/tables/m5-roots.csv)中，扩展组原有 92 个未知入口。新增 34 个证明和 6 个确认违规，净解决 **40/92（43.478%）**。排除两项依赖内部字段不一致的反例后为 **38/92（41.304%）**。这些比例仅描述固定样本。
-- [联合签收报告](docs/v0.6/RC.md)采用同一候选提交、编排和联合锁。Linux 与 Windows 在 CI 执行，Apple Silicon Mac 另行执行。三端均通过成本门槛，Windows 两项单点改动复查的中位数未达到 500 ms 挑战目标。CLI 与源码通过 GitHub Releases 分发，五包均未上架 crates.io。
+- [RC #5](docs/v0.7/RC.md) 在同一批次通过 Linux、Windows 和 Apple Silicon macOS 验收。Linux 完整核验 3,048 项历史结果，macOS 抽检 24 项。Windows 四组服务中位数均低于 500 ms，共享宿主的 `published/concrete` P95 达 1,213.075 ms。报告列出长尾样本与未单独测量的挑战项。
+- CLI、源码与 VSIX 通过 GitHub Releases 分发，五包保持 `publish = false`，不上传 crates.io。
 
 ## 3 分钟上手
 
 运行检查需要稳定版 Rust、Cargo 和原生链接器，示例使用 Python 3.11+。**Linux x86_64 GNU、Windows x86_64 MSVC 和 Apple Silicon macOS** 均可安装预编译 CLI。进入标签检出目录后，已安装 cargo-binstall 的用户只需执行最后一行。
 
 ```sh
-git clone --branch v0.6.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v0.7.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
 ```
@@ -79,7 +88,7 @@ cargo core verify meter::spend --seed 7 --json
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.6.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.7.0" }
 ```
 
 ```rust

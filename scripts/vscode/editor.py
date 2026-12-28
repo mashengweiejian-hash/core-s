@@ -170,7 +170,7 @@ def exercise(base, bundle):
     package.verify(product.read_bytes(), package.metadata(), reproduce=False)
     cli = Path(shutil.which("cargo-core")).resolve(strict=True)
     version = run([cli, "core", "--version"])
-    require("0.6.0" in version and "v0.6" in version, "CLI_ID")
+    require(version.startswith("cargo-core 0.7.0 (rules v0.6 default,"), "CLI_ID")
     report = dict(host=HOST, cli=version, cli_sha256=sha(cli), vsix=digest, phases=[], exits=[])
     binary, js, pin = editor(base)
     report.update(editor=pin["name"], commit=pin["version"], editor_sha256=pin["sha256hash"])

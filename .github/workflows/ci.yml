@@ -29,7 +29,7 @@ jobs:
       - name: Check links and select affected crates and consumers
         id: paths
         env:
-          BASE_SHA: ${{ github.ref == 'refs/heads/dev/v0.7-m4' && startsWith(github.event.head_commit.message, 'verify(m4):') && '64d7bad7d0ff5e8d7e184c897e7ec0365ea3f87b' || github.ref == 'refs/heads/dev/v0.7-m3' && startsWith(github.event.head_commit.message, 'verify(m3):') && 'bdb05978b1c81d2dd108d39c38abded03774fda3' || github.ref == 'refs/heads/dev/v0.7-m2' && startsWith(github.event.head_commit.message, 'measure(m2):') && '847eb6237207f3ab954ceb9f5d049e930e7ca938' || github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 -B scripts/fast_ci.py plan
 
   fast:
@@ -71,41 +71,6 @@ jobs:
           $env:PATH = "$bin;" + $env:PATH
           if (!(Test-Path "$bin/link.exe") -or !$env:LIB) { throw 'Missing MSVC linker or LIB' }
           & python -Bu scripts/fast_ci.py $env:TASK
-
-      - name: Isolated research control (not release evidence)
-        if: matrix.task == 'guard' && github.event_name == 'push' && github.ref == 'refs/heads/dev/v0.7-m5'
-        continue-on-error: true
-        shell: bash
-        run: |
-          rustc --edition 2021 docs/v0.7/research/probe.rs -o "$RUNNER_TEMP/g5-probe.exe"
-          "$RUNNER_TEMP/g5-probe.exe"
-
-      - name: Collect only approved G5 aggregates
-        if: contains(fromJSON('["pr","readonly","guard","public97"]'), matrix.task) && github.event_name == 'push' && github.ref == 'refs/heads/dev/v0.7-m5'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: g5-${{ matrix.task }}-${{ runner.os }}
-          if-no-files-found: error
-          retention-days: 7
-          path: |
-            target/g5/pr.json
-            target/g5/readonly.json
-            target/g5/rc-guard.json
-            target/g5/public-result.json
-            target/g5/public-projection.json
-            target/g5/public-experience.json
-
-      - name: Retain verified public editor bundle and aggregate receipts
-        if: matrix.task == 'vscode' && github.event_name == 'push' && (github.ref == 'refs/heads/dev/v0.7-m4' || github.ref == 'refs/heads/dev/v0.7-m5')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: g4-${{ runner.os }}
-          if-no-files-found: error
-          retention-days: 7
-          path: |
-            target/g4/core-s-0.7.0.vsix
-            target/g4/SHA256SUMS
-            target/g4/receipt.json
 
   release-bundle:
     if: >-

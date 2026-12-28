@@ -67,10 +67,10 @@ def frozen_sdk(base):
         "core-contracts": "ddaf230ddf7be20ad05395f0a8b62b86a50fa9cd9011c6c3ff14511322d66d31",
     }.items():
         manifest = base / "crates" / name / "Cargo.toml"
-        manifest.write_bytes(manifest.read_bytes().replace(b'0.6.0"', b'0.5.0"'))
+        manifest.write_bytes(manifest.read_bytes().replace(b'0.7.0"', b'0.5.0"'))
         require(sha(manifest) == digest, f"{name}: M0 SDK manifest drift")
     patch = base / "pkg-config.patch"
-    patch.write_bytes((pkg.HERE / patch.name).read_bytes().replace(b'0.6.0"', b'0.5.0"'))
+    patch.write_bytes((pkg.HERE / patch.name).read_bytes().replace(b'0.7.0"', b'0.5.0"'))
     require(sha(patch) == "09ed056a7463c5646e1ce738310d9ab8c483c44716bb67cd4052a6d25196ba3c",
             "pkg-config: M0 SDK patch drift")
 

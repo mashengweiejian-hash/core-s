@@ -14,7 +14,8 @@ cargo test --locked -p core-engine --test contracts
 - [Rust 测试入口](../crates/core-engine/tests/contracts.rs)将实际结果写到 `target/capabilities/`。在 [v0.6 矩阵](v0.6/capabilities.md)和 [JSON](v0.6/capabilities.json) 中，127 个独立案例产生 199 条判定。v0.6 的 127 项含 47 个 PASS、49 个 REJECT 和 31 个 UNKNOWN。其余 72 项与[旧矩阵](v0.5/capabilities.md)中的 v0.4 和 v0.5 判定一致。矩阵只覆盖引擎 L1。
 - 新增案例先登记 ID、源码、期望和依据，再审阅实际矩阵。执行 `python3 -Bu scripts/fast_ci.py contracts` 可将两次生成的四份文件逐字节互比，并对照检入版本。保留旧规则预期，禁止从输出改写预期。
 - 默认规则为 `v0.6`。不同版本隔离快照、证明、审批和反例。只验证某条规则的开发入口不代表已完成历史回归。
-- [联合签收报告](v0.6/RC.md)记录同一候选在各宿主的结果。[候选复现指南](https://github.com/mashengweiejian-hash/core-s/blob/5041e354ed8892ce7279e23eb0e04e2fc6ad3803/docs/v0.6/REPRODUCE.md)中的成本和历史核验使用产品提交 `5041e35`。该候选的包版本仍为 0.5.0、默认规则仍为 v0.5，执行时显式选择 v0.6。请使用对应的原始检出和工具身份。
+- [v0.7.0 发行依据](v0.7/RC.md)记录 v0.7 RC #5 同批三端结果及历史分担。发行版 CLI 与 VSIX 使用 0.7.0，规则默认为 v0.6。
+- [v0.6 联合签收报告](v0.6/RC.md)记录同一候选在各宿主的结果。[候选复现指南](https://github.com/mashengweiejian-hash/core-s/blob/5041e354ed8892ce7279e23eb0e04e2fc6ad3803/docs/v0.6/REPRODUCE.md)中的成本和历史核验使用产品提交 `5041e35`。该候选的包版本仍为 0.5.0、默认规则仍为 v0.5，执行时显式选择 v0.6。请使用对应的原始检出和工具身份。
 
 ## 快速 CI 与发行验收分离
 
