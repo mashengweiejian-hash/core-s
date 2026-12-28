@@ -196,6 +196,15 @@ def exercise(base, bundle, scenario=None):
             if k.startswith(('RUST', 'CARGO_')):
                 del env[k]
         env.update(scenario.env, CFFIXED_USER_HOME=str(scenario.lab.home))
+        if MAC:
+            # Use only the process-local stable directory. No RUSTC override.
+            compiler = Path(run(["rustup","which","--toolchain","stable","rustc"])).resolve(strict=True)
+            cargo = Path(env["CARGO"]).resolve(strict=True)
+            require(compiler.parent == cargo.parent and not compiler.is_relative_to(scenario.repo),
+                    "STABLE_TOOLCHAIN")
+            env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
+            require(not env.get("RUSTC") and Path(shutil.which("rustc",path=env["PATH"])).samefile(compiler),
+                    "STABLE_DISCOVERY")
     if WINDOWS:
         env.update(APPDATA=str(home / "AppData/Roaming"), LOCALAPPDATA=str(home / "AppData/Local"))
     flags = ["--user-data-dir", str(data), "--extensions-dir", str(ext), "--shared-data-dir", str(shared),
@@ -242,6 +251,8 @@ def exercise(base, bundle, scenario=None):
               "--disable-crash-reporter", "--password-store=basic", "--use-inmemory-secretstorage"]
     if MAC:
         common.remove("--disable-gpu")
+        if scenario:
+            common.append("--force-disable-user-env")
         common.extend(["--log", "trace"])
     # Only the hosted, disposable xvfb runner. Do not change host settings
     # or pass test flags to a user installation.
@@ -291,6 +302,14 @@ def exercise(base, bundle, scenario=None):
                 observed=receipt.get("observed") or {}
                 print("G4 failed state", key, observed.get("status"), observed.get("version"),
                       observed.get("dirty"), observed.get("codes"), flush=True)
+            if scenario and not receipt["ok"]:
+                # Record counts only, independent of the driver's verdict.
+                require(rc == 0, "EDITOR_EXIT")
+                seen = tracker.verify(pids + receipt["pids"])
+                with (bundle/"failed-editor.json").open("x") as target:
+                    json.dump(dict(phase=key, tree=seen, state=observed.get("status"),
+                                   version=observed.get("version"),
+                                   steps=[e["step"] for e in receipt["events"]]),target)
             require(receipt["ok"], f"{key}_{receipt.get('code')}_driver_{receipt.get('line')}")
             require(receipt["version"] == pin["name"] and receipt["phase"] == key, "EDITOR_ID")
             pids.extend(receipt["pids"])
