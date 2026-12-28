@@ -1,0 +1,31 @@
+{
+  "archives": {
+    "diacritics-0.2.2": "e39a82691e437d97c90836fcee7e1946378123c3fdc1bfec5ae15b769996dda6",
+    "easings-0.1.0": "a6b671ae6e952cac23e817bd222705c8b1d242951cca4511cb356371e8f469b0",
+    "graph-coloring-rs-0.1.0": "c2b942e2ee7023f3b0609713ac90bbd49e1cf46f07af3cefa6eb3149c846b562",
+    "pkg-config-0.3.34": "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548",
+    "ricemath-combinatorics-0.1.0": "9ac413abaf5ee1c4613b3a9cf80ddcf06fb44c4ccd75ec31573981d72acc34c5",
+    "similar-string-1.4.3": "d3ac42455f28f7f9fc2ca816746b7143356f51ae195abb35d5bb4ac3808c7fa3",
+    "simple-bezier-easing-0.1.1": "29f783d6e697cb9df4af34e64d6bc72e859d84a8b4a7b9024a9500ef9e364379",
+    "strtidy-0.1.0": "3f7f4ca43d5187f00a1f372088b42bee1bfd0bd8b0beb16b1146e205003f7fdd"
+  },
+  "baseline": "c4da3799a89d7e61830fe0f2cc8165dd50beae7c5d94b3b9c7413ae891829da2",
+  "binary": "80df795f47f1f1961d39b215258df29488ace02ff2b9a9c67e5e72f84c13de20",
+  "commit": "43b0f639d1d86df85c711841afaffc0899b19bc3",
+  "files": 714,
+  "host": "aarch64-apple-darwin",
+  "inputs": "b3c788b5ad75fc94a9d02474f0f57ef0fba2b738d942e4b79c1a61f4b44f7d40",
+  "install_seconds": 28.521,
+  "instrumented": "7b08c9c29816a696338182231c8f4a04ca351864a1e11942f7d9be6a56c9e5e4",
+  "platform": "darwin",
+  "prepare_seconds": 0.259,
+  "tools": {
+    "cargo": "cargo 1.99.1 (5f94df478 2026-08-27)",
+    "clippy": "clippy 0.1.99 (58cf8f9c35 2026-10-13)",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)\nbinary: rustc\ncommit-hash: 58cf8f9c35b355199727627d07ae34a4e2846d67\ncommit-date: 2026-10-13\nhost: aarch64-apple-darwin\nrelease: 1.99.1\nLLVM version: 23.1.1",
+    "rustfmt": "rustfmt 1.10.0-stable (58cf8f9c35 2026-10-13)"
+  },
+  "tree": "fa78e84c8682dde6ea175b5f8cc298f9a64a171e",
+  "version": "cargo-core 0.6.0 (rules v0.6 default, v0.1, v0.2, v0.3, v0.4 and v0.5 opt-in)",
+  "vsix": "575570371ef2f0d599983a2943f7b39c2f8014febe5d394c78691a97e944808f"
+}
