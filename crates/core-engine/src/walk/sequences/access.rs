@@ -111,7 +111,9 @@ impl Machine<'_> {
             return self.range_view(f, v, r, false, i.span());
         }
         let (id, n) = self.checked_index(f, v, i)?;
-        self.element_read(id, &n, i.span())
+        let value = self.element_read(id, &n, i.span())?;
+        self.guarded_slot(i, id);
+        Ok(value)
     }
 
     pub(super) fn char_boundary(&mut self, id: usize, n: &Num, at: Span) -> Run<bool> {

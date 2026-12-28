@@ -103,6 +103,7 @@ def main(base,bundle):
     q.rounds()
     old_client(q)
     changes=pr.check(q)
+    q.controls()
     profile=base/"desktop"
     profile.mkdir(mode=0o700)
     report=desktop.exercise(profile,bundle,q)

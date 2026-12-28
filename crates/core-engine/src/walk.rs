@@ -130,6 +130,7 @@ struct Frame {
     budget: usize,
     objects: Vec<Object>,
     guards: Vec<guards::Ticket>,
+    guarded_read: Option<records::GuardedRead>,
     data: Vec<aggregates::Aggregate>,
     projected_rows: BTreeSet<usize>,
     cursors: Vec<iterators::Cursor>,

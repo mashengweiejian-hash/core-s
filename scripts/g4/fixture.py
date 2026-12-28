@@ -205,3 +205,40 @@ class Queue(Trial):
             assert matrix(actual)==files
             emit("matrix",iteration=n,rows=len(actual),digests=PINS_MATRIX)
         self.source(BASE)
+
+    def controls(self):
+        # Same provider and policy schema, distinct reviewed bodies. A live
+        # ticket cannot substitute for a checked slot read or a fresh bound.
+        read="let byte = q.ring[q.head];"
+        update="q.head = (q.head + 1) & 7;"
+        release="spin::unlock(&mut guard, lock, owner);"
+        cases=[
+            ("no_read",BASE.replace(read,"let byte = 1;"),"unknown","UNPAIRED_FIELD_WRITE"),
+            ("wrong_field",BASE.replace(update,"q.tail = 0;"),"unknown","UNPAIRED_FIELD_WRITE"),
+            ("out_of_range",BASE.replace(update,"q.head = 8;"),"unknown","UNPAIRED_FIELD_WRITE"),
+            ("released",BASE.replace(release,"").replace(update,release+update),"unknown","UNPAIRED_FIELD_WRITE"),
+            ("reuse",BASE.replace(update,update+" q.head = 0;"),"unknown","UNPAIRED_FIELD_WRITE"),
+            ("bad_read",BASE.replace(read,"let byte = q.ring[q.tail];"),"violation","OUT_OF_BOUNDS"),
+            ("fresh",BASE.replace(update,"q.head = 7;").replace("    byte\n}","    q.ring[q.head+1]\n}"),
+             "violation","OUT_OF_BOUNDS"),
+            ("renamed",BASE.replace("head","cursor").replace("ring:","slots:").replace("q.ring","q.slots"),
+             "trusted_boundary",None)]
+        from copy import deepcopy
+        name=PREFIX+"dequeue"
+        for t,tag in TARGETS.items():
+            for case,body,grade,reason in cases:
+                assert body!=BASE
+                self.source(body)
+                self.lab.install(self.pins,build={})
+                root=self.cold(t)["roots"][name]
+                assert root["evidence"]=="unknown"
+                site,=root["boundaries"]
+                grants=deepcopy(self.pins)
+                grants["spin-"+tag]["grants"][name]=[site["digest"]]
+                self.lab.install(grants,build={})
+                r=self.cold(t)["roots"][name]
+                emit("cursor_control",target=t,variant=case,grade=r["evidence"],
+                     reasons=sorted({i["reason"] for i in r["reasons"]}))
+                assert r["evidence"]==grade and (not reason or any(i["reason"]==reason for i in r["reasons"]))
+        self.lab.install(self.pins,build={})
+        self.source(BASE)

@@ -6,6 +6,16 @@ use syn::{ExprField, Member};
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Record(BTreeMap<String, (String, Val)>, String, String);
 
+// A checked read permits one *modelled* cursor assignment. This adds no
+// numeric facts and never asserts that a lock protects a hardware resource.
+pub(super) struct GuardedRead {
+    root: usize,
+    cursor: String,
+    sequence: usize,
+    revision: usize,
+    ticket: usize,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Place {
     root: usize,
@@ -302,16 +312,69 @@ impl Machine<'_> {
             None => unknown(at, "RECORD_FIELD"),
         }
     }
+    pub(super) fn guarded_slot(&mut self, expr: &syn::ExprIndex, sequence: usize) {
+        self.s.guarded_read = None;
+        if self.program.rules != Rules::V08 || self.s.stack.len() != 1 {
+            return;
+        }
+        let Some(ticket) = self.s.guards.iter().rposition(|g| g.live && !g.disposed) else {
+            return;
+        };
+        let (Expr::Field(array), Expr::Field(index)) = (&*expr.expr, &*expr.index) else {
+            return;
+        };
+        let (Some((root, field)), Some((owner, cursor))) =
+            (self.projection(array), self.projection(index))
+        else {
+            return;
+        };
+        let fields = &self.s.records[root].0;
+        if root == owner
+            && fields.get(&field).and_then(|(_, v)| v.sequence_id()) == Some(sequence)
+            && fields.get(&cursor).is_some_and(|(ty, _)| ty == "usize")
+        {
+            self.s.guarded_read = Some(GuardedRead {
+                root,
+                cursor,
+                sequence,
+                ticket,
+                revision: self.s.sequences[sequence].revision,
+            });
+        }
+    }
+
+    fn consumes_read(&mut self, id: usize, name: &str, value: &Val) -> bool {
+        let (Some(read), Val::Int(n)) = (self.s.guarded_read.take(), value) else {
+            return false;
+        };
+        let slot = &self.s.sequences[read.sequence];
+        let guard = &self.s.guards[read.ticket];
+        let next = n.narrowed(&self.s);
+        read.root == id
+            && read.cursor == name
+            && self.s.stack.len() == 1
+            && guard.live
+            && !guard.disposed
+            && read.revision == slot.revision
+            && slot.len.exact()
+            && next.low >= 0
+            && next.high < slot.len.low
+    }
+
     pub(super) fn write_field(&mut self, id: usize, name: String, value: Val, at: Span) -> Run {
         if self.program.rules == Rules::V08 {
-            // Only model publication following a slot store on this path.
-            // Standalone cursor mutation (including read/pop) is not covered.
+            // Unguarded read/pop remains outside the model. In either
+            // supported case the assignment creates a fresh scalar version.
+            let consumed = self.consumes_read(id, &name, &value);
             let mut slots = self.s.records[id]
                 .0
                 .values()
                 .filter_map(|(_, v)| v.sequence_id())
                 .peekable();
-            if slots.peek().is_some() && !slots.any(|i| self.s.sequences[i].revision > 0) {
+            if !consumed
+                && slots.peek().is_some()
+                && !slots.any(|i| self.s.sequences[i].revision > 0)
+            {
                 return unknown(at, "UNPAIRED_FIELD_WRITE");
             }
         }
