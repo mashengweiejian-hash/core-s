@@ -1,6 +1,7 @@
 """Offline, synthetic process trees. Run with python3 -IB scripts/vscode/test_processes.py."""
 import contextlib
 import errno
+import itertools
 import os
 from pathlib import Path
 import struct
@@ -168,16 +169,19 @@ class IdentityTests(unittest.TestCase):
         self.tr.parents[self.root] = self.editor.birth
         self.table = {x.pid: x for x in (self.own, self.editor, self.unrelated)}
 
-    def sample(self, lookup, after=None, terminal=None):
+    def sample(self, lookup, after=None, terminal=None, extra=()):
         def sid(pid):
             value = lookup.get(pid, self.root if pid == self.root else self.sid)
+            if callable(value):
+                value = value()
             if isinstance(value, OSError):
                 raise value
             return value
 
         end = self.table if after is None else after
+        tables = itertools.chain((self.table, end), extra, itertools.repeat(end if terminal is None else terminal, 20))
         with patch.object(monitor, "_observer", return_value=()), \
-                patch.object(monitor, "_table", side_effect=[self.table, end, end if terminal is None else terminal]), \
+                patch.object(monitor, "_table", side_effect=tables), \
                 patch.object(os, "getsid", side_effect=sid):
             return dict(monitor.darwin(self.tr))
 
@@ -312,6 +316,75 @@ class IdentityTests(unittest.TestCase):
         self.assertFalse(self.tr._sample(self.sample({self.root: self.sid})))
         self.assertIn((self.root, replacement.birth), self.tr.reused)
         self.assertNotIn(self.root, self.tr.sessions)
+
+    def test_tracked_and_family_exit_window(self):
+        child = self.editor._replace(pid=self.other, parent=self.root, sec=250)
+        self.table[self.other] = child
+        end = dict(self.table)
+        gone = {self.me: self.own, self.root: self.editor}
+        zombie = {**end, self.other: child._replace(state=5)}
+        for kind in ("family", "tracked", "absent_before"):
+            if kind == "tracked":
+                self.tr.known.add((child.pid, child.birth))
+                self.tr.live.add(child.pid)
+                self.tr.parents[child.pid] = child.birth
+            if kind == "absent_before":
+                del self.table[child.pid]
+            for number in (errno.ESRCH, errno.ENOENT):
+                for final in (gone, zombie):
+                    with self.subTest(kind=kind, error=number, absent=child.pid not in final):
+                        rows = self.sample({child.pid: OSError(number, "exit")}, end, extra=[end, final])
+                        self.assertNotIn(child.pid, rows)
+                        self.assertEqual(rows[self.root].birth, self.editor.birth)
+
+    def test_tracked_exit_deadline_and_sid_recovery(self):
+        child = self.editor._replace(pid=self.other, parent=self.root, sec=250, flags=4 | 0x2000)
+        self.table[child.pid] = child
+        self.tr.known.add((child.pid, child.birth))
+        self.tr.live.add(child.pid)
+        self.tr.parents[child.pid] = child.birth
+        end = dict(self.table)
+        missing = ProcessLookupError(errno.ESRCH, "exit")
+        for reason in ("SID_MISSING_LIVE", "GONE_STILL_LISTED"):
+            if reason == "GONE_STILL_LISTED":
+                del self.table[child.pid]
+            with self.subTest(reason=reason), patch.object(time, "sleep") as pause:
+                with self.assertRaisesRegex(monitor._IdentityError, reason):
+                    self.sample({child.pid: missing}, end)
+                self.assertGreater(pause.call_count, 0)
+                self.assertLessEqual(sum(args[0] for args, _ in pause.call_args_list), 0.5)
+                replies = iter([missing, self.root])
+                with self.assertRaisesRegex(monitor._IdentityError, reason):
+                    self.sample({child.pid: lambda: next(replies)}, end, extra=[end, {}])
+
+    def test_exit_window_identity_checks(self):
+        missing = ProcessLookupError(errno.ESRCH, "exit")
+        self.table[self.other] = self.editor._replace(pid=self.other, parent=self.root, sec=250)
+        gone = {self.me: self.own, self.root: self.editor}
+        with self.assertRaisesRegex(RuntimeError, "self-check"):
+            self.sample({self.other: missing}, extra=[RuntimeError("Process table self-check failed")])
+        for changed in (self.editor._replace(parent=1), self.editor._replace(group=self.group)):
+            with self.assertRaisesRegex(monitor._IdentityError, "ROOT_OR_SESSION_CHANGED"):
+                self.sample({self.root: missing}, extra=[{**self.table, self.root: changed}, {self.me: self.own}])
+        with self.assertRaisesRegex(monitor._IdentityError, "SID_MISSING_LIVE"):
+            self.sample({self.other: missing}, extra=[{**gone, self.other: self.table[self.other]._replace(sec=400)}])
+        with self.assertRaisesRegex(monitor._IdentityError, "ROOT_OR_SESSION_CHANGED"):
+            self.sample({self.other: missing}, extra=[{**gone, self.root: self.editor._replace(parent=1)}])
+        with patch.object(time, "monotonic", side_effect=[0, 0, 0.51]), patch.object(time, "sleep"):
+            with self.assertRaisesRegex(monitor._IdentityError, "SID_MISSING_LIVE"):
+                self.sample({self.other: missing}, extra=[gone])
+        replacement = {**gone, self.other: self.unrelated._replace(sec=400)}
+        self.assertNotIn(self.other, self.sample({self.other: missing}, extra=[replacement]))
+
+    def test_exit_window_shared_by_siblings(self):
+        ids = range(self.other, self.other + 12)
+        gone = {self.me: self.own, self.root: self.editor}
+        for pid in ids:
+            self.table[pid] = self.editor._replace(pid=pid, parent=self.root, sec=250)
+        with patch.object(time, "sleep") as pause:
+            rows = self.sample({pid: OSError(errno.ESRCH, "exit") for pid in ids}, extra=[self.table, gone])
+            self.assertEqual(set(rows), set(gone))
+            self.assertEqual(pause.call_count, 2)
 
     def test_monitor_failure_is_terminal(self):
         with patch.object(monitor, "snapshot", side_effect=PermissionError(errno.EPERM, "denied")), \

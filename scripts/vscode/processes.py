@@ -202,6 +202,18 @@ def darwin(tracker=None):
                 and (first.sec, first.usec) == (last.sec, last.usec)):
             outside.add(first.group)
 
+    # exit1 can detach the session before removing a non-zombie from the
+    # process table. Defer only this exact lifetime, never the observer.
+    pending = {}
+
+    def defer_exit(pid, birth, reason, number):
+        if pid == me or after[pid].birth != birth:
+            raise _IdentityError(reason, pid, before, after, tracked, number)
+        if pid == root and any(row.parent != me or row.group != root
+                               for row in (before.get(pid), after[pid]) if row):
+            raise _IdentityError("ROOT_OR_SESSION_CHANGED", pid, before, after, tracked, number)
+        pending[pid] = birth, reason, number
+
     def require_gone(pid, birth):
         # A dead leader can leave a live session. Its descendants are
         # checked independently. Never apply a recycled PID to its old owner.
@@ -215,7 +227,8 @@ def darwin(tracker=None):
                 raise
             if not record:
                 return
-            raise _IdentityError("GONE_STILL_LISTED", pid, before, after, tracked, exc.errno) from None
+            defer_exit(pid, birth, "GONE_STILL_LISTED", exc.errno)
+            return
         if record is None:
             record = _table(observer).get(pid)
         if record is not None:
@@ -268,11 +281,57 @@ def darwin(tracker=None):
                         and current.parent not in tracked and current.parent not in family
                         and current.flags & _P_WEXIT):
                     continue
-            raise _IdentityError("SID_MISSING_LIVE", pid, before, after, tracked, errors[pid])
+                raise _IdentityError("SID_MISSING_LIVE", pid, before, after, tracked, errors[pid])
+            defer_exit(pid, item.birth, "SID_MISSING_LIVE", errors[pid])
+            continue
         if (sid < 0 or item.parent < 0 or (pid == root and pid in tracked
                 and (item.parent != me or other.parent != me or sid != pid))):
             raise _IdentityError("ROOT_OR_SESSION_CHANGED", pid, before, after, tracked, errors.get(pid))
         yield pid, Row(item.birth, item.parent, sid)
+
+    # One budget for the whole snapshot, even during a burst of exits.
+    # Neither elapsed time nor P_WEXIT proves termination.
+    deadline = time.monotonic() + 0.5
+    for delay in (0.01, 0.02, 0.04, 0.06, 0.06, 0.06, 0.06, 0.06):
+        if not pending or time.monotonic() + delay >= deadline:
+            break
+        time.sleep(delay)
+        for pid, (birth, reason, number) in pending.items():
+            try:
+                os.getsid(pid)
+            except OSError as exc:
+                if exc.errno not in (errno.ESRCH, errno.ENOENT):
+                    raise
+            else:
+                # The original identity is still unresolved. Do not splice
+                # a recovered session into the earlier failed lookup.
+                raise _IdentityError(reason, pid, before, after, tracked, number)
+        current = _table(observer)
+        if time.monotonic() > deadline:
+            break
+        leader = current.get(root)
+        if root in tracked and root not in pending and leader and leader.state != 5:
+            original = before.get(root)
+            if (not original or leader.birth != original.birth
+                    or leader.parent != me or leader.group != root):
+                raise _IdentityError("ROOT_OR_SESSION_CHANGED", root, before, current, tracked)
+        for pid, (birth, reason, number) in list(pending.items()):
+            row = current.get(pid)
+            if row is None:
+                del pending[pid]
+            elif row.birth != birth:
+                # A different birth must be independently outside the tree.
+                if (row.group not in outside or row.group in sessions
+                        or row.parent in tracked or row.parent in family):
+                    raise _IdentityError(reason, pid, before, current, tracked, number)
+                del pending[pid]
+            elif pid == root and (row.parent != me or row.group != root):
+                raise _IdentityError("ROOT_OR_SESSION_CHANGED", pid, before, current, tracked, number)
+            elif row.state == 5:  # SZOMB
+                del pending[pid]
+    if pending:
+        pid, (_, reason, number) = next(iter(pending.items()))
+        raise _IdentityError(reason, pid, before, after, tracked, number)
 
 
 def windows():
@@ -479,6 +538,8 @@ class Tracker:
                 self.failed = True
                 print("G4 verify failure", json.dumps(monitor_error(exc), sort_keys=True), flush=True)
                 raise
+            if sys.platform == "darwin" and time.monotonic() >= deadline:
+                break
             clean = 0 if live else clean + 1
             if clean >= 3:
                 if not ids.issubset({pid for pid, _ in self.known}):
