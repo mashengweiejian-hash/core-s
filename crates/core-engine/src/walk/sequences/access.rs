@@ -8,7 +8,7 @@ impl Machine<'_> {
             _ => unknown(e.span(), "INDEX_TYPE"),
         }
     }
-    pub(super) fn element_value(&self, id: usize, value: &Val, at: Span) -> Run {
+    pub(in crate::walk) fn element_value(&self, id: usize, value: &Val, at: Span) -> Run {
         match (self.s.sequences[id].element(), value) {
             (Some(Field::Scalar(t)), Val::Int(n)) if Num::named(t, "").is_some() => {
                 Ok(Val::Int(n.typed(t)))

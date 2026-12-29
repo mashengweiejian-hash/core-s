@@ -5,6 +5,7 @@ mod audit;
 mod boundary;
 mod layout;
 mod local;
+mod members;
 mod nominal;
 pub use boundary::{boundary_signature, guard_profile};
 mod constants;
@@ -135,6 +136,7 @@ struct Index {
     resources: BTreeMap<String, declarations::Resource>,
     enums: BTreeMap<String, BTreeSet<String>>,
     drops: BTreeMap<String, Function>,
+    pending_methods: Vec<members::Pending>,
     impls: Vec<(String, String, syn::ItemImpl)>,
     files: BTreeMap<PathBuf, String>,
     layout: Vec<(String, String)>,
@@ -250,6 +252,9 @@ pub fn check_for_build(
     index.bind_aliases();
     index.bind_constants(root);
     index.validate_declarations(report);
+    if rules == Rules::V10 {
+        index.bind_methods(report);
+    }
     for (name, f) in &index.functions {
         if let Some(c) = &f.contract {
             report.roots += 1;

@@ -71,6 +71,17 @@ impl Machine<'_> {
         if p.path.segments.len() == 2 {
             let ty = p.path.segments[0].ident.to_string();
             let tag = p.path.segments[1].ident.to_string();
+            if self.program.rules == Rules::V10 && matches!(ty.as_str(), "i128" | "u128") {
+                let signed = ty == "i128";
+                let n = match (signed, tag.as_str()) {
+                    (true, "MAX") => i128::MAX as u128,
+                    (true, "MIN") => 1u128 << 127,
+                    (false, "MAX") => u128::MAX,
+                    (false, "MIN") => 0,
+                    _ => return unknown(p.span(), "INTEGER_CONSTANT"),
+                };
+                return Ok(words::wide_literal(n, signed));
+            }
             if let Some(n) = Num::named(&ty, "") {
                 let k = match tag.as_str() {
                     "MAX" => n.high,
@@ -118,7 +129,42 @@ impl Machine<'_> {
     pub(super) fn eval_value(&mut self, f: &Function, e: &Expr, used: bool) -> Run {
         self.tick(e.span())?;
         match e {
+            Expr::Cast(c) if self.program.rules == Rules::V10 => self.primitive_cast(f, c),
+            Expr::Tuple(t) if self.program.rules == Rules::V10 && !t.elems.is_empty() => {
+                let parts = self.operands(f, None, t.elems.iter())?;
+                if !parts.iter().all(Val::scalar_copy) {
+                    return unknown(t.span(), "TUPLE_ELEMENT");
+                }
+                Ok(Val::Tuple(parts))
+            }
+            Expr::Field(x)
+                if self.program.rules == Rules::V10
+                    && matches!(x.member, syn::Member::Unnamed(_))
+                    && self.tuple_base(&x.base) =>
+            {
+                let syn::Member::Unnamed(k) = &x.member else {
+                    unreachable!()
+                };
+                let Val::Tuple(items) = self.eval(f, &x.base)? else {
+                    return unknown(x.span(), "TUPLE_TYPE");
+                };
+                items.get(k.index as usize).cloned().ok_or(Signal::Stop(
+                    "UNKNOWN",
+                    "TUPLE_INDEX",
+                    x.span(),
+                ))
+            }
             Expr::Path(p) => self.read(f, p),
+            Expr::Array(a)
+                if self.program.rules == Rules::V10
+                    && a.elems.len() <= 256
+                    && !a.elems.is_empty()
+                    && a.elems
+                        .iter()
+                        .all(|e| matches!(e,Expr::Lit(l) if matches!(l.lit,Lit::Bool(_)))) =>
+            {
+                Ok(Val::Fixed(self.operands(f, None, a.elems.iter())?))
+            }
             Expr::Array(_) | Expr::Repeat(_) if self.program.rules.supports_v8() => {
                 self.fixed_literal(f, e)
             }
@@ -129,6 +175,14 @@ impl Machine<'_> {
             Expr::Tuple(t) if t.elems.is_empty() => Ok(Val::Unit),
             Expr::Lit(l) => match &l.lit {
                 Lit::Str(s) if self.program.rules.supports_v5() => Ok(Val::Text(Some(s.value()))),
+                Lit::ByteStr(s) if self.program.rules == Rules::V10 && s.value().len() <= 256 => {
+                    Ok(Val::Fixed(
+                        s.value()
+                            .into_iter()
+                            .map(|b| Val::Int(Num::constant(b as i128).typed("u8")))
+                            .collect(),
+                    ))
+                }
                 Lit::ByteStr(s) if self.program.rules.supports_v5() => {
                     Ok(Val::Bytes(s.value().len()))
                 }
@@ -141,6 +195,18 @@ impl Machine<'_> {
                     floats::Float::literal(lit)
                         .map(Val::Float)
                         .ok_or(Signal::Stop("UNKNOWN", "FLOAT_LITERAL", l.span()))
+                }
+                Lit::Int(i)
+                    if self.program.rules == Rules::V10
+                        && matches!(i.suffix(), "u128" | "i128") =>
+                {
+                    let signed = i.suffix() == "i128";
+                    match i.base10_parse::<u128>() {
+                        Ok(k) if !signed || k <= i128::MAX as u128 => {
+                            Ok(words::wide_literal(k, signed))
+                        }
+                        _ => unknown(i.span(), "INTEGER_WIDTH"),
+                    }
                 }
                 Lit::Int(i) => match i.base10_parse::<i128>() {
                     Ok(k) => {
@@ -269,6 +335,14 @@ impl Machine<'_> {
                     let Lit::Int(i) = &l.lit else {
                         return unknown(e.span(), "SIGNED_LITERAL");
                     };
+                    if self.program.rules == Rules::V10 && i.suffix() == "i128" {
+                        return match i.base10_parse::<u128>() {
+                            Ok(k) if k <= 1u128 << 127 => {
+                                Ok(words::wide_literal(k.wrapping_neg(), true))
+                            }
+                            _ => unknown(i.span(), "INTEGER_WIDTH"),
+                        };
+                    }
                     let Ok(k) = i.base10_parse::<i128>() else {
                         return unknown(e.span(), "INTEGER_WIDTH");
                     };
@@ -426,6 +500,7 @@ impl Machine<'_> {
         }
         let rhs = self.eval(f, &b.right)?;
         if self.program.rules.supports_v5() && matches!(b.op, BinOp::Eq(_) | BinOp::Ne(_)) {
+            let equality_at = b.span();
             let equal = match (&a, &rhs) {
                 (Val::Env(x), Val::Env(y)) => Some(x == y),
                 (Val::Char(Some(x), _), Val::Char(Some(y), _)) => Some(x == y),
@@ -433,6 +508,16 @@ impl Machine<'_> {
                 (Val::Text(Some(x)), Val::Text(Some(y))) => Some(x == y),
                 (Val::Text(_) | Val::StrArg(_), Val::Text(_) | Val::StrArg(_)) => {
                     Some(self.uncertain("str-eq")?)
+                }
+                (Val::Fixed(a), Val::Fixed(b)) if self.program.rules == Rules::V10 => {
+                    let mut same = a.len() == b.len();
+                    for (x, y) in a.iter().zip(b) {
+                        if !same {
+                            break;
+                        }
+                        same = self.scalar_equal(x, y, equality_at)?;
+                    }
+                    Some(same)
                 }
                 (Val::Bytes(x), Val::Bytes(y)) => Some(x == y && self.uncertain("slice-eq")?),
                 _ => None,
@@ -491,6 +576,19 @@ impl Machine<'_> {
             return unknown(m.span(), "GENERIC_METHOD");
         }
         let name = m.method.to_string();
+        if self.program.rules == Rules::V10 {
+            if matches!(
+                name.as_str(),
+                "copy_from_slice" | "copy_within" | "contains"
+            ) && self.closed_base(&m.receiver)
+            {
+                return self.closed_call(f, m);
+            }
+            if matches!(name.as_str(), "to_le_bytes" | "to_be_bytes") && m.args.is_empty() {
+                let v = self.eval(f, &m.receiver)?;
+                return self.serialize_integer(v, name == "to_le_bytes", m.span());
+            }
+        }
         if self.program.rules.supports_v6() && self.cursor_method(m) {
             return self.iterator_call(f, m);
         }

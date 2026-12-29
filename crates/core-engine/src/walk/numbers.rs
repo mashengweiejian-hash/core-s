@@ -175,6 +175,29 @@ impl Machine<'_> {
         let y = b.point(&mut self.s.domain).map_err(domain_error(at))?;
         Ok((x, y))
     }
+    pub(super) fn cast_segment(
+        &mut self,
+        mut n: Num,
+        start: i128,
+        end: i128,
+        low: i128,
+        ty: &str,
+        at: Span,
+    ) -> Run {
+        let Some(bounds) = Num::named(ty, "").and_then(|x| x.bounds) else {
+            return unknown(at, "CAST_TYPE");
+        };
+        if n.term.is_some() && (n.low != start || n.high != end) {
+            let x = n.point(&mut self.s.domain).map_err(domain_error(at))?;
+            self.s
+                .domain
+                .restrict(x, Point::constant(0), (start, end))
+                .map_err(domain_error(at))?;
+        }
+        n.low = start;
+        n.high = end;
+        Ok(Val::Int(n.translated(low - start, bounds)))
+    }
     pub(super) fn compare(&mut self, a: &Num, b: &Num, at: Span) -> Run<Ordering> {
         let a = a.narrowed(&self.s);
         let b = b.narrowed(&self.s);

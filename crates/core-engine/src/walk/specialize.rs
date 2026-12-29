@@ -31,6 +31,26 @@ impl Machine<'_> {
         c: &syn::ExprCall,
         p: &ExprPath,
     ) -> Run<String> {
+        if self.program.rules == Rules::V10
+            && p.qself.is_none()
+            && p.path.leading_colon.is_none()
+            && p.path.segments.len() == 2
+            && p.path.segments[0].ident == "Self"
+            && p.path.segments.iter().all(|s| s.arguments.is_none())
+        {
+            if let Some(owner) = self
+                .s
+                .stack
+                .last()
+                .and_then(|id| self.program.local.methods.get(id))
+            {
+                let key = format!("{owner}::{}", p.path.segments[1].ident);
+                if self.program.local.methods.get(&key) == Some(owner) {
+                    return Ok(key);
+                }
+            }
+            return unknown(p.span(), "METHOD_BINDING");
+        }
         let normal = self.program.call_target(&f.module, &p.path);
         if !self.program.rules.supports_v6() {
             return normal.map_err(|why| Signal::Stop("UNKNOWN", why, c.span()));

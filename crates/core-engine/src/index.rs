@@ -4,7 +4,7 @@ use syn::{spanned::Spanned, Item, Visibility};
 use core_spec::scalar;
 use quote::ToTokens;
 
-fn active(meta: &syn::Meta, features: &BTreeSet<String>) -> Option<bool> {
+pub(super) fn active(meta: &syn::Meta, features: &BTreeSet<String>) -> Option<bool> {
     if meta.path().is_ident("not") {
         let inner = meta.require_list().ok()?.parse_args::<syn::Meta>().ok()?;
         if inner.path().is_ident("feature") {
@@ -21,7 +21,10 @@ fn active(meta: &syn::Meta, features: &BTreeSet<String>) -> Option<bool> {
 }
 
 // Recognize just the closed conditional contract form. Do not expand arbitrary macros.
-fn contracts(attrs: &mut Vec<syn::Attribute>, features: &BTreeSet<String>) -> Option<()> {
+pub(super) fn contracts(
+    attrs: &mut Vec<syn::Attribute>,
+    features: &BTreeSet<String>,
+) -> Option<()> {
     let mut out = Vec::new();
     let mut seen = false;
     for mut attr in attrs.drain(..) {
@@ -173,6 +176,13 @@ impl Index {
             let block =
                 |r: &mut Report, why: &str| r.issue("UNKNOWN", why, module, at.clone(), &[]);
             if self.rules == Rules::V10 {
+                if self
+                    .prepare_members(module, file, krate, &mut item)
+                    .is_none()
+                {
+                    block(r, "INCOMPLETE_INVENTORY");
+                    continue;
+                }
                 if let Item::Fn(f) = &mut item {
                     if contracts(&mut f.attrs, &self.units[krate].features).is_none() {
                         block(r, "INVALID_CONDITIONAL_CONTRACT");

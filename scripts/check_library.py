@@ -158,6 +158,16 @@ class Gate:
         parent.unlink()
         root = self.call()
         assert len({d["snapshot"] for d in (none, ancestor, both, root)}) == 4
+        for profile in ("minimal", "default"):
+            write(self.config, STABLE + f'profile="{profile}"\ntargets=["thumbv7em-none-eabi","{X86}"]\n')
+            accepted = self.call(target=SOFT)
+            assert accepted["platform"]["triple"] == SOFT and accepted["platform"]["libraries"]
+        for bad in ('profile="complete"', 'components=["rustfmt"]', 'targets=[]', 'targets=["bad-target-name"]',
+                    'profile=false', 'targets=[true]', 'targets="x86_64-unknown-none"'):
+            write(self.config, STABLE + bad + "\n")
+            self.call(rc=2)
+        write(self.config, STABLE)
+        root = self.call()
         saved = self.config.stat()
         write(self.config, STABLE.replace("stable", "beta  "))
         os.utime(self.config, ns=(saved.st_atime_ns, saved.st_mtime_ns))
@@ -189,7 +199,7 @@ class Gate:
             self.config.unlink()
             parent.rename(self.config)
         assert not marker.exists()
-        record("declarations", accepted=4, override_refused=True, restored_stale=True, sentinel_runs=0)
+        record("declarations", accepted=4, hints=2, invalid_hints=7, override_refused=True, restored_stale=True, sentinel_runs=0)
 
     def stale(self, snapshot, **kwargs):
         for command in ("query", "impact"):

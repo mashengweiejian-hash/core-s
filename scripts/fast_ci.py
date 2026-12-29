@@ -174,6 +174,8 @@ def plan():
     files, packages = changed(), workspace()
     check_selection(packages)
     jobs, selected = select(files, packages)
+    if PARALLEL and "scripts/check_semantics.py" in (files or []):
+        jobs = sorted(set(jobs) | {"rules", "bare"})
     if PARALLEL and ("rules" in jobs or any(
             p.startswith(("scripts/g2/", "scripts/check_layout.py", "scripts/check_guards.py",
                           "scripts/g4/", "scripts/check_os.py", "docs/v0.8/", "editors/vscode/",
@@ -184,6 +186,8 @@ def plan():
         jobs = sorted(set(jobs) | {"fmt", "rust", "contracts", "rules", "session",
                                    "g2host", "g2arm", "g2x86", "g3host", "g3arm", "g3x86", "g4os"})
         jobs.insert(0, jobs.pop(jobs.index("g4os")))
+    if PARALLEL and "rules" in jobs:
+        jobs[:0] = ["g2v10arm", "g2v10soft", "g2v10x86"]
     if PARALLEL and "rules" in jobs and "bare" not in jobs:
         jobs.append("bare")
     if PARALLEL and "session" in jobs:
@@ -254,14 +258,14 @@ def run(task):
         return plan()
     if task == "fmt":
         return call("cargo", "fmt", "--all", "--check")
-    if task in ("bare", "g2host", "g2arm", "g2x86", "g2all", "g3host", "g3arm", "g3x86", "g3all", "g4os"):
+    if task.startswith("g2v10") or task in ("bare", "g2host", "g2arm", "g2x86", "g2all", "g3host", "g3arm", "g3x86", "g3all", "g4os"):
         if PARALLEL:
             if (os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
                     or os.environ.get("RUNNER_OS") not in ("Linux", "Windows")):
                 raise RuntimeError("bare targets require an isolated hosted runner")
             if task not in ("g2host", "g3host"):
                 targets = ["aarch64-unknown-none", "x86_64-unknown-none"]
-                if task == "bare":
+                if task == "bare" or task.startswith("g2v10"):
                     targets.append("aarch64-unknown-none-softfloat")
                 call("rustup", "target", "add", *targets)
             call("cargo", "fetch", "--locked")
@@ -275,6 +279,8 @@ def run(task):
             return call(sys.executable, "-Bu", "scripts/check_os.py", target / "g4os")
         if task.startswith("g3"):
             return call(sys.executable, "-Bu", "scripts/check_guards.py", task[2:])
+        if task.startswith("g2v10"):
+            return call(sys.executable, "-Bu", "scripts/check_semantics.py", task[5:], "--published")
         if task.startswith("g2"):
             return call(sys.executable, "-Bu", "scripts/check_layout.py", task[2:])
         call(sys.executable, "-Bu", "scripts/check_bare.py")

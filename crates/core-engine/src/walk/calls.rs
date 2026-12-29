@@ -38,6 +38,30 @@ impl Machine<'_> {
     fn input(&mut self, f: &Function, ty: &Type, key: &str) -> Run {
         let resolved = self.program.expand_type(&f.module, ty);
         let ty = resolved.as_ref().unwrap_or(ty);
+        if self.program.rules == Rules::V10 {
+            if let Type::Path(t) = ty {
+                if t.path.is_ident("u128") || t.path.is_ident("i128") {
+                    return Ok(words::wide_input(t.path.is_ident("i128")));
+                }
+            }
+            let base = match ty {
+                Type::Reference(r) if r.mutability.is_none() => r.elem.as_ref(),
+                _ => ty,
+            };
+            if let Some((name, n)) = crate::layout::fixed_array(base) {
+                if n > 256 {
+                    return unknown(ty.span(), "FIXED_LENGTH");
+                }
+                let cells = (0..n)
+                    .map(|i| Num::named(&name, &format!("{key}[{i}]")).map(Val::Int))
+                    .collect::<Option<Vec<_>>>();
+                return cells.map(Val::Fixed).ok_or(Signal::Stop(
+                    "UNKNOWN",
+                    "FIXED_ELEMENT",
+                    ty.span(),
+                ));
+            }
+        }
         if self.program.rules.supports_v6() {
             if let Some(t) = self.program.float_type(&f.module, ty) {
                 return Ok(Val::Float(floats::Float::input(t, key).unwrap()));
@@ -329,6 +353,23 @@ impl Machine<'_> {
                     ("self".into(), args.as_ref().unwrap()[0].clone())
                 }
                 FnArg::Receiver(r)
+                    if root && self.program.rules == Rules::V10 && r.colon_token.is_none() =>
+                {
+                    let Some(owner) = self.program.local.methods.get(id) else {
+                        return unknown(at, "RECEIVER");
+                    };
+                    let val = if r.reference.is_some() && self.scalar_record(owner) {
+                        self.record_root(owner, "self", at)?
+                    } else if self.managed(owner).is_some() {
+                        self.data_input(owner, "self", r.reference.is_some(), at)?
+                    } else if self.program.local.plain.contains(owner) && r.mutability.is_none() {
+                        self.plain_input(owner.clone(), "self", at)?
+                    } else {
+                        return unknown(at, "RECEIVER_TYPE");
+                    };
+                    ("self".into(), val)
+                }
+                FnArg::Receiver(r)
                     if self.program.local.methods.contains_key(id)
                         && (r.mutability.is_none()
                             || (self.program.rules.supports_v6() && r.reference.is_some()))
@@ -493,6 +534,18 @@ impl Machine<'_> {
             .then(|| self.live_call(f, c))
             .flatten();
         let mut args = self.operands(f, None, c.args.iter())?;
+        if self.program.rules == Rules::V10 && p.qself.is_none() {
+            if let (Some((ty, little)), [v]) = (words::byte_ctor(&p.path), args.as_slice()) {
+                if self.program.scopes.get(&f.module).is_some_and(|s| {
+                    s.locals.contains(&ty)
+                        || s.aliases.contains_key(&ty)
+                        || s.grouped.contains_key(&ty)
+                }) {
+                    return unknown(c.span(), "SHADOWED_CALL");
+                }
+                return self.decode_integer(&ty, little, v, c.span());
+            }
+        }
         if self.program.rules.supports_v8()
             && args.len() == 1
             && args[0].guard_id().is_some()

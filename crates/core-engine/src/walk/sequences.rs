@@ -36,6 +36,15 @@ fn gap(at: Span) -> impl FnOnce(&'static str) -> Signal {
 }
 
 impl Sequence {
+    pub(super) fn closed_len(&self) -> Option<usize> {
+        (self.slice
+            && self.len.exact()
+            && (0..=256).contains(&self.len.low)
+            && !self.released
+            && matches!(self.element(), Some(Field::Scalar(_))))
+        .then_some(self.len.low as usize)
+    }
+
     pub(super) fn element(&self) -> Option<&Field> {
         if let Field::Vec(t) = &self.kind {
             Some(t)
@@ -117,6 +126,26 @@ impl Machine<'_> {
         Ok(self.register_sequence(Sequence::new(kind.clone(), len, cap), borrowed))
     }
 
+    pub(super) fn commit_copy(
+        &mut self,
+        id: usize,
+        first: usize,
+        items: Vec<Val>,
+        at: Span,
+    ) -> Run<()> {
+        let mut writes = Vec::new();
+        for (offset, item) in items.iter().enumerate() {
+            let cell = self.element_value(id, item, at)?;
+            writes.push((size((first + offset) as i128), cell));
+        }
+        if !writes.is_empty() {
+            let s = &mut self.s.sequences[id];
+            s.revision += 1;
+            s.writes.extend(writes);
+            self.s.guarded_read = None;
+        }
+        Ok(())
+    }
     pub(super) fn fixed_sequence(&mut self, ty: String, len: usize) -> Val {
         let kind = Field::Vec(Box::new(Field::Scalar(ty)));
         let mut seq = Sequence::new(kind, size(len as i128), size(len as i128));

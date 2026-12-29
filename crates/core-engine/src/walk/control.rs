@@ -161,6 +161,9 @@ impl Machine<'_> {
                         }
                         self.s.locals.push((name, v));
                     }
+                    Pat::Slice(_) | Pat::Tuple(_) if self.program.rules == Rules::V10 => {
+                        self.destructure(p, v)?;
+                    }
                     Pat::TupleStruct(t) if self.program.rules.supports_v6() => {
                         self.bind_copy_tuple(f, t, v)?;
                     }

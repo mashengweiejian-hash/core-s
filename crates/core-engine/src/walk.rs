@@ -14,6 +14,7 @@ mod sequences;
 mod specialize;
 mod text;
 pub(super) use calls::plain_sum;
+mod closed;
 mod control;
 mod difference;
 mod fixed;
@@ -32,6 +33,7 @@ mod values;
 mod variants;
 mod windows;
 mod witness;
+mod words;
 use iterators::Kind;
 use numbers::Num;
 use ownership::Object;
@@ -66,6 +68,8 @@ enum Val {
     Plain(String, BTreeMap<String, Val>),
     Bytes(usize),
     Fixed(Vec<Val>),
+    Tuple(Vec<Val>),
+    Wide(Box<words::Wide>),
     Text(Option<String>),
     Words(text::Iter),
     Cursor(usize),

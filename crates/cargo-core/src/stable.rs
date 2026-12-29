@@ -23,7 +23,7 @@ fn bad() -> crate::Error {
     Blocked("TOOLCHAIN_OVERRIDE")
 }
 
-fn declared(raw: &str, version: &str) -> bool {
+fn declared(raw: &str, version: &str, targets: &str) -> bool {
     let Ok(t) = toml::from_str::<toml::value::Table>(raw) else {
         return false;
     };
@@ -31,7 +31,24 @@ fn declared(raw: &str, version: &str) -> bool {
         return false;
     };
     t.len() == 1
-        && channel.len() == 1
+        && channel
+            .keys()
+            .all(|k| matches!(k.as_str(), "channel" | "profile" | "targets"))
+        && channel
+            .get("profile")
+            .is_none_or(|v| matches!(v.as_str(), Some("minimal" | "default")))
+        && channel.get("targets").is_none_or(|v| {
+            v.as_array().is_some_and(|list| {
+                !list.is_empty()
+                    && list.iter().all(|v| {
+                        v.as_str().is_some_and(|s| {
+                            !s.is_empty()
+                                && s.split('-').count() >= 3
+                                && targets.lines().any(|t| t == s)
+                        })
+                    })
+            })
+        })
         && channel
             .get("channel")
             .and_then(toml::Value::as_str)
@@ -113,6 +130,9 @@ impl Verified {
             return Err(bad());
         }
         let tools = digest(json!([version, pins]).to_string());
+        // Query the installed compiler only. A declaration cannot select a
+        // target for the actual proof or cause an install through a proxy.
+        let mut target_list = None;
         let mut declarations = Vec::new();
         let mut chain = Vec::new();
         for dir in cwd.ancestors() {
@@ -122,7 +142,22 @@ impl Verified {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => chain.push((path, None)),
                     Ok(_) if name.ends_with(".toml") => {
                         let data = pin(&path, &mut pins)?;
-                        if !declared(std::str::from_utf8(&data).map_err(|_| bad())?, release) {
+                        if target_list.is_none() {
+                            let out = Command::new(&compiler)
+                                .current_dir(&base)
+                                .args(["--print", "target-list"])
+                                .output()
+                                .map_err(|_| bad())?;
+                            if !out.status.success() {
+                                return Err(bad());
+                            }
+                            target_list = Some(String::from_utf8(out.stdout).map_err(|_| bad())?);
+                        }
+                        if !declared(
+                            std::str::from_utf8(&data).map_err(|_| bad())?,
+                            release,
+                            target_list.as_deref().ok_or_else(bad)?,
+                        ) {
                             return Err(bad());
                         }
                         declarations.push((chain.len(), digest(&data)));
@@ -209,10 +244,40 @@ pub fn component(t: &str, root: &str, cfg: &str, pins: &mut Pins) -> Result<&'st
 mod tests {
     use super::*;
     #[test]
+    fn optional_install_hints_are_data_only() {
+        let accepted = |fields: &str| {
+            declared(
+                &format!("[toolchain]\nchannel='stable'\n{fields}"),
+                "1.90.0",
+                "aarch64-unknown-none\nx86_64-unknown-none",
+            )
+        };
+        for profile in ["default", "minimal"] {
+            assert!(accepted(&format!(
+                "profile='{profile}'\ntargets=['aarch64-unknown-none','x86_64-unknown-none']"
+            )));
+        }
+        for bad in [
+            "components=[]",
+            "profile='complete'",
+            "profile=1",
+            "targets=[]",
+            "targets='bad'",
+            "targets=[1]",
+            "targets=['not-a-target']",
+            "targets=['../path']",
+            "targets=['']",
+            "path='x'",
+            "[extra]",
+        ] {
+            assert!(!accepted(bad), "{bad}");
+        }
+    }
+    #[test]
     fn exact_channel_only() {
         for c in ["stable", "1.90.0", "nightly", "1.90", "1.90.1"] {
             assert_eq!(
-                declared(&format!("[toolchain]\nchannel='{c}'"), "1.90.0"),
+                declared(&format!("[toolchain]\nchannel='{c}'"), "1.90.0", ""),
                 matches!(c, "stable" | "1.90.0")
             );
         }
@@ -225,7 +290,8 @@ mod tests {
         ] {
             assert!(!declared(
                 &format!("[toolchain]\nchannel='stable'\n{suffix}"),
-                "1.90.0"
+                "1.90.0",
+                ""
             ));
         }
     }

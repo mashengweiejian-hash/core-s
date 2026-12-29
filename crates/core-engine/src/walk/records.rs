@@ -129,8 +129,11 @@ impl Machine<'_> {
         if !self.program.records.contains_key(&target) {
             return unknown(ty.span(), "UNSUPPORTED_SIGNATURE");
         }
-        let mut record = Record(BTreeMap::new(), key.to_owned(), target.clone());
-        self.layout(&target, key, "", &mut record, ty.span())?;
+        self.record_root(&target, key, ty.span())
+    }
+    pub(super) fn record_root(&mut self, target: &str, key: &str, at: Span) -> Run {
+        let mut record = Record(BTreeMap::new(), key.to_owned(), target.to_owned());
+        self.layout(target, key, "", &mut record, at)?;
         Ok(self.register(record))
     }
     pub(super) fn receiver_type<'a>(&'a self, value: &'a Val) -> Option<&'a str> {
