@@ -295,18 +295,43 @@ async function exerciseBoard(api, doc, editor, input, record) {
     // installed package, its protocol or the returned payload.
     async function switchLibrary(target) {
         const ext = vscode.extensions.getExtension(id);
-        const proto = require(path.join(ext.extensionPath, 'client.js')).Client.prototype;
+        // Drive the module already used by the installed extension. On
+        // Windows an absolute require with a different drive-letter case
+        // can instantiate a second class, leaving the real request untouched.
+        const physical = file => {
+            const real = fs.realpathSync.native(file);
+            return process.platform === 'win32' ? real.toLowerCase() : real;
+        };
+        const expectedFile = physical(path.join(ext.extensionPath, 'client.js'));
+        const loaded = Object.values(require.cache).filter(m => m?.loaded && typeof m.filename === 'string' &&
+            path.basename(m.filename) === 'client.js' && fs.existsSync(m.filename) &&
+            physical(m.filename) === expectedFile);
+        check(loaded.length === 1 && typeof loaded[0].exports.Client === 'function', 'ACTIVE_CLIENT');
+        const proto = loaded[0].exports.Client.prototype;
+        const issued = state();
+        let intercepted = false;
+        let received = false;
+        let completed = false;
         const request = proto.request;
         let release;
         let pending;
         try {
             proto.request = async function (method, params) {
+                if (method !== 'core/impact' || params.snapshot !== issued.snapshot ||
+                    params.epoch !== issued.epoch || params.generation !== issued.generation)
+                    return request.call(this, method, params);
+                intercepted = true;
                 const result = await request.call(this, method, params);
-                if (result?.direct && !release) await new Promise(done => { release = done; });
+                received = result?.snapshot === issued.snapshot && result.epoch === issued.epoch &&
+                    result.generation === issued.generation && result.direct?.some(x => x.symbol === 'logic::front');
+                if (received && !release) await new Promise(done => { release = done; });
                 return result;
             };
-            pending = api.impact(uri, range(doc, 'peek').start);
-            await until(() => release, 'LATE_REPLY');
+            pending = api.impact(uri, range(doc, 'peek').start).finally(() => { completed = true; });
+            await until(() => intercepted || completed, 'REQUEST_START');
+            check(intercepted, 'NO_IMPACT_REQUEST');
+            await until(() => release || completed, 'LATE_REPLY');
+            check(received && release && !completed, 'NO_REAL_RESPONSE');
             await reload(target, 'libraryPackage', 'other');
             release();
             check(!(await pending) && empty(), 'LATE_ACCEPTED');
@@ -314,7 +339,7 @@ async function exerciseBoard(api, doc, editor, input, record) {
             proto.request = request;
             release?.();
         }
-        record('late-dropped', state(), { target });
+        record('late-dropped', state(), { target, received, previous: issued.snapshot });
         const other = vscode.Uri.joinPath(workspace.workspaceFolders[0].uri, 'other', 'src', 'lib.rs');
         const alt = await workspace.openTextDocument(other);
         const view = await window.showTextDocument(alt, { preview: false });
