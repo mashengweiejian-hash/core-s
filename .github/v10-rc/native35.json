@@ -1,0 +1,554 @@
+[
+  {
+    "action": "keep",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_sdk.py"
+    ],
+    "former": "sdk",
+    "id": 1,
+    "mac_extra": [],
+    "require": "exit 0, SDK identity, previous SDK refusals and isolated CLI selection",
+    "stage": "sdk",
+    "tool": "candidate"
+  },
+  {
+    "action": "keep",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_native.py"
+    ],
+    "former": "native",
+    "id": 2,
+    "mac_extra": [],
+    "require": "exit 0, native paths, concurrent snapshots, interrupted state, redirects",
+    "stage": "native",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/e2e.py",
+      "starter"
+    ],
+    "former": "onboard",
+    "id": 3,
+    "mac_extra": [],
+    "require": "exit 0, fresh default starter and bound replay, complete domain",
+    "stage": "onboard",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "{ctl}/native/fixture.py",
+      "stats",
+      "v0.8"
+    ],
+    "former": "timing-v0.5",
+    "id": 4,
+    "mac_extra": [],
+    "require": "exit 0, cold then warmed starter, same snapshot, explicit rule and statistics, no score",
+    "stage": "cold08",
+    "tool": "candidate"
+  },
+  {
+    "action": "v1.0",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "{ctl}/native/fixture.py",
+      "stats",
+      "v1.0"
+    ],
+    "former": "timing-v0.6",
+    "id": 5,
+    "mac_extra": [],
+    "require": "exit 0, cold then warmed starter, same snapshot, explicit rule and statistics, no score",
+    "stage": "cold10",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_rules.py"
+    ],
+    "former": "starter",
+    "id": 6,
+    "mac_extra": [],
+    "require": "exit 0, two identities, negative arguments, stale queries, tamper and replay guards",
+    "stage": "starter",
+    "tool": "candidate"
+  },
+  {
+    "action": "keep",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_diff.py"
+    ],
+    "former": "diff",
+    "id": 7,
+    "mac_extra": [],
+    "require": "exit 0, Git difference isolation and read-only checks",
+    "stage": "diff",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_m5_diff.py",
+      "--historical",
+      "--cli",
+      "{cli}"
+    ],
+    "former": "historical-diff",
+    "id": 8,
+    "mac_extra": [],
+    "require": "exit 0, two real Git revisions plus seven and four controls",
+    "stage": "prior-diff",
+    "tool": "candidate"
+  },
+  {
+    "action": "retirement",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_migration.py"
+    ],
+    "former": "receipt_binding",
+    "id": 9,
+    "mac_extra": [],
+    "require": "exit 0, reject retired and unknown rules, argument envelope delta, 40+4 stale, old clients and rollback including archived replay",
+    "stage": "binding",
+    "tool": "candidate"
+  },
+  {
+    "action": "archive",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "{ctl}/native/fixture.py",
+      "archive",
+      "{old}"
+    ],
+    "former": "replay_receipt",
+    "id": 10,
+    "mac_extra": [],
+    "require": "exit 0, official archive only for v0.6 replay, tamper and rebound refusal, new CLI denial and cold recovery",
+    "stage": "archive",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_m5_protocol.py"
+    ],
+    "former": "broker",
+    "id": 11,
+    "mac_extra": [],
+    "require": "exit 0, broker preflight denials, three schemas, receipt, behavior and preview checks",
+    "stage": "broker",
+    "tool": "candidate"
+  },
+  {
+    "action": "v1.0",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_session_parity.py"
+    ],
+    "former": "views",
+    "id": 12,
+    "mac_extra": [],
+    "require": "exit 0, session versus cold projections, published v0.8 comparison and opt-in views",
+    "stage": "views",
+    "tool": "candidate"
+  },
+  {
+    "action": "keep",
+    "argv": [
+      "rustfmt",
+      "--edition",
+      "2021",
+      "--check",
+      "scripts/m2b/top_up.rs",
+      "scripts/m2c/separator.rs",
+      "scripts/m2c/net.rs",
+      "scripts/m3/observe.rs"
+    ],
+    "former": "reference-style",
+    "id": 13,
+    "mac_extra": [],
+    "require": "exit 0, all four public reference files format clean",
+    "stage": "style",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_layout.py",
+      "all"
+    ],
+    "former": "m2a",
+    "id": 14,
+    "mac_extra": [],
+    "require": "exit 0, host and both original targets agree with official 27 V, 5 F, 8 U, all controls",
+    "stage": "layout",
+    "tool": "candidate"
+  },
+  {
+    "action": "v1.0",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_semantics.py",
+      "all",
+      "--published"
+    ],
+    "former": "m2b",
+    "id": 15,
+    "mac_extra": [],
+    "require": "exit 0, all seven semantic families on three targets including signedness, arrays, methods and guards",
+    "stage": "methods",
+    "tool": "candidate"
+  },
+  {
+    "action": "v1.0",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/e2e.py",
+      "credit",
+      "--rules",
+      "v1.0"
+    ],
+    "former": "top_up",
+    "id": 16,
+    "mac_extra": [],
+    "require": "exit 0, wallet top-up and rollback, eight roots, four bounded entries and replay",
+    "stage": "top-up",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_guards.py",
+      "all"
+    ],
+    "former": "m2c",
+    "id": 17,
+    "mac_extra": [],
+    "require": "exit 0, guard ownership, lifecycle and revocation on host and original targets",
+    "stage": "guards",
+    "tool": "candidate"
+  },
+  {
+    "action": "v1.0",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/e2e.py",
+      "file-link",
+      "--rules",
+      "v1.0"
+    ],
+    "former": "slices",
+    "id": 18,
+    "mac_extra": [],
+    "require": "exit 0, file-link slice behavior, six roots and exact bounded domain",
+    "stage": "slices",
+    "tool": "candidate"
+  },
+  {
+    "action": "v1.0",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_library.py"
+    ],
+    "former": "m3",
+    "id": 19,
+    "mac_extra": [],
+    "require": "exit 0, G1 all six library configurations, tools, conditional contracts and 40 stale",
+    "stage": "selection",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/g5_public/check.py"
+    ],
+    "former": "public-v0.3",
+    "id": 20,
+    "mac_extra": [],
+    "require": "exit 0, official and candidate full 97 roots in two directories, common 96 and P3",
+    "stage": "public97",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/check_os.py",
+      "{bundle}"
+    ],
+    "former": "public-v0.4",
+    "id": 21,
+    "mac_extra": [],
+    "require": "exit 0, official and candidate 80 rows twice, two targets and four interfaces",
+    "stage": "board08",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/v04/mixed/accept.py",
+      "{work}/invoice-full",
+      "{cli}"
+    ],
+    "former": "invoice-v0.4",
+    "id": 22,
+    "mac_extra": [],
+    "require": "exit 0, complete mixed mutations, variants, FFI and 411-attempt L2",
+    "stage": "invoice-full",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/v04/mixed/accept.py",
+      "{work}/invoice-current",
+      "{cli}",
+      "--current"
+    ],
+    "former": "invoice-v0.5",
+    "id": 23,
+    "mac_extra": [],
+    "require": "exit 0, mixed integration and 411-attempt L2 with explicit v0.8",
+    "stage": "invoice-current",
+    "tool": "candidate"
+  },
+  {
+    "action": "v1.0",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/v04/mixed/accept.py",
+      "{work}/invoice-next",
+      "{cli}",
+      "--next"
+    ],
+    "former": "invoice-v0.6",
+    "id": 24,
+    "mac_extra": [],
+    "require": "exit 0, mixed integration and 411-attempt L2 with explicit v1.0",
+    "stage": "invoice-next",
+    "tool": "candidate"
+  },
+  {
+    "action": "keep",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "{ctl}/native/fixture.py",
+      "demos"
+    ],
+    "former": "demos",
+    "id": 25,
+    "mac_extra": [],
+    "require": "exit 0, four library examples format, lint and tests, all default and v1.0 paths in combination with the separate example slots",
+    "stage": "demos",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/e2e.py",
+      "starter",
+      "--rules",
+      "v0.8"
+    ],
+    "former": "v0.6-starter",
+    "id": 26,
+    "mac_extra": [],
+    "require": "exit 0, explicit v0.8 full domain, mutation, minimal witness, repair and replay for starter",
+    "stage": "demo-starter",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/e2e.py",
+      "credit",
+      "--rules",
+      "v0.8"
+    ],
+    "former": "v0.6-credit",
+    "id": 27,
+    "mac_extra": [],
+    "require": "exit 0, explicit v0.8 full domain, mutation, minimal witness, repair and replay for credit",
+    "stage": "demo-credit",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/e2e.py",
+      "file-link",
+      "--rules",
+      "v0.8"
+    ],
+    "former": "v0.6-file-link",
+    "id": 28,
+    "mac_extra": [],
+    "require": "exit 0, explicit v0.8 full domain, mutation, minimal witness, repair and replay for file-link",
+    "stage": "demo-file-link",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/e2e.py",
+      "queue-demo",
+      "--rules",
+      "v0.8"
+    ],
+    "former": "v0.6-queue-demo",
+    "id": 29,
+    "mac_extra": [],
+    "require": "exit 0, explicit v0.8 full domain, mutation, minimal witness, repair and replay for queue-demo",
+    "stage": "demo-queue-demo",
+    "tool": "candidate"
+  },
+  {
+    "action": "keep",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "{ctl}/native/fixture.py",
+      "packages"
+    ],
+    "former": "packages",
+    "id": 30,
+    "mac_extra": [],
+    "require": "exit 0, five package archives, version-only installation, tests, check and bounded verification",
+    "stage": "packages",
+    "tool": "candidate"
+  },
+  {
+    "action": "keep",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/v04/m3/client.py",
+      "{work}/client"
+    ],
+    "former": "client",
+    "id": 31,
+    "mac_extra": [
+      "{installer}"
+    ],
+    "require": "exit 0, pinned native cargo-binstall 1.30.0, verified local archive on Mac",
+    "stage": "client",
+    "tool": "candidate"
+  },
+  {
+    "action": "keep",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "scripts/v04/m3/dist.py",
+      "{work}/dist",
+      "{cli}",
+      "{client}",
+      "{product}"
+    ],
+    "former": "install",
+    "id": 32,
+    "mac_extra": [],
+    "require": "exit 0, binary attribution, local ordinary install and binstall, no global config writes or compiler installs",
+    "stage": "install",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "{ctl}/native/fixture.py",
+      "installed",
+      "{work}/dist/ordinary",
+      "{cli}"
+    ],
+    "former": "v0.6-ordinary",
+    "id": 33,
+    "mac_extra": [],
+    "require": "exit 0, ordinary install byte equality, check and bounded replay",
+    "stage": "ordinary",
+    "tool": "candidate"
+  },
+  {
+    "action": "v0.8",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "{ctl}/native/fixture.py",
+      "installed",
+      "{work}/dist/binstall",
+      "{cli}"
+    ],
+    "former": "v0.6-binstall",
+    "id": 34,
+    "mac_extra": [],
+    "require": "exit 0, binstall byte equality, check and bounded replay",
+    "stage": "binstall",
+    "tool": "candidate"
+  },
+  {
+    "action": "keep",
+    "argv": [
+      "{python}",
+      "-Bu",
+      "{ctl}/native/negative.py",
+      "{work}/dist"
+    ],
+    "former": "rollback",
+    "id": 35,
+    "mac_extra": [],
+    "require": "exit 0, 28 unique malformed archives refused, upgrade, rollback, lock, foreign files and uninstall",
+    "stage": "rollback",
+    "tool": "candidate"
+  }
+]
