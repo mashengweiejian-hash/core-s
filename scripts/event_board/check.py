@@ -38,11 +38,11 @@ def local(q,report,changes):
         acl=dict(scope=scope,symbols=[name,PREFIX+"front"],target=t,boundaries=["spin-"+tag])
         pair=dict(base=q.commits["saved"],head=q.commits["locked"])
         def probe(*,body=doc,policy=acl,s=state,symbol=name,method="query",code=2,
-                  now=None,late=False,damaged=False):
+                  now=None,late=False,damaged=False,display=True):
             nonlocal active
             wire,permit=encode(body),encode(policy)
             stamp=dict(scope=scope,state=s,symbol=symbol,method=method,policy_epoch=1,rules="v1.0",target=t,
-                       symbols=[name,PREFIX+"front"],boundaries=["spin-"+tag],
+                       symbols=[name,PREFIX+"front"],boundaries=["spin-"+tag] if display else [],
                        trusted=True,connected=True,exit=code,receipt_sha256=sha(wire),policy_sha256=sha(permit))
             live=dict(stamp,**(now or {}))
             seq=iter([stamp if late else live,live])
@@ -59,6 +59,7 @@ def local(q,report,changes):
         assert granted["grade"]=="TRUSTED (T)" and granted["boundaries"]==acl["boundaries"]
         assert probe(symbol=PREFIX+"front")["grade"]=="PROVED (V)"
         assert probe(policy=dict(acl,boundaries=[]))["status"]=="DENIED"
+        assert probe(display=False)["status"]=="DENIED"
         assert probe(damaged=True)["status"]=="DENIED"
         assert probe(now=dict(connected=False))["status"]=="DENIED"
         assert probe(now=dict(target=next(k for k in TARGETS if k!=t)),late=True)["status"]=="STALE"

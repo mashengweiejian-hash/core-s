@@ -260,6 +260,16 @@ async function exerciseBoard(api, doc, editor, input, record) {
             check(diagnostics(uri).some(d => d.message.includes(symbol + ' ' + grade) &&
                 d.range.contains(pos)), 'GRADE_LOCATION');
         }
+        const { isDeepStrictEqual } = require('node:util');
+        check(isDeepStrictEqual(JSON.parse(JSON.stringify(c.scope)), ref.scope), 'COLD_SCOPE');
+        // The fixture is ASCII. LSP UTF-16 offsets and source byte positions
+        // coincide here. Multiple roots can share one failing statement.
+        check(Buffer.byteLength(source) === source.length, 'COLUMN_ENCODING');
+        for (const issue of ref.issues) {
+            check(diagnostics(uri).some(d => diagnosticCode(d) === issue.code &&
+                d.message.includes(issue.reason) && doc.offsetAt(d.range.start) === issue.start &&
+                doc.offsetAt(d.range.end) === issue.end), 'COLD_DIAGNOSTIC');
+        }
         const h = await hover(uri, range(doc, 'dispatch').start);
         check(['TRUSTED (T)', 'spin', target, 'v1.0'].every(x => h.includes(x)), 'GUARD_HOVER');
         record(variant, s, { target, counts: [c.V, c.T, c.U, c.F], input: ref.input });

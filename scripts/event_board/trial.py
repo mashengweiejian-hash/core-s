@@ -83,12 +83,12 @@ def project(q, d, case, t):
             if grade == "F":
                 issue = next(x for x in d["diagnostics"] if x.get("symbol") == symbol and x["severity"] == "error")
                 span = issue["span"]
-                assert issue["level"] == "L1" and issue["path"] and span["file"].endswith("logic/src/lib.rs")
+                assert issue["level"] == "L1" and issue["path"] and Path(span["file"]) == Path(SOURCE)
                 lo, hi = span["start"], span["end"]
-                assert 0 <= lo < hi <= len(source)
+                assert 0 <= lo < hi <= len(source) and issue["path"][0] == symbol
                 token = {"copy": b"copy_from_slice", "endian": b"[fallback]", "bounds": b"q.slots[slot]"}[case]
                 assert token in source[lo:hi] and issue["code"]+"/"+issue["reason"] == diag
-                locations[name].update(site=[lo, hi], path=issue["path"])
+                locations[name].update(file=Path(span["file"]).as_posix(), site=[lo, hi], path=issue["path"])
         rows.append(dict(id=f"{TARGETS[t]}.{case}.{name}", rules=d["rules"], target=p["triple"],
                          package=selected["package"], library=selected["name"], feature=feature,
                          input=key, tool=LOCK["tool"], grade=grade, boundary=ids, diagnostic=diag,
@@ -202,6 +202,10 @@ class Board(Trial):
     def fixtures(self):
         expected = {t: {k: dict(status=d["status"], snapshot=d["snapshot"], input=sha(SOURCES[k].encode()),
                                 grades={sym:r["grade"] for sym,r in d["roots"].items()},
+                                issues=[dict(code=x["code"], reason=x["reason"], start=x["span"]["start"],
+                                             end=x["span"]["end"]) for x in d["diagnostics"]
+                                        if x.get("source") == "core" and x["code"] == "PANIC"],
+                                scope=d["coverage"]["scope"],
                                 counts=[d["coverage"][key] for key in "VTUF"])
                         for (tr,k),d in self.docs.items() if tr == t} for t in TARGETS}
         return dict(mixed=True, good=BASE, sources=SOURCES, targets=list(TARGETS), expected=expected)
