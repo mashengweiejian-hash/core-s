@@ -61,8 +61,8 @@ fn compare_chain(suite: &Suite, dir: &Path, original: &str, edit: &str, want: Ex
     let mut initial = None;
     for (source, rc) in [(original, 0), (edit, want.exit), (original, 0)] {
         fs::write(dir.join("input.rs"), source).unwrap();
-        let (warm, code, report) = suite.evaluate(dir, Rules::V06, &prior);
-        let (cold, cold_code, other) = suite.evaluate(dir, Rules::V06, &Value::Null);
+        let (warm, code, report) = suite.evaluate(dir, Rules::V08, &prior);
+        let (cold, cold_code, other) = suite.evaluate(dir, Rules::V08, &Value::Null);
         assert_eq!(code, rc, "{}: {report}", want.id);
         assert_eq!(code, cold_code);
         assert_eq!(report, other);
@@ -76,7 +76,7 @@ fn compare_chain(suite: &Suite, dir: &Path, original: &str, edit: &str, want: Ex
             }
             let first = initial.get_or_insert_with(|| warm.database.clone());
             assert_eq!(*first, warm.database, "restoration drift: {}", want.id);
-            let (hit, status, repeated) = suite.evaluate(dir, Rules::V06, &warm.database);
+            let (hit, status, repeated) = suite.evaluate(dir, Rules::V08, &warm.database);
             assert_eq!(status, 0);
             assert_eq!(repeated, other);
             assert_eq!(hit.database, cold.database);
@@ -124,13 +124,13 @@ fn dynamic_dispatch_does_not_mask_an_independent_growth() {
     let copy = CopyDir::new("container-independent");
     let dir = copy.0.join("capacity/enqueue");
     let suite = Suite::read(&copy.0);
-    let (safe, rc, doc) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+    let (safe, rc, doc) = suite.evaluate(&dir, Rules::V08, &Value::Null);
     assert_eq!(rc, 0, "{doc}");
     for id in ["capacity/dynamic-helper", "capacity/dynamic-root"] {
         let source = input(&copy.0, id) + EXTRA;
         fs::write(dir.join("input.rs"), source).unwrap();
-        let (warm, rc, report) = suite.evaluate(&dir, Rules::V06, &safe.database);
-        let (cold, code, other) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+        let (warm, rc, report) = suite.evaluate(&dir, Rules::V08, &safe.database);
+        let (cold, code, other) = suite.evaluate(&dir, Rules::V08, &Value::Null);
         assert_eq!(rc, 1, "{report}");
         assert_eq!(rc, code);
         assert_eq!(report, other);
@@ -150,54 +150,6 @@ fn dynamic_dispatch_does_not_mask_an_independent_growth() {
     }
 }
 
-#[test]
-fn container_guards_stay_opt_in() {
-    let dir = fixtures();
-    let suite = Suite::read(&dir);
-    for id in [
-        "capacity/enqueue",
-        "utf8/enough",
-        "aliases/rechecked",
-        "elements/box-read",
-    ] {
-        let case = dir.join(id);
-        let (current, rc, report) = suite.evaluate(&case, Rules::V06, &Value::Null);
-        assert_eq!(rc, 0, "{report}");
-        let (old, code, warm) = suite.evaluate(&case, Rules::V05, &current.database);
-        let (cold, exit, other) = suite.evaluate(&case, Rules::V05, &Value::Null);
-        assert_eq!(code, 2, "{id}: {warm}");
-        assert_eq!(code, exit);
-        assert_eq!(warm, other);
-        assert_eq!(old.root_ids, cold.root_ids);
-        assert_eq!(old.database, cold.database);
-        assert!(old.database.is_null());
-        assert_eq!(warm["status"], "UNKNOWN");
-        assert_eq!(warm["coverage"]["roots"], 1);
-        let issues = warm["diagnostics"].as_array().unwrap();
-        assert_eq!(issues.len(), 1, "{id}: {warm}");
-        let issue = &issues[0];
-        assert_eq!(issue["code"], "UNKNOWN");
-        if id == "capacity/enqueue" {
-            // v0.5 stops at the trait declaration, before certification.
-            assert_eq!(issue["reason"], "UNSUPPORTED_ITEM");
-            assert_eq!(issue["symbol"], "sample");
-            assert_eq!(issue["path"], json!([]));
-            assert_eq!(warm["coverage"]["checked"], 0);
-            assert!(old.root_ids.is_empty());
-            assert!(old.stats.is_null() && cold.stats.is_null());
-        } else {
-            assert_eq!(issue["reason"], "UNSUPPORTED_SIGNATURE", "{id}: {warm}");
-            assert_eq!(issue["symbol"], "sample::run");
-            assert_eq!(issue["path"], json!(["sample::run"]));
-            assert_eq!(old.root_ids, BTreeSet::from(["sample::run".into()]));
-            for stats in [&old.stats, &cold.stats] {
-                assert_eq!(stats["executed"], json!(["sample::run"]));
-                assert_eq!(stats["reused"], json!({}));
-            }
-        }
-    }
-}
-
 // Deliberately bypass rustc's borrow checker for this direct-L1 probe.
 // No ill-typed source appears in the public matrix or native witnesses.
 #[test]
@@ -213,7 +165,7 @@ fn invalidated_slice_cannot_reintroduce_old_facts() {
             let _ = view.get(0);
         }"#;
     fs::write(dir.join("input.rs"), source).unwrap();
-    let (check, rc, report) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+    let (check, rc, report) = suite.evaluate(&dir, Rules::V08, &Value::Null);
     assert_eq!(rc, 2, "{report}");
     assert_eq!(report["diagnostics"][0]["reason"], "STALE_PROJECTION");
     assert!(check.database.is_null());
@@ -240,11 +192,11 @@ fn dynamic_arm_cannot_mask_an_independent_violation_on_the_same_root() {
     let copy = CopyDir::new("container-branches");
     let dir = copy.0.join("capacity/enqueue");
     let suite = Suite::read(&copy.0);
-    let (safe, rc, doc) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+    let (safe, rc, doc) = suite.evaluate(&dir, Rules::V08, &Value::Null);
     assert_eq!(rc, 0, "{doc}");
     fs::write(dir.join("input.rs"), branched(&copy.0)).unwrap();
     for prior in [&safe.database, &Value::Null] {
-        let (analysis, rc, report) = suite.evaluate(&dir, Rules::V06, prior);
+        let (analysis, rc, report) = suite.evaluate(&dir, Rules::V08, prior);
         assert_eq!(rc, 1, "{report}");
         assert_eq!(analysis.root_ids, BTreeSet::from([ENQUEUE.into()]));
         let issues = report["diagnostics"].as_array().unwrap();
@@ -271,7 +223,7 @@ fn sequence_state_survives_only_valid_writes() {
                 .replace("!check", "#[core_contracts::contract(no_panic)]"),
         )
         .unwrap();
-        let (_, code, report) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+        let (_, code, report) = suite.evaluate(&dir, Rules::V08, &Value::Null);
         assert_eq!(code, rc, "{source}\n{report}");
         if rc != 0 {
             assert_eq!(

@@ -32,7 +32,7 @@ fn probe(decl: &str, entry: &str, expected: u8, why: &str) {
         vec![unit],
         &BTreeMap::from([(src.clone(), digest(&source))]),
         &Value::Null,
-        Rules::V06,
+        Rules::V08,
         &mut report,
     );
     fs::remove_file(src).unwrap();

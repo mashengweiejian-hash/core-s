@@ -91,7 +91,7 @@ mod tests {
     #[test]
     fn unsigned_u8_matches_rust_exhaustively() {
         let p = Index {
-            rules: crate::Rules::V02,
+            rules: crate::Rules::V08,
             ..Index::default()
         };
         let mut m = Machine {

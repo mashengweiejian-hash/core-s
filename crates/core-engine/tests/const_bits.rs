@@ -44,19 +44,18 @@ fn probe(rules: Rules, body: &str, expected: u8, why: &str) {
 }
 
 #[test]
-fn const_calls_keep_runtime_effects_and_opt_in() {
+fn const_calls_keep_runtime_effects() {
     let fold = "@ const fn run(mut x:u64)->u64{let mut d=1;while d<64{x^=x>>d;d<<=1;}x}";
-    probe(Rules::V06, fold, 0, "");
-    probe(Rules::V05, fold, 2, "UNSUPPORTED_SIGNATURE");
-    probe(Rules::V06, "@ const fn run(x:u8)->u8{x+1}", 1, "OVERFLOW");
+    probe(Rules::V08, fold, 0, "");
+    probe(Rules::V08, "@ const fn run(x:u8)->u8{x+1}", 1, "OVERFLOW");
     probe(
-        Rules::V06,
+        Rules::V08,
         "const fn inner(x:u8){if x==3{panic!()}} @ fn run(x:u8){inner(x)}",
         1,
         "EXPLICIT_PANIC",
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ const fn run<T>(x:T)->T{x}",
         2,
         "UNSUPPORTED_SIGNATURE",
@@ -66,72 +65,66 @@ fn const_calls_keep_runtime_effects_and_opt_in() {
 #[test]
 fn shift_width_comes_only_from_the_left_operand() {
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ const fn run(x:i16,n:u32)->i16{if n>=i16::BITS {return 0} x>>n}",
         0,
         "",
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ const fn run(x:u8,n:u32)->u8{x>>n}",
         1,
         "SHIFT_OUT_OF_RANGE",
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(x:i32,n:i8)->i32{if n>=32{return 0} x<<n}",
         1,
         "SHIFT_OUT_OF_RANGE",
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(x:u8,n:u8)->u8{x>>(n|1u8)}",
         2,
         "SHIFT_RANGE",
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(x:u8)->u8{x<<1}",
         2,
         "UNMODELED_ARITHMETIC",
     );
-    probe(Rules::V06, "@ fn run(x:u8)->u8{(!x&15)<<4}", 0, "");
-    probe(
-        Rules::V05,
-        "@ fn run(x:u8)->u8{x>>1}",
-        2,
-        "UNMODELED_ARITHMETIC",
-    );
+    probe(Rules::V08, "@ fn run(x:u8)->u8{(!x&15)<<4}", 0, "");
 }
 
 #[test]
 fn updates_overwrite_prior_facts_and_do_not_assume_truncation_is_lossless() {
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(mut x:u8){if x==5{x^=7;x|=4;x&=3;if x==2{panic!()}}}",
         1,
         "EXPLICIT_PANIC",
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(mut x:i8){if x== -3{x>>=1; if x!= -2{panic!()}}}",
         0,
         "",
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(mut x:u8){if x==128{x<<=1; if x==0{panic!()}}}",
         2,
         "UNMODELED_ARITHMETIC",
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(){let mut n=0u8;while n<12{n+=1;if n==12{panic!()}}}",
         1,
         "EXPLICIT_PANIC",
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ const fn run(){let mut n=0u8;while n<20{n+=1;}if n==20{panic!()}}",
         2,
         "LOOP_CARRIED_STATE",
@@ -145,6 +138,6 @@ fn overflowing_literal_is_not_a_mathematical_bound() {
         "#![allow(overflowing_literals)] @ const fn run(n:u8) { if n==256 {panic!()} }",
         "#![allow(overflowing_literals)] @ const fn run() { if 256u8==0 {panic!()} }",
     ] {
-        probe(Rules::V06, case, 2, "INTEGER_WIDTH");
+        probe(Rules::V08, case, 2, "INTEGER_WIDTH");
     }
 }

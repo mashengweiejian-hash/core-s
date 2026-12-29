@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline v0.6 public pilot replay (Python 3.12+, Git, Rust and cached SDK).
+"""Offline v0.8 public pilot replay (Python 3.12+, Git, Rust and cached SDK).
 
 Run python3 -Bu scripts/v06/reproduce.py --binary target/debug/cargo-core
     --archives DIR [--archives DIR ...]
@@ -25,7 +25,7 @@ from v05 import public as pkg
 from v05.public import require, sha
 from check_diff import assert_unchanged, files
 
-RULE = "v0.6"
+RULE = "v0.8"
 SCHEMA = "core.agent.v3"
 BEZIER = "simple-bezier-easing-0.1.1"
 GET, CAST, CURVE = ("simple_bezier_easing::" + s for s in ("get_t_for_x", "de_casteljau", "bezier"))
@@ -60,23 +60,76 @@ def archives(directories, projects):
     raise ValueError("missing or mismatched pinned archives: " + ", ".join(sorted(pending)))
 
 
+def addition(policy):
+    value = policy["addition"]
+    require(value.count('version = "=0.5.0"') == 1, "SDK addition drift")
+    return value.replace('version = "=0.5.0"', 'version = "=0.8.0"')
+
+
+def original_lock(path):
+    import hashlib
+    canonical, n = re.subn(rb'(name = "core-(?:spec|contracts)"\nversion = ")0\.8\.0"',
+                           rb'\g<1>0.5.0"', path.read_bytes())
+    require(n == 2, "SDK closure changed")
+    return hashlib.sha256(canonical).hexdigest()
+
+
+def project(base, env, folder, archive, name, meta, policy):
+    import shutil
+    app = m0.unpack(archive, name, meta["archive"], base)
+    folder.mkdir()
+    require(sha(app / "Cargo.toml") == meta["manifest"]
+            and json.loads((app / ".cargo_vcs_info.json").read_bytes())["git"]["sha1"]
+            == meta["revision"], "source mismatch")
+    lock = app / "Cargo.lock"
+    generate = ["cargo", "generate-lockfile", "--offline"]
+    if not lock.exists():
+        m0.execute(generate, app, env, folder / "original-lock")
+    require(sha(lock) == meta["pristine_lock"], "original lock mismatch")
+    roots = m0.selection(app, meta)
+    before = m0.inputs(app)
+    tests = m0.native(app, env, folder, "native", meta)
+    require(m0.inputs(app) == before, "native input drift")
+    marked = base / ("marked-" + name)
+    shutil.copytree(app, marked)
+    m0.patch(marked, before, addition(policy), roots)
+    m0.execute(generate, marked, env, folder / "annotated-lock")
+    require(original_lock(marked / "Cargo.lock") == meta["marked_lock"], "SDK lock mismatch")
+    annotated = m0.inputs(marked)
+    require(m0.native(marked, env, folder, "marked", meta) == tests, "native count drift")
+    require(m0.inputs(marked) == annotated, "annotated inputs changed")
+    m0.dump(folder / "ready.json", tests)
+    return marked, roots, tests, annotated
+
+
+
+def evidence(app, env, folder, roots, policy):
+    require(policy["rules"] == RULE, "unexpected rule")
+    row = m0.evidence(app, env, folder, roots, policy)
+    report = json.loads((folder / "check.out").read_bytes())
+    require(report["rules"] == RULE, "missing explicit rules identity")
+    return row
+
+
 def frozen_sdk(base):
-    """Restore the exact M0 manifests and patch in this disposable directory only."""
+    """Check old input hashes without writing historical manifests."""
+    import hashlib
     for name, digest in {
         "core-spec": "7f058d2995fec77e742cabb19f4499b5176dc6782ec4f77ce2bf15dd8af65004",
         "core-contracts": "ddaf230ddf7be20ad05395f0a8b62b86a50fa9cd9011c6c3ff14511322d66d31",
     }.items():
-        manifest = base / "crates" / name / "Cargo.toml"
-        manifest.write_bytes(manifest.read_bytes().replace(b'0.8.0"', b'0.5.0"'))
-        require(sha(manifest) == digest, f"{name}: M0 SDK manifest drift")
-    patch = base / "pkg-config.patch"
-    patch.write_bytes((pkg.HERE / patch.name).read_bytes().replace(b'0.8.0"', b'0.5.0"'))
-    require(sha(patch) == "09ed056a7463c5646e1ce738310d9ab8c483c44716bb67cd4052a6d25196ba3c",
-            "pkg-config: M0 SDK patch drift")
+        key = Path("crates") / name / "Cargo.toml"
+        raw = (base / key).read_bytes()
+        require(raw == (pkg.ROOT / key).read_bytes() and
+                hashlib.sha256(raw.replace(b'0.8.0"', b'0.5.0"')).hexdigest() == digest, name)
+    raw = (pkg.HERE / "pkg-config.patch").read_bytes()
+    require(hashlib.sha256(raw.replace(b'0.8.0"', b'0.5.0"')).hexdigest() ==
+            "09ed056a7463c5646e1ce738310d9ab8c483c44716bb67cd4052a6d25196ba3c", "patch drift")
+    (base / "pkg-config.patch").write_bytes(raw)
 
 
 def package(base, env, folder, archive):
-    """Apply the existing public four-root patch without running the v0.4 oracle."""
+    """Apply the existing public four-root patch against the current SDK."""
     folder.mkdir()
     app = pkg.unpack(archive, pkg.ARCHIVE, pkg.SHA, base)
     require(json.loads((app / ".cargo_vcs_info.json").read_bytes())["git"]["sha1"] == pkg.REV,
@@ -258,10 +311,10 @@ def main():
                 inputs = package(base, env, folder, packages[name])
             else:
                 expected = {r["id"]: r for r in extension if r["project"] == name}
-                inputs = m0.project(base, env, folder, packages[name], name,
+                inputs = project(base, env, folder, packages[name], name,
                                     catalog["projects"][name], policy)
             app, roots, tests, marked = inputs
-            row = m0.evidence(app, env, folder, roots, policy)
+            row = evidence(app, env, folder, roots, policy)
             doc = json.loads((folder / "check.out").read_bytes())
             compare(doc, marked, expected, total, tests["native"])
             if name == BEZIER:
@@ -272,7 +325,7 @@ def main():
             print(" ".join(f"{k}={row['coverage'][k]}" for k in ("R", "V", "F", "U")), flush=True)
     require(sha(binary) == identity and counts == dict(verified=34, violation=8, unknown=55),
             "candidate or verdict totals changed")
-    print("v0.6: 97 public roots match M4.1 (93 extension + 4 pkg-config), "
+    print("v0.8: 97 public roots match M4.1 (93 extension + 4 pkg-config), "
           "34 verified / 8 violations / 55 unknown")
 
 

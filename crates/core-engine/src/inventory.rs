@@ -1,6 +1,6 @@
 //! Session-only views. No ledger serialized, no proof reuse for mixed workspaces.
 use super::*;
-use syn::visit::{self, Visit};
+use syn::visit::Visit;
 
 #[derive(Default)]
 struct Explicit(bool);
@@ -40,34 +40,6 @@ pub(super) fn plain_block(block: &syn::Block) -> bool {
     v.visit_block(block);
     !v.0
 }
-pub(super) fn enumerable(body: &syn::ItemFn) -> bool {
-    let mut v = Explicit::default();
-    v.visit_signature(&body.sig);
-    v.visit_block(&body.block);
-    !v.0
-}
-struct Opaque<'a>(&'a Index, &'a str, bool);
-impl<'a> Visit<'a> for Opaque<'_> {
-    fn visit_path(&mut self, p: &'a syn::Path) {
-        if self
-            .0
-            .resolve(self.1, p)
-            .is_ok_and(|id| self.0.peripheral.contains(&id))
-        {
-            self.2 = true
-        }
-        visit::visit_path(self, p);
-    }
-}
-pub(super) fn touches_opaque(index: &Index, f: &Function) -> bool {
-    if index.peripheral.is_empty() {
-        return false;
-    }
-    let mut v = Opaque(index, &f.module, false);
-    v.visit_item_fn(&f.body);
-    v.2
-}
-
 impl Index {
     pub(super) fn serde_derive(&self, unit: &str, a: &syn::Attribute) -> bool {
         if !a.path().is_ident("derive")
@@ -168,22 +140,20 @@ impl Index {
                 "verified"
             };
             row["evidence"] = json!(state);
-            if self.rules.supports_v8() {
-                row["grade"] = json!(match state {
-                    "verified" => "PROVED (V)",
-                    "trusted_boundary" => "TRUSTED (T)",
-                    "violation" => "REJECT (F)",
-                    _ => "UNKNOWN (U)",
-                });
-                row["reasons"] = json!(failed
-                    .get(id)
-                    .into_iter()
-                    .flatten()
-                    .map(|v| json!({
-                        "code":v["code"],"reason":v["reason"],"path":v["path"]
-                    }))
-                    .collect::<Vec<_>>());
-            }
+            row["grade"] = json!(match state {
+                "verified" => "PROVED (V)",
+                "trusted_boundary" => "TRUSTED (T)",
+                "violation" => "REJECT (F)",
+                _ => "UNKNOWN (U)",
+            });
+            row["reasons"] = json!(failed
+                .get(id)
+                .into_iter()
+                .flatten()
+                .map(|v| json!({
+                    "code":v["code"],"reason":v["reason"],"path":v["path"]
+                }))
+                .collect::<Vec<_>>());
             row["boundaries"] = json!(deps.into_values().collect::<Vec<_>>());
             row["unresolved"] = json!(unresolved);
             row["footprint"] = json!(ev.visited);

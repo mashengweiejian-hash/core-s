@@ -224,7 +224,7 @@ pub(crate) fn observed(
                 let Some(u) = p.units.get(id) else {
                     continue;
                 };
-                if o.rules.supports_v4() && o.preview_target.is_some() && fresh {
+                if o.preview_target.is_some() && fresh {
                     return Err(Blocked("PREVIEW_BUSINESS_REUSE"));
                 }
                 counts.business += 1;

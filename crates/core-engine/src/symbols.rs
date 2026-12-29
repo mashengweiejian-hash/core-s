@@ -28,7 +28,7 @@ impl Bindings<'_> {
     // Only close the edge for a resolved primitive operation. In particular,
     // a user-defined Ord::cmp can call other code. Still visit each argument.
     fn primitive_call(&self, path: &syn::ExprPath, c: &syn::ExprCall) -> bool {
-        if !self.index.rules.supports_v8() || path.qself.is_some() || !self.plain_scope {
+        if path.qself.is_some() || !self.plain_scope {
             return false;
         }
         let mut path = path.path.clone();
@@ -120,7 +120,7 @@ impl<'ast> Visit<'ast> for Bindings<'_> {
     }
     fn visit_pat_ident(&mut self, p: &'ast syn::PatIdent) {
         // syn represents bare constants and imported unit variants as identifiers.
-        if self.index.rules.supports_v3() {
+        {
             if let Ok(key) = self
                 .index
                 .resolve(self.module, &syn::Path::from(p.ident.clone()))
@@ -225,22 +225,18 @@ impl Index {
             .iter()
             .map(|(m, t)| (m, t, &self.scopes[m].aliases))
             .collect();
-        let types = if self.rules.supports_v5() {
-            digest(
-                json!([
-                    layouts,
-                    self.local.no_std,
-                    self.local.blocked,
-                    self.peripheral
-                ])
-                .to_string(),
-            )
-        } else {
-            digest(json!(layouts).to_string())
-        };
+        let types = digest(
+            json!([
+                layouts,
+                self.local.no_std,
+                self.local.blocked,
+                self.peripheral
+            ])
+            .to_string(),
+        );
         // A dot call has no trait path in its AST. Even an otherwise empty
         // module can change its target by replacing a single import.
-        let types = if self.rules.supports_v6() {
+        let types = {
             let scopes: Vec<_> = self
                 .scopes
                 .iter()
@@ -265,14 +261,9 @@ impl Index {
                 ])
                 .to_string(),
             )
-        } else {
-            types
         };
-        let types = if self.rules.supports_v8() {
-            digest(json!([types, self.target, self.alloc, "fixed-layout-v1+guard-v1"]).to_string())
-        } else {
-            types
-        };
+        let types =
+            digest(json!([types, self.target, self.alloc, "fixed-layout-v1+guard-v1"]).to_string());
         let mut nodes = BTreeMap::new();
         let defs = self.functions.iter().map(|(id, f)| (id.clone(), f)).chain(
             self.drops
@@ -288,8 +279,7 @@ impl Index {
                     [Stmt::Expr(Expr::Call(c), None)] => Some(c),
                     _ => None,
                 },
-                plain_scope: self.rules.supports_v6()
-                    && f.body.sig.generics.params.is_empty()
+                plain_scope: f.body.sig.generics.params.is_empty()
                     && inventory::plain_block(&f.body.block),
                 names: Vec::new(),
                 calls: BTreeSet::new(),
@@ -316,8 +306,7 @@ impl Index {
             let signature = sig.to_token_stream().to_string();
             let mut visibility = f.body.vis.to_token_stream().to_string();
             // A pub item in a private module is not public at this path.
-            if self.rules.supports_v6()
-                && visibility == "pub"
+            if visibility == "pub"
                 && self.private_modules.iter().any(|m| {
                     id.strip_prefix(m)
                         .is_some_and(|suffix| suffix.starts_with("::"))

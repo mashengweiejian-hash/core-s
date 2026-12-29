@@ -237,14 +237,14 @@ def run(dest, cli, identity, catalog, archives, totals, expected, m5, first=None
             if name == PKG:
                 inputs = replay.package(base, env, folder, archives[name])
             else:
-                inputs = m0.project(base, env, folder, archives[name], name,
+                inputs = replay.project(base, env, folder, archives[name], name,
                                     catalog["projects"][name], policy)
             app, roots, tests, marked = inputs
             native = native_total(folder, name, total, tests)
             require(tests["native"] == int(native["native"]), f"{name}: native tests")
             if name == "easings-0.1.0":
                 require(tests["separate_finiteness"] == 66, "separate finiteness observations")
-            row = m0.evidence(app, env, folder, roots, policy)
+            row = replay.evidence(app, env, folder, roots, policy)
             raw = json.loads((folder / "check.out").read_bytes())
             doc = portable(raw, marked)
             replay.compare(doc, marked, expected[name], native, tests["native"])
@@ -290,7 +290,7 @@ def common96_sha256(projection):
 def review(cli, catalog, archives, dest):
     dest.mkdir(mode=0o700)
     identity = sha(cli)
-    require(replay.DOC == ROOT / "docs/v0.6" and replay.RULE == "v0.6"
+    require(replay.DOC == ROOT / "docs/v0.6" and replay.RULE == "v0.8"
             and replay.SCHEMA == "core.agent.v3", "unexpected replay module")
     for filename, digest in PINS.items():
         require(sha(replay.DOC / filename) == digest, f"{filename}: baseline changed")

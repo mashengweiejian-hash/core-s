@@ -125,10 +125,7 @@ fn seal(
             json!({"scope":scope,"package_id":pkg,"features":u.features}),
         );
     }
-    let containers = matches!(
-        s.binding["tools"]["rules"].as_str(),
-        Some("v0.6" | "v0.8" | "v1.0")
-    );
+    let containers = matches!(s.binding["tools"]["rules"].as_str(), Some("v0.8" | "v1.0"));
     for (id, r) in db["symbols"].as_object().ok_or(Fault("MISSING_SYMBOLS"))? {
         // A qualified impl is indexed as <unit::Type as unit::Trait>::method.
         let owner = if containers {

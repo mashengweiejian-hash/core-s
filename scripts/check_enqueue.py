@@ -58,7 +58,7 @@ pub fn outer(xs: &[u8]) { direct(xs); }
         prior = files(repo)
         doc = invoke('diff', '--base', ids[0], '--head', ids[1], rc=rc)
         assert_unchanged(prior, files(repo), rc)
-        public = project(doc, ids, {'symbols': set()}, rc, 'v0.6')
+        public = project(doc, ids, {'symbols': set()}, rc, 'v0.8')
         assert not public['changes'] and not public['l2_executed']
         assert doc['graph_complete'] and not doc['incomplete'], doc['incomplete']
         entry, = doc['records']
@@ -90,7 +90,7 @@ def main(temp):
             cwd=repo, env=env, text=True).strip()
 
     def invoke(*args, rc):
-        p = subprocess.run([lab.cli, *args, '--rules', 'v0.6', '--json'],
+        p = subprocess.run([lab.cli, *args, '--rules', 'v0.8', '--json'],
                            cwd=app, env=env, capture_output=True, timeout=90)
         assert p.returncode == rc, (args, p.returncode, p.stdout[-500:], p.stderr[-200:])
         return json.loads(p.stdout)
@@ -137,7 +137,7 @@ pub fn empty_buffer() {
         doc = invoke('diff', '--base', commits[0], '--head', commits[index], rc=rc)
         assert_unchanged(prior, files(repo), rc)
         project = runpy.run_path(str(BROKER))['diff_projection']
-        public = project(doc, [commits[0], commits[index]], {'symbols': set()}, rc, 'v0.6')
+        public = project(doc, [commits[0], commits[index]], {'symbols': set()}, rc, 'v0.8')
         assert not any(value in json.dumps(public) for value in CHAIN)
         entry, = doc['records']
         assert entry['before']['symbol'] == entry['after']['symbol'] == 'meter::enqueue'

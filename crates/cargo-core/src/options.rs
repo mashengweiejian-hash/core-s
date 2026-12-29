@@ -212,11 +212,11 @@ impl Options {
         } else if o.lib || o.command == "diff" && o.package.is_some() {
             return Err(Fault("BAD_ARGUMENT"));
         }
-        if o.public_scope && (!o.rules.supports_v6() || o.command == "diff" || o.onboarding()) {
+        if o.public_scope && (o.command == "diff" || o.onboarding()) {
             return Err(Fault("BAD_ARGUMENT"));
         }
         if o.command == "diff" {
-            if o.base.is_none() || !o.rules.supports_v5() || json && o.pr {
+            if o.base.is_none() || json && o.pr {
                 return Err(Fault("DIFF_ARGUMENT"));
             }
             o.json = json;
@@ -226,7 +226,7 @@ impl Options {
             return Ok(o);
         }
         if o.onboarding() {
-            if !o.rules.supports_v5() || o.agent_v2 {
+            if o.agent_v2 {
                 return Err(Fault("AGENT_VERSION"));
             }
             if o.expect.is_some() && !o.apply {
@@ -236,19 +236,19 @@ impl Options {
             o.agent_v3 = true;
             return Ok(o);
         }
-        if ((o.invariant || o.advisory) && !o.agent_v3) || o.agent_v3 && !o.rules.supports_v4() {
+        if (o.invariant || o.advisory) && !o.agent_v3 {
             return Err(Fault("AGENT_VERSION"));
         }
-        if (o.agent_v2 || o.disabled) && (!o.rules.supports_v3() || o.command != "check")
+        if (o.agent_v2 || o.disabled) && (o.command != "check")
             || (!(o.agent_v2 || (o.agent_v3 && o.command == "check"))
                 && (o.limit.is_some() || o.policy.is_some() || o.timeout_ms.is_some()))
         {
             return Err(Fault("AGENT_VERSION"));
         }
-        if o.cache_off && (!o.rules.supports_v4() || o.command != "check") {
+        if o.cache_off && (o.command != "check") {
             return Err(Fault("PREVIEW_CACHE"));
         }
-        if o.preview_stats && (!o.stats || !o.rules.supports_v4() || o.command != "check") {
+        if o.preview_stats && (!o.stats || o.command != "check") {
             return Err(Fault("PREVIEW_STATS"));
         }
         if !json {

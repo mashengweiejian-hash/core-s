@@ -14,16 +14,13 @@ pub fn supported(t: &str) -> bool {
 
 impl Options {
     pub fn bare(&self) -> Option<&str> {
-        self.target.as_deref().filter(|_| self.rules.supports_v8())
+        self.target.as_deref()
     }
 }
 
 // Check *before* Cargo sees a target-spec, wrapper or an implicit target.
 // Only the dev profile with checked arithmetic is currently modelled.
 pub fn preflight(o: &Options) -> Result<()> {
-    if !o.rules.supports_v8() {
-        return Ok(());
-    }
     if o.bare().is_some_and(|t| !o.rules.bare_target(t)) {
         return Err(Blocked("UNSUPPORTED_TARGET"));
     }

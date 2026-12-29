@@ -92,15 +92,11 @@ impl Pass {
 impl Index {
     pub(super) fn certify(&self, prior: &Value, r: &mut Report) -> Analysis {
         let nodes = self.nodes();
-        let public_symbols = if self.rules.supports_v6() {
-            nodes
-                .iter()
-                .filter(|(_, node)| node.summary["visibility"] == "pub")
-                .map(|(id, _)| id.clone())
-                .collect()
-        } else {
-            BTreeSet::new()
-        };
+        let public_symbols = nodes
+            .iter()
+            .filter(|(_, node)| node.summary["visibility"] == "pub")
+            .map(|(id, _)| id.clone())
+            .collect();
         let old: Ledger = serde_json::from_value(prior["ledger"].clone()).unwrap_or_default();
         let inputs: BTreeMap<_, _> = nodes
             .iter()
@@ -168,7 +164,7 @@ impl Index {
             for mut issue in issues.iter().cloned() {
                 if self.mixed.is_some() && self.replacements.is_none() {
                     issue.as_object_mut().unwrap().remove("_witness");
-                } else if self.rules.supports_v2() && issue["code"] == "MUST_EXIT" {
+                } else if issue["code"] == "MUST_EXIT" {
                     self.suggest(&mut issue, eligible, &pass.failed);
                 }
                 if let Some(policy) = &self.replacements {

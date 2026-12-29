@@ -6,7 +6,7 @@ Core S is a Cargo subcommand for reviewing changes to Rust contracts. It checks 
 
 ## Check contracts as you edit
 
-**[Core S 0.8.0](docs/v0.8/RELEASE.md) defaults to `v0.8`.** Select `v0.1` through `v0.6` explicitly for earlier rules. `--rules v0.7` returns `BAD_RULES`.
+This branch defaults to `v0.8`. Select `--rules v1.0` explicitly. See [contracts and migration](docs/v1.0/CONTRACT.md).
 
 - Check `no_std` libraries using `core` or restricted `core + alloc` on `aarch64-unknown-none` and `x86_64-unknown-none`. L1 covers declared library contracts. It makes no claim about boot, linking, multicore behavior or hardware correctness.
 - Fixed arrays, RingBuffer fields and read-only iteration brought the fixed kernel sample to **32/40 (80%) decided** on each target, with 27 proved, five rejected and eight unknown. See the separate [80-row OS matrix](docs/v0.8/capabilities.md).
@@ -43,7 +43,7 @@ With the locked dependencies cached, run this offline from the checkout.
 cargo test --locked -p core-engine --test contracts
 ```
 
-The [engine matrix](docs/v0.6/capabilities.md) matches **199/199 expected outcomes** across [127 independent fixtures](crates/core-engine/tests/fixtures/manifest.json). Each fixture runs under v0.6. The [other 72 evaluations](docs/v0.5/capabilities.md) preserve v0.4 and v0.5 behavior. Expected violations and `UNKNOWN` results count as matches. This test needs no installed CLI or Python.
+The frozen [v0.8 matrix](docs/v0.8/capabilities.md) contains 80 rows. Earlier matrices remain archived.
 
 ### Who relies on a capacity check?
 
@@ -157,7 +157,7 @@ See the [study design and preregistered decisions](docs/evidence.md). These obse
 
 ## Compatibility
 
-Rules default to `v0.8`. Pin `--rules v0.1`, `v0.2`, `v0.3`, `v0.4` `v0.5` or `v0.6` when comparing earlier decisions. Recheck after a rule change. The five existing commands keep their default `core.agent.v1` JSON. See the [protocol](docs/protocol.md) for filtered views, `trusted_boundary`, invariant adapters, preview reuse and advisory checks.
+Recheck cold after selecting another rule. [Replay historical receipts offline](docs/v1.0/MIGRATION.md).
 
 [Architecture and boundaries](docs/architecture.md) · [CLI and protocol](docs/protocol.md) · [Build and test](docs/build.md) · [Changelog](CHANGELOG.md) · *Detailed guides are in Chinese.*
 

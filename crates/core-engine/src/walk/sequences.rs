@@ -1,4 +1,4 @@
-//! v0.6 container places. Length and capacity are immutable numeric snapshots.
+//! container places. Length and capacity are immutable numeric snapshots.
 //! Moving a handle preserves identity. A projection additionally needs a current
 //! revision. An unmodelled write stops the path before any fact can be reused.
 use super::*;
@@ -203,7 +203,7 @@ impl Machine<'_> {
                 if r.mutability.is_none() && matches!(v, Val::Sequence(_, false) | Val::View(..)) {
                     let id = self.current(v, at)?;
                     let seq = &self.s.sequences[id];
-                    let Some(kind) = Kind::element(&slice.elem, self.program.rules) else {
+                    let Some(kind) = Kind::element(&slice.elem) else {
                         return unknown(at, "ITERATOR_ELEMENT");
                     };
                     if !matches!(seq.element(), Some(Field::Scalar(t)) if t == kind.ty()) {
@@ -246,7 +246,7 @@ impl Machine<'_> {
     pub(super) fn sequence_place(&self, e: &Expr) -> Option<Val> {
         let v = match e {
             Expr::Field(field) => {
-                if self.program.rules.supports_v8() {
+                {
                     if let Some(slot) = self.record_sequence(field) {
                         return Some(slot);
                     }

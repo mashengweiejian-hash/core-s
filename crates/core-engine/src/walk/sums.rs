@@ -27,7 +27,6 @@ pub(super) fn compound_assignment(op: &syn::BinOp) -> bool {
 struct Uses {
     names: BTreeSet<String>,
     unsupported: bool,
-    modern: bool,
 }
 impl<'a> Visit<'a> for Uses {
     fn visit_expr_path(&mut self, x: &'a syn::ExprPath) {
@@ -38,7 +37,7 @@ impl<'a> Visit<'a> for Uses {
     fn visit_stmt_macro(&mut self, stmt: &'a syn::StmtMacro) {
         // A macro statement has no Expr::Macro parent. Its token tree may
         // contain writes and captures invisible to the expression visitor.
-        if self.modern && (!stmt.mac.path.is_ident("panic") || !stmt.mac.tokens.is_empty()) {
+        if (!stmt.mac.path.is_ident("panic") || !stmt.mac.tokens.is_empty()) {
             self.unsupported = true;
         }
         visit::visit_stmt_macro(self, stmt);
@@ -54,7 +53,7 @@ impl<'a> Visit<'a> for Uses {
                 | Expr::Continue(_)
         ) || matches!(e, Expr::Binary(b)
             if matches!(b.op, syn::BinOp::AddAssign(_) | syn::BinOp::SubAssign(_))
-                || (self.modern && compound_assignment(&b.op)))
+                || (compound_assignment(&b.op)))
             || matches!(e,Expr::Macro(m) if !m.mac.path.is_ident("panic") || !m.mac.tokens.is_empty())
         {
             self.unsupported = true;
@@ -68,7 +67,7 @@ impl Machine<'_> {
         let Val::Sum(tag, inner) = receiver else {
             return unknown(at, "SUM_RECEIVER");
         };
-        if self.program.rules.supports_v6() && self.movable(&inner) {
+        if self.movable(&inner) {
             return unknown(at, "OWNED_SUM");
         }
         let arg = &m.args[0];
@@ -76,9 +75,8 @@ impl Machine<'_> {
         let apply = match (op.as_str(), tag) {
             ("ok_or", "Some" | "None") => {
                 let alt = self.eval(f, arg)?;
-                let copy_error = self.program.rules.supports_v6()
-                    && (matches!(&alt,Val::Data(_) if !self.movable(&alt))
-                        || matches!(&alt, Val::Tag(..)));
+                let copy_error = (matches!(&alt,Val::Data(_) if !self.movable(&alt))
+                    || matches!(&alt, Val::Tag(..)));
                 if !copy_error && !matches!(alt, Val::Bool(_) | Val::Int(_) | Val::Unit) {
                     return unknown(at, "SUM_PAYLOAD");
                 }
@@ -107,10 +105,7 @@ impl Machine<'_> {
                 {
                     return unknown(at, "CLOSURE_SIGNATURE");
                 }
-                let mut uses = Uses {
-                    modern: self.program.rules.supports_v6(),
-                    ..Uses::default()
-                };
+                let mut uses = Uses { ..Uses::default() };
                 uses.visit_expr(&cl.body);
                 let mut local = None;
                 let mut nested = Function {

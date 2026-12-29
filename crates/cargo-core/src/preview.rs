@@ -164,15 +164,8 @@ impl Preview<'_> {
         let shadow = shadow::Shadow::stage(p, s, d, op)?;
         let mut o = self.options.clone();
         o.manifest = Some(shadow.0.join("Cargo.toml").to_str()?.into());
-        let experimental = o.rules.supports_v4();
-        o.preview_target = Some(if o.agent_v2 || experimental {
-            shadow.0.join("target")
-        } else {
-            p.target.clone()
-        });
-        if o.agent_v2 || experimental {
-            o.deadline = Some(self.deadline)
-        }
+        o.preview_target = Some(shadow.0.join("target"));
+        o.deadline = Some(self.deadline);
         if o.agent_v3 {
             o.shadow_owners = p
                 .units
@@ -184,9 +177,7 @@ impl Preview<'_> {
         let snap = q.snapshot(self.tools).ok()?;
         let mut r = Report::default();
         self.cost.checks += 1;
-        if experimental {
-            self.populate(&shadow.0, &o)?;
-        }
+        self.populate(&shadow.0, &o)?;
         let clock = Instant::now();
         let mut units = build::Counts::default();
         let built = build::observed(&q, &o, &snap.id, &mut r, &mut units).ok()?;
@@ -235,9 +226,8 @@ impl Preview<'_> {
             row["l1_us"] = json!(clock.elapsed().as_micros());
         }
         if !o.agent_v2 && !o.agent_v3 {
-            if experimental
-                && (a.root_ids != *self.roots
-                    || shadow.rebind(p, &o)?.snapshot(self.tools).ok()?.id != snap.id)
+            if a.root_ids != *self.roots
+                || shadow.rebind(p, &o)?.snapshot(self.tools).ok()?.id != snap.id
             {
                 return None;
             }
@@ -325,7 +315,7 @@ impl Preview<'_> {
         }
         let mut proven = vec![];
         for mut op in ops {
-            if (o.agent_v2 || o.rules.supports_v4()) && Instant::now() >= self.deadline {
+            if Instant::now() >= self.deadline {
                 d["operations_status"] = json!(unavailable);
                 return;
             }
@@ -414,12 +404,7 @@ pub fn verify(
         let advice = json!({"attempts":preview.cost.attempts,"cargo_checks":preview.cost.checks,
             "adapter_builds":preview.cost.tests,"counterexamples":preview.cost.counterexamples,"failures":preview.cost.failures,
             "elapsed_ms":start.elapsed().as_millis(),"diagnostic_bytes":json!(report.diagnostics).to_string().len()});
-        if o.rules.supports_v4() {
-            output.advice = Some(advice);
-        } else {
-            // Preserve previously shipped rule identities verbatim.
-            a.stats["advice"] = advice;
-        }
+        output.advice = Some(advice);
     }
     output
 }

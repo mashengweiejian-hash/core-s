@@ -15,7 +15,7 @@ import tomllib
 BROKER = Path(__file__).resolve().parents[1] / "skills/core-rust/scripts/agent.py"
 PUBLIC = runpy.run_path(str(BROKER))
 STATES = ("NO_REGRESSION", "REGRESSION", "INCOMPARABLE", "ERROR")
-VS = "v0.6"
+VS = "v0.8"
 CANDIDATE = "cargo-core.exe" if os.name == "nt" else "cargo-core"
 SHA = r"[0-9a-f]{40}"
 
@@ -157,7 +157,7 @@ def gate(root, ids, manifest, tool, approval, policy=None, pin=None):
 
 
 def summary(code, view=None, incomplete=False):
-    lines = ["### Core S · " + STATES[code], "", "Committed revisions only · v0.6 · L2 not run"]
+    lines = ["### Core S · " + STATES[code], "", "Committed revisions only · v0.8 · L2 not run"]
     if incomplete and code == 1:
         lines.append("Evidence incomplete")
     for row in (view or {}).get("changes", []):

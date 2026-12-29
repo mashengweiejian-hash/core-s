@@ -1,22 +1,20 @@
-//! Preserve the scalar-only v0.5 model. Delay v0.6 layouts until all imports resolve.
+//! Preserve the scalar-only model. Delay layouts until all imports resolve.
 //! Classify all trait impls first, independently of item order.
 use super::*;
 use syn::{Fields, PathArguments, Type};
 impl Index {
     pub(super) fn nominal_enum(&mut self, module: &str, e: &syn::ItemEnum) {
         let id = format!("{module}::{}", e.ident);
-        if self.rules.supports_v6() {
-            // Imports can refer to variants before we know their field effects.
-            // A rejected declaration loses these tags at check_inventory.
-            self.enums.insert(
-                id.clone(),
-                e.variants.iter().map(|v| v.ident.to_string()).collect(),
-            );
-            self.local
-                .declarations
-                .insert(id, layout::Declaration::Enum(e.clone()));
-            return;
-        }
+        // Imports can refer to variants before we know their field effects.
+        // A rejected declaration loses these tags at check_inventory.
+        self.enums.insert(
+            id.clone(),
+            e.variants.iter().map(|v| v.ident.to_string()).collect(),
+        );
+        self.local
+            .declarations
+            .insert(id, layout::Declaration::Enum(e.clone()));
+        return;
         let simple = e.variants.iter().all(|v| {
             v.fields.is_empty() && v.discriminant.as_ref().is_none_or(|(_,expr)|{
                 matches!(expr,syn::Expr::Lit(l) if matches!(l.lit,syn::Lit::Int(_)))
@@ -35,12 +33,10 @@ impl Index {
 
     pub(super) fn nominal_struct(&mut self, module: &str, s: &syn::ItemStruct) {
         let id = format!("{module}::{}", s.ident);
-        if self.rules.supports_v6() {
-            self.local
-                .declarations
-                .insert(id, layout::Declaration::Struct(s.clone()));
-            return;
-        }
+        self.local
+            .declarations
+            .insert(id, layout::Declaration::Struct(s.clone()));
+        return;
         let scalar = s.fields.iter().all(|f| {
             let Type::Path(t) = &f.ty else { return false };
             t.qself.is_none()
@@ -77,10 +73,8 @@ impl Index {
         }
     }
     pub(super) fn classify_receivers(&mut self) {
-        if self.rules.supports_v6() {
-            self.bind_layouts();
-            return;
-        }
+        self.bind_layouts();
+        return;
         for (module, _, i) in &self.impls {
             let Type::Path(p) = i.self_ty.as_ref() else {
                 continue;

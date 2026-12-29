@@ -15,7 +15,7 @@ from v04.mixed.lab import Lab, ROOT
 
 ARM, X86 = TARGETS = ("aarch64-unknown-none", "x86_64-unknown-none")
 V8 = "v0.8"
-HOST_RULES = [f"v0.{i}" for i in range(1, 7)]
+HOST_RULES = ["v1.0"]
 ATTR = "#[core_contracts::contract(no_alloc, no_panic)]\n"
 NO = "#![no_std]\n"
 ALLOC = "extern crate alloc;\n"
@@ -99,22 +99,16 @@ class Trial:
             d = self.request(None, "check", "--stats", rule=rule)
             assert d["status"] == "PASS" and not d["cache"]["reused"]
             stamps[rule] = d["snapshot"]
-        assert len(set(stamps.values())) == 7
+        assert len(set(stamps.values())) == 2
         assert self.request(rule=None)["snapshot"] == stamps[V8]
         d = self.request(rule="v0.7", rc=3)
         assert "rules" not in d and d["diagnostics"][0]["reason"] == "BAD_RULES"
         for rule in [*HOST_RULES, V8]:
             d = self.request(None, "check", "--not-a-real-option", rule=rule, rc=3)
             assert "rules" not in d and d["diagnostics"][0]["reason"] == "BAD_ARGUMENT"
-        old = extra = 0
         for a, b in permutations(stamps, 2):
             self.stale(None, stamps[a], b, "meter::spend")
-            if V8 in (a, b):
-                extra += 2
-            else:
-                old += 2
-        assert (old, extra) == (60, 24)
-        emit("rules", old_stale=old, additional_stale=extra, default=V8, rejected="v0.7")
+        emit("rules", stale=4, default=V8, rejected="v0.7")
 
     def build(self, target, command):
         output = invoke(["cargo", command, "--frozen", "--lib", "--target", target,
@@ -227,10 +221,6 @@ class Trial:
             blocked(name)
             assert not (self.app / "ran").exists()
             file.unlink()
-        self.source(NO + ALLOC + READ)
-        blocked("old_alloc", t=None, rule="v0.6")
-        self.source(NO + COMMON)
-        blocked("old_core", t=None, rule="v0.6")
         self.source(NO + "extern crate alloc as heap;\n" + READ.replace("alloc::", "heap::"))
         self.request(ARM)
         self.source(NO + ALLOC + ATTR + "pub fn probe(x:u8){let _=alloc::boxed::Box::new(x);}")

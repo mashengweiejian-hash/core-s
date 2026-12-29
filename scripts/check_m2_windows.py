@@ -109,7 +109,7 @@ def build(base):
 
 def measure(cli, app, env, mode):
     start = time.perf_counter_ns()
-    p = subprocess.run([cli, "check", "--rules", "v0.6", "--json"], cwd=app,
+    p = subprocess.run([cli, "check", "--rules", "v0.8", "--json"], cwd=app,
                        env=dict(env, CORE_S_REUSE=mode), capture_output=True, timeout=120)
     duration = time.perf_counter_ns() - start
     report = json.loads(p.stdout)
@@ -176,7 +176,7 @@ def windows_controls(base, cli, mode):
     assert not slot.exists()
     image = slot / "core-rustc.exe"
     ready = work / "ready"
-    command = [cli, "check", "--rules", "v0.6", "--json"]
+    command = [cli, "check", "--rules", "v0.8", "--json"]
     proc = subprocess.Popen(command, cwd=app, env=dict(env, M2_HOLD_IMAGE=str(ready)),
                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -215,7 +215,7 @@ def windows_controls(base, cli, mode):
         other.write_bytes(b"stranded")
         unused.append((other, signature(other)))
     with Client(work, env) as c:
-        ws = c.open(app, rules="v0.6")
+        ws = c.open(app, rules="v0.8")
         assert c.check(ws) == report
     assert signature(image) == initial
     assert all(signature(file) == before for file, before in unused)

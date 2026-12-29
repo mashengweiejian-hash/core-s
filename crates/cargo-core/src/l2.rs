@@ -204,17 +204,15 @@ fn inner(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Result<Outcome> 
     if let Some(record) = result.record.filter(|_| o.preview_target.is_none()) {
         let ce = save(&store, &record)?;
         data["ce_id"] = json!(ce);
-        // Keep v0.6 replay commands bound to their explicit rule and schema,
-        // even when the default matches.
-        let selection = match (o.rules, o.agent_v3) {
-            (core_engine::Rules::V10, true) => " --rules v1.0 --schema core.agent.v3",
-            (core_engine::Rules::V10, false) => " --rules v1.0",
-            (core_engine::Rules::V08, true) => " --rules v0.8 --schema core.agent.v3",
-            (core_engine::Rules::V08, false) => " --rules v0.8",
-            (core_engine::Rules::V06, true) => " --rules v0.6 --schema core.agent.v3",
-            (core_engine::Rules::V06, false) => " --rules v0.6",
-            _ => "",
-        };
+        let selection = format!(
+            " --rules {}{}",
+            o.rules.name(),
+            if o.agent_v3 {
+                " --schema core.agent.v3"
+            } else {
+                ""
+            }
+        );
         data["command"] = json!(format!("cargo core replay {ce}{selection} --json"));
     } else if saved.is_some() {
         data["ce_id"] = json!(input);

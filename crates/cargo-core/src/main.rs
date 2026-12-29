@@ -123,11 +123,9 @@ impl Session {
         if o.bare().is_none()
             && (!o.agent_v3
                 || (o.command == "check"
-                    && !(o.rules.supports_v8()
-                        && s.binding["governance"]["entries"]
-                            .as_object()
-                            .is_some_and(|m| !m.is_empty()))))
-            && o.rules.supports_v2()
+                    && !(s.binding["governance"]["entries"]
+                        .as_object()
+                        .is_some_and(|m| !m.is_empty()))))
         {
             self.preview = preview::verify(&p, o, &s, &tools, r, &mut self.analysis);
         }
@@ -152,9 +150,7 @@ impl Session {
         self.run.validate(o, &end)?;
         let a = &mut self.analysis;
         let success = (!o.agent_v3 || a.database["inventory"]["coverage"]["U"] == 0)
-            && (!o.agent_v3
-                || !o.rules.supports_v8()
-                || a.database["inventory"]["coverage"]["T"] == 0)
+            && (!o.agent_v3 || a.database["inventory"]["coverage"]["T"] == 0)
             && !a.database.is_null()
             && r.roots > 0
             && r.diagnostics.iter().all(|v| v["severity"] == "warning");
@@ -239,7 +235,7 @@ fn main() -> ExitCode {
     }
     if argv.len() == 1 && matches!(argv[0].as_str(), "--version" | "-V") {
         println!(
-            "cargo-core {} (rules v0.8 default, v0.1, v0.2, v0.3, v0.4, v0.5, v0.6 and v1.0 opt-in)",
+            "cargo-core {} (rules v0.8 default, v1.0 opt-in)",
             env!("CARGO_PKG_VERSION")
         );
         return ExitCode::SUCCESS;
@@ -252,16 +248,14 @@ fn main() -> ExitCode {
     let parsed = options.is_ok();
     let o = match options {
         Ok(o) if o.command == "diff" => return diff::run(o),
-        Err(Error::Fault("BAD_RULES")) if argv.first().is_some_and(|a| a == "diff") => {
-            if argv.iter().any(|s| s == "--json") {
-                println!(
-                    "{}",
-                    json!({"schema":"core.diff.v1","incomplete":["BAD_RULES"],"records":[],"graph_complete":false})
-                );
-            }
-            return ExitCode::from(3);
+        Err(e) if argv.first().is_some_and(|a| a == "diff") => {
+            let why = if matches!(e, Error::Fault("BAD_RULES")) {
+                "BAD_RULES"
+            } else {
+                "DIFF_ARGUMENT"
+            };
+            return diff::invalid(argv, why);
         }
-        Err(_) if argv.first().is_some_and(|a| a == "diff") => return diff::invalid(argv),
         Ok(o) if o.onboarding() => return onboarding::run(&o),
         Ok(o) => {
             if let Err(e) = job.run(&o) {
@@ -295,7 +289,10 @@ fn main() -> ExitCode {
         body["schema"] = json!("core.agent.v2");
     }
     // Parse failures have no rule identity, regardless of the default rule.
-    if parsed && o.rules.supports_v6() {
+    if !parsed {
+        body.as_object_mut().unwrap().remove("snapshot");
+    }
+    if parsed {
         body["rules"] = json!(o.rules.name());
     }
     if o.bare().is_some() && !job.stale {

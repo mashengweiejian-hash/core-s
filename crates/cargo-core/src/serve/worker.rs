@@ -22,9 +22,7 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
     let Some(rules) = args.get(1).and_then(|v| Rules::parse(v)) else {
         return ExitCode::from(3);
     };
-    if receipts && !rules.supports_v8() {
-        return ExitCode::from(3);
-    }
+
     let pos = pos + usize::from(receipts);
     let target = args.get(pos).cloned();
     if args.len() > pos + 2 || target.as_deref().is_some_and(|t| !rules.bare_target(t)) {
@@ -85,9 +83,7 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
         report["platform"] = job.platform;
         report["l2"] = json!({"status":"NOT_RUN","reason":"CROSS_TARGET","executed":false});
     }
-    if rules.supports_v6() {
-        report["rules"] = json!(rules.name())
-    }
+    report["rules"] = json!(rules.name());
     let complete = receipts && job.analysis.database["inventory"]["coverage"]["complete"] == true;
     let mut strict = code;
     if receipts {
@@ -178,8 +174,7 @@ pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
         || !report["snapshot"]
             .as_str()
             .is_some_and(|s| s.starts_with("s_") && s.len() == 66)
-        || (matches!(scope["rules"].as_str(), Some("v0.6" | "v0.8" | "v1.0"))
-            && report["rules"] != scope["rules"])
+        || report["rules"] != scope["rules"]
         || scope["target"] != report["platform"]["triple"]
         || scope
             .get("library")

@@ -111,7 +111,7 @@ class Trial:
         ce = defect["l2"]["counterexample"]
         case_id = defect["l2"]["ce_id"]
         if self.name == "starter":
-            other = "v0.3" if self.rules == "v0.2" else "v0.2"
+            other = "v0.8" if self.rules == "v1.0" else "v1.0"
             cross = self.core("replay", case_id, "--rules", other, rc=2)
             require(cross["l2"]["reason"] == "REPLAY_BINDING_CHANGED", "cross-rules replay")
         minimum = ce["minimal"]
@@ -154,7 +154,7 @@ class Trial:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", choices=EXAMPLES, nargs="?", help="omit to run all four projects")
-    parser.add_argument("--rules", choices=("v0.2", "v0.3", "v0.4", "v0.5", "v0.6", "v0.8"))
+    parser.add_argument("--rules", choices=("v0.8", "v1.0"))
     args = parser.parse_args()
     for name in ([args.name] if args.name else EXAMPLES):
         with tempfile.TemporaryDirectory(prefix="core-demo-") as tmp:

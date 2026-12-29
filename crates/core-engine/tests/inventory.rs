@@ -27,7 +27,7 @@ fn evaluate(text: &str, version: Rules) -> (u8, Value, Value) {
     };
     let files = BTreeMap::from([(src, core_engine::digest(text.as_bytes()))]);
     let mut r = Report::default();
-    let advice = version.supports_v4().then(|| Advice::Inventory(json!({})));
+    let advice = Some(Advice::Inventory(json!({})));
     let db = check_with_operations(
         &dir,
         vec![unit],
@@ -47,9 +47,9 @@ fn evaluate(text: &str, version: Rules) -> (u8, Value, Value) {
 #[test]
 fn local_aliases_are_closed_in_their_defining_scope() {
     let src = "mod packet { type Word=u8; pub type Buf=[Word;4]; } use crate::packet::Buf as Data; #[core_contracts::contract(no_panic)] pub fn last(d:&Data)->u8{d[3]}";
-    let (rc, d, _) = evaluate(src, Rules::V05);
+    let (rc, d, _) = evaluate(src, Rules::V08);
     assert_eq!(rc, 0, "{d}");
-    assert_eq!(evaluate(&src.replace(";4]", ";3]"), Rules::V05).0, 1);
+    assert_eq!(evaluate(&src.replace(";4]", ";3]"), Rules::V08).0, 1);
     for def in [
         "type A=B; type B=A;",
         "type A=foreign::Word;",
@@ -57,14 +57,14 @@ fn local_aliases_are_closed_in_their_defining_scope() {
     ] {
         let (rc, d, _) = evaluate(
             &format!("{def} #[core_contracts::contract(no_panic)] pub fn use_it(a:A){{}}"),
-            Rules::V05,
+            Rules::V08,
         );
         assert_eq!(rc, 2, "{d}");
         assert_eq!(d["diagnostics"][0]["reason"], "UNMODELED_TYPE_ALIAS");
     }
 }
 #[test]
-fn old_file_attribute_decisions_are_frozen() {
+fn file_attribute_decisions_are_frozen() {
     for attr in [
         "#![doc(html_no_source)]",
         "#![deny(unused, reason=\"lint\")]",
@@ -73,12 +73,7 @@ fn old_file_attribute_decisions_are_frozen() {
         "#![no_std]",
     ] {
         let src = format!("{attr}\n{ENTRY}");
-        for rules in [Rules::V01, Rules::V02, Rules::V03, Rules::V04] {
-            let (rc, d, _) = evaluate(&src, rules);
-            assert_eq!(rc, 2);
-            assert_eq!(d["diagnostics"][0]["reason"], "FILE_ATTRIBUTE");
-        }
-        assert_eq!(evaluate(&src, Rules::V05).0, 0, "{attr}");
+        assert_eq!(evaluate(&src, Rules::V08).0, 0, "{attr}");
     }
 }
 
@@ -106,7 +101,7 @@ fn extensions_and_unresolved_declarations_cannot_disappear() {
         "mod std{}",
         "mod x{ #![unknown] }",
     ] {
-        let (rc, d, db) = evaluate(&format!("{declaration}\n{ENTRY}"), Rules::V05);
+        let (rc, d, db) = evaluate(&format!("{declaration}\n{ENTRY}"), Rules::V08);
         assert_eq!(rc, 2, "{declaration} {d}");
         assert!(db.is_null(), "{declaration} {d}");
     }
@@ -119,18 +114,18 @@ fn core_only_resolution_is_scoped_and_explicit() {
             &format!(
                 "#![no_std]\n#[core_contracts::contract(no_panic)] pub fn run(x:u8){{{expr};}}"
             ),
-            Rules::V05,
+            Rules::V08,
         );
         assert_eq!(rc, 2);
         assert_eq!(d["diagnostics"][0]["reason"], "NO_STD_PATH", "{expr} {d}");
     }
     for import in ["use std::mem::drop as discard;", "use ::std::boxed::Box;"] {
         assert_eq!(
-            evaluate(&format!("#![no_std]\n{import} {ENTRY}"), Rules::V05).0,
+            evaluate(&format!("#![no_std]\n{import} {ENTRY}"), Rules::V08).0,
             2
         );
     }
-    let (rc,d,_)=evaluate("#![no_std]\nuse core::option::Option; #[core_contracts::contract(no_panic)] pub fn pick(x:u8)->Option<u8>{Some(x)}",Rules::V05);
+    let (rc,d,_)=evaluate("#![no_std]\nuse core::option::Option; #[core_contracts::contract(no_panic)] pub fn pick(x:u8)->Option<u8>{Some(x)}",Rules::V08);
     assert_eq!(rc, 0, "{d}");
 }
 
@@ -146,7 +141,7 @@ fn only_the_reachable_opaque_receiver_stops_its_root() {
         {ENTRY}
     "#
     );
-    let (rc, d, db) = evaluate(&text, Rules::V05);
+    let (rc, d, db) = evaluate(&text, Rules::V08);
     assert_eq!(rc, 2, "{d}");
     assert_eq!(d["diagnostics"][0]["reason"], "CUSTOM_DROP", "{d}");
     assert_eq!(db["symbols"]["sample::run"]["evidence"], "verified", "{db}");
@@ -181,7 +176,7 @@ fn fixed_ranges_are_half_open_and_utf8_checked() {
         ("s.lines().any(|line|line.eq_ignore_ascii_case(s))", 0, ""),
     ] {
         let src=format!("#[core_contracts::contract(no_alloc,no_panic)] pub fn run(s:&str,d:&[u8;4]){{let _={expr};}}");
-        let (got, d, _) = evaluate(&src, Rules::V05);
+        let (got, d, _) = evaluate(&src, Rules::V08);
         assert_eq!(got, rc, "{expr}: {d}");
         if rc != 0 {
             assert_eq!(d["diagnostics"][0]["reason"], reason, "{expr}: {d}")
@@ -197,7 +192,7 @@ fn byte_copies_and_dynamic_endpoints() {
         ("i..i+2", 1, "OVERFLOW"),
     ] {
         let src=format!("#[core_contracts::contract(no_panic)] pub fn read(d:&[u8;4],i:usize)->u16{{let mut a=[0;2]; a.copy_from_slice(&d[{bounds}]); u16::from_be_bytes(a)}}");
-        let (got, d, _) = evaluate(&src, Rules::V05);
+        let (got, d, _) = evaluate(&src, Rules::V08);
         assert_eq!(got, rc, "{bounds}: {d}");
         if rc != 0 {
             assert_eq!(d["diagnostics"][0]["reason"], reason)
@@ -208,11 +203,11 @@ fn byte_copies_and_dynamic_endpoints() {
 #[test]
 fn inherent_methods_require_an_exact_plain_receiver() {
     let base="struct Cell { level:u8 } impl Cell {fn make(x:u8)->Self{Self{level:x}} fn level(&self)->u8 { self.level }} #[core_contracts::contract(no_panic)] pub fn run(x:u8)->u8{let c=Cell::make(x); c.level()}";
-    let (rc, d, _) = evaluate(base, Rules::V05);
+    let (rc, d, _) = evaluate(base, Rules::V08);
     assert_eq!(rc, 0, "{d}");
     let (rc, d, _) = evaluate(
         &base.replace("self.level }", "self.level + 1 }"),
-        Rules::V05,
+        Rules::V08,
     );
     assert_eq!(rc, 1, "{d}");
     assert_eq!(d["diagnostics"][0]["reason"], "OVERFLOW");
@@ -223,7 +218,7 @@ fn inherent_methods_require_an_exact_plain_receiver() {
     ] {
         let (rc, d, _) = evaluate(
             &format!("{def} #[core_contracts::contract(no_panic)] pub fn run(_obj:Other){{}}"),
-            Rules::V05,
+            Rules::V08,
         );
         assert_eq!(rc, 2, "{d}");
     }
@@ -247,7 +242,7 @@ fn incomplete_facts_never_certify_or_prove_a_dependent_violation() {
         ),
         ("let _ = x.reverse_bits();", 2, "UNMODELED_PURE_VALUE"),
     ] {
-        let (rc, d, db) = evaluate(&format!("{decl} {contract}{{{body}}}"), Rules::V05);
+        let (rc, d, db) = evaluate(&format!("{decl} {contract}{{{body}}}"), Rules::V08);
         assert_eq!(rc, code, "{body}: {d}");
         assert!(
             d["diagnostics"]
@@ -272,7 +267,7 @@ fn vector_evaluation_visits_elements_before_count_even_for_zero() {
         let src = format!(
             "#[core_contracts::contract(no_panic,no_alloc)] pub fn run(){{ let _=vec![{items}]; }}"
         );
-        let (rc, d, _) = evaluate(&src, Rules::V05);
+        let (rc, d, _) = evaluate(&src, Rules::V08);
         assert_eq!(rc, 1, "{d}");
         assert_eq!(d["diagnostics"][0]["code"], code, "{d}");
     }
@@ -282,10 +277,10 @@ fn vector_evaluation_visits_elements_before_count_even_for_zero() {
 fn primitive_text_and_plain_error_enums_have_distinct_bindings() {
     let entry="#[core_contracts::contract(no_panic)] pub fn run(s:&str)->Result<(),E>{if s.is_empty(){return Err(E::Empty);}Ok(())}";
     let ty = "#[derive(Clone,Copy)] #[repr(u8)] pub enum E{Empty=1}";
-    let (rc, d, _) = evaluate(&format!("use std::str; {ty} {entry}"), Rules::V05);
+    let (rc, d, _) = evaluate(&format!("use std::str; {ty} {entry}"), Rules::V08);
     assert_eq!(rc, 0, "{d}");
     for shadow in ["struct str;", "use foreign::Word as str;"] {
-        assert_eq!(evaluate(&format!("{shadow} {ty} {entry}"), Rules::V05).0, 2);
+        assert_eq!(evaluate(&format!("{shadow} {ty} {entry}"), Rules::V08).0, 2);
     }
 }
 
@@ -305,7 +300,7 @@ fn block_items_stop_the_owner_without_poisoning_other_roots() {
             "{ENTRY} fn helper(x:u8)->u8 {{x}}
             #[core_contracts::contract(no_panic)] pub fn affected(x:u8)->u8 {{{body}}}"
         );
-        let (rc, d, db) = evaluate(&src, Rules::V05);
+        let (rc, d, db) = evaluate(&src, Rules::V08);
         assert_eq!(rc, 2, "{body}: {d}");
         assert_eq!(d["diagnostics"].as_array().unwrap().len(), 1);
         assert_eq!(d["diagnostics"][0]["reason"], "BLOCK_ITEM", "{body}: {d}");
@@ -325,7 +320,7 @@ fn local_import_cannot_be_followed_through_a_helper() {
         "{ENTRY} fn opaque(x:u8)->u8 {{ let v=f(x); use crate::run as f; v }}
         #[core_contracts::contract(no_panic)] pub fn caller(x:u8)->u8 {{opaque(x)}}"
     );
-    let (rc, d, db) = evaluate(&src, Rules::V05);
+    let (rc, d, db) = evaluate(&src, Rules::V08);
     assert_eq!(rc, 2, "{d}");
     assert_eq!(d["diagnostics"][0]["reason"], "BLOCK_ITEM", "{d}");
     assert_eq!(db["symbols"]["sample::run"]["evidence"], "verified");
@@ -340,7 +335,7 @@ fn constant_cfg_on_an_item_free_block_only_stops_the_owner() {
                 #[cfg({predicate})] {{ let _ = 1u8; }}
             }}"
         );
-        let (rc, d, db) = evaluate(&src, Rules::V05);
+        let (rc, d, db) = evaluate(&src, Rules::V08);
         assert_eq!(rc, 2, "{d}");
         assert_eq!(d["diagnostics"].as_array().unwrap().len(), 1);
         assert_eq!(d["diagnostics"][0]["reason"], "BODY_ATTRIBUTE", "{d}");
@@ -372,7 +367,7 @@ fn opaque_block_items_still_block_the_entire_inventory() {
     ] {
         let src =
             format!("{ENTRY} #[core_contracts::contract(no_alloc)] pub fn affected(){{{body}}}");
-        let (rc, d, db) = evaluate(&src, Rules::V05);
+        let (rc, d, db) = evaluate(&src, Rules::V08);
         assert_eq!(rc, 2, "{body}: {d}");
         assert_eq!(
             d["diagnostics"][0]["reason"], "INCOMPLETE_INVENTORY",
@@ -392,7 +387,7 @@ fn tuple_variant_has_no_callee_but_its_arguments_do() {
         pub fn run(x: f32) -> Result<f32, Issue> {
             if x < 0.0 { Err(Issue::Range(adjust(x))) } else { Ok(x) }
         }";
-    let (code, doc, db) = evaluate(input, Rules::V06);
+    let (code, doc, db) = evaluate(input, Rules::V08);
     assert_eq!(code, 0, "{doc}");
     let root = &db["symbols"]["sample::run"];
     assert_eq!(root["opaque"], false);
@@ -403,16 +398,16 @@ fn tuple_variant_has_no_callee_but_its_arguments_do() {
     let changed = input
         .replace("Range(f32)", "Range(std::io::Error)")
         .replace("adjust(x)", "std::io::Error::other(\"e\")");
-    let (code, _, db) = evaluate(&changed, Rules::V06);
+    let (code, _, db) = evaluate(&changed, Rules::V08);
     assert_eq!(code, 2);
     assert_eq!(db["symbols"]["sample::run"]["opaque"], true);
     let nested = input.replace("adjust(x)", "std::convert::identity(x)");
     assert_eq!(
-        evaluate(&nested, Rules::V06).2["symbols"]["sample::run"]["opaque"],
+        evaluate(&nested, Rules::V08).2["symbols"]["sample::run"]["opaque"],
         true
     );
     assert_eq!(
-        evaluate(input, Rules::V05).2["symbols"]["sample::run"]["opaque"],
+        evaluate(input, Rules::V08).2["symbols"]["sample::run"]["opaque"],
         true
     );
 }

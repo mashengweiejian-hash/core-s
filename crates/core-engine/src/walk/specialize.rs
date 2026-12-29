@@ -25,12 +25,7 @@ fn primitive(value: &Val) -> bool {
 }
 
 impl Machine<'_> {
-    pub(super) fn direct_target(
-        &self,
-        f: &Function,
-        c: &syn::ExprCall,
-        p: &ExprPath,
-    ) -> Run<String> {
+    pub(super) fn direct_target(&self, f: &Function, p: &ExprPath) -> Run<String> {
         if self.program.rules == Rules::V10
             && p.qself.is_none()
             && p.path.leading_colon.is_none()
@@ -52,9 +47,7 @@ impl Machine<'_> {
             return unknown(p.span(), "METHOD_BINDING");
         }
         let normal = self.program.call_target(&f.module, &p.path);
-        if !self.program.rules.supports_v6() {
-            return normal.map_err(|why| Signal::Stop("UNKNOWN", why, c.span()));
-        }
+
         if let Ok(target) = normal {
             return Ok(target);
         }

@@ -198,7 +198,7 @@ impl Project {
         let mut built_features = BTreeMap::new();
         for package in array(&m["packages"])? {
             let id = text(&package["id"])?;
-            if o.rules.supports_v4() && !members.contains(&package["id"]) {
+            if !members.contains(&package["id"]) {
                 let dir = Path::new(text(&package["manifest_path"])?)
                     .parent()
                     .ok_or(Fault("BAD_MANIFEST"))?;
@@ -226,6 +226,12 @@ impl Project {
                     continue;
                 }
                 sdk.add(package, id, &mut pinned_files)?;
+                // Archived SDK support applies only to the frozen generation.
+                if o.rules == core_engine::Rules::V10
+                    && package["version"] != env!("CARGO_PKG_VERSION")
+                {
+                    return Err(Blocked("SDK_VERSION"));
+                }
                 trusted.insert(id, text(&package["name"])?);
                 if package["name"] == "core-contracts" && macro_id.replace(id).is_some() {
                     return Err(Blocked("MULTIPLE_MACROS"));
@@ -270,7 +276,7 @@ impl Project {
             let name = text(&t["name"])?.to_owned();
             let src = crate::paths::anchor(Path::new(text(&t["src_path"])?), &root);
             if !names.insert(name.clone())
-                || (o.rules.supports_v8() && name == "alloc")
+                || (name == "alloc")
                 || matches!(name.as_str(), "core" | "std" | "core_contracts")
                 || !src.starts_with(&root)
                 || !core_engine::source_path(&src)
@@ -389,7 +395,7 @@ impl Project {
                         .clone()
                 };
                 if matches!(alias, "std" | "core" | "core_contracts")
-                    || (o.rules.supports_v8() && alias == "alloc")
+                    || (alias == "alloc")
                     || units
                         .get_mut(id)
                         .unwrap()

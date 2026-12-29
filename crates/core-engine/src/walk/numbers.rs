@@ -277,7 +277,7 @@ impl Machine<'_> {
     }
     pub(super) fn compound(&mut self, f: &Function, b: &syn::ExprBinary) -> Run {
         let at = b.span();
-        if self.program.rules.supports_v6() && self.has_projection_target(&b.left) {
+        if self.has_projection_target(&b.left) {
             let value = self.eval(f, &b.right)?;
             if self.store_projection(f, &b.left, &value, Some(&b.op), at)? {
                 return Ok(Val::Unit);
@@ -294,13 +294,11 @@ impl Machine<'_> {
                 return unknown(at, "ASSIGN_PLACE");
             };
             Target::Local(i)
-        } else if self.program.rules.supports_v3() {
+        } else {
             let Some((id, path)) = self.location_of(&b.left) else {
                 return unknown(at, "ASSIGN_TARGET");
             };
             Target::Leaf(id, path)
-        } else {
-            return unknown(at, "ASSIGN_TARGET");
         };
         // Primitive assignment evaluates the RHS first. It may replace a
         // parent. Read the current version only after successful evaluation.

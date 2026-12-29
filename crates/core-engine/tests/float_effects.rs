@@ -1,4 +1,4 @@
-//! Float effects and witness boundaries are opt-in, under the v0.6 rules.
+//! Float effects and witness boundaries use the shared rules.
 use core_engine::{check, digest, Report, Rules, Unit};
 use serde_json::Value;
 use std::{
@@ -56,10 +56,9 @@ fn exact_primitive_operators_and_option_boundary() {
             f %= -0.0;
             f32::cos(f).powi(n).sin().sqrt().abs().powf(0.5)
         }"#;
-    probe(Rules::V06, source, 0);
-    probe(Rules::V05, source, 2);
+    probe(Rules::V08, source, 0);
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(x:Option<f32>)->f32 { x.unwrap_or(0.0) * 2.0 }",
         0,
     );
@@ -68,7 +67,7 @@ fn exact_primitive_operators_and_option_boundary() {
 #[test]
 fn nan_is_unordered_infinity_is_ordered_and_zeros_compare_equal() {
     probe(
-        Rules::V06,
+        Rules::V08,
         r#"
         @ fn run(x:f32) {
             if x < x || x > x || x == f32::NAN {panic!()}
@@ -81,24 +80,24 @@ fn nan_is_unordered_infinity_is_ordered_and_zeros_compare_equal() {
         0,
     );
     let d = probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(x:f64) { if !(x < 0.0 || x >= 0.0) {panic!()} }",
         1,
     );
     assert_eq!(d[0]["path"][1], "x=NaN");
     let d = probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(x:f32) { if x > f32::MAX {panic!()} }",
         1,
     );
     assert_eq!(d[0]["reason"], "EXPLICIT_PANIC");
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run() { if 1.0f64 / -0.0 != f64::NEG_INFINITY { panic!() } }",
         0,
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run() { if (0.0f32 / 0.0).is_nan() { panic!() } }",
         1,
     );
@@ -107,38 +106,38 @@ fn nan_is_unordered_infinity_is_ordered_and_zeros_compare_equal() {
 #[test]
 fn operand_effects_survive_and_uncertain_paths_are_not_evidence() {
     let d = probe(
-        Rules::V06,
+        Rules::V08,
         "fn exp()->f64{ panic!() } @ fn run(x:f64)->f64 {x.powf(exp())}",
         1,
     );
     assert_eq!(d[0]["reason"], "EXPLICIT_PANIC");
     let d = probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(x:f32) {if x != x {let _ = Box::new(x);}}",
         1,
     );
     assert_eq!(d[0]["code"], "ALLOC");
     let d = probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(x:f64) {if x.sin() > 2.0 {panic!()}}",
         2,
     );
     assert_eq!(d[0]["reason"], "UNPROVEN_REACHABILITY");
-    let d = probe(Rules::V06, "@ fn run(x:f32,y:f32)->f32 {x.clamp(y,1.0)}", 2);
+    let d = probe(Rules::V08, "@ fn run(x:f32,y:f32)->f32 {x.clamp(y,1.0)}", 2);
     assert_eq!(d[0]["reason"], "FLOAT_METHOD");
 }
 
 #[test]
 fn block_constants_have_item_scope_and_are_not_local_bindings_in_patterns() {
     probe(
-        Rules::V06,
+        Rules::V08,
         "use std::f64::consts::PI; @ fn run()->f64 { const TURN:f64=2.0*PI; TURN }",
         0,
     );
-    let shadow=probe(Rules::V06, "use std::f64::consts::PI; @ fn run(){const TURN:f64=2.0*PI; const PI:f64=0.0; if TURN==0. {panic!()}}",2);
+    let shadow=probe(Rules::V08, "use std::f64::consts::PI; @ fn run(){const TURN:f64=2.0*PI; const PI:f64=0.0; if TURN==0. {panic!()}}",2);
     assert_eq!(shadow[0]["reason"], "SHADOWED_CONSTANT");
     probe(
-        Rules::V06,
+        Rules::V08,
         r#"
         @ fn run(x:f64)->f64 {
             let first=STEP*x;
@@ -150,12 +149,12 @@ fn block_constants_have_item_scope_and_are_not_local_bindings_in_patterns() {
         0,
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(x:Option<f32>) {const K:f32=1.; if let Some(K)=x {return} panic!()}",
         2,
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "const fn k()->f32 {1.} @ fn run()->f32 {const X:f32=k(); X}",
         2,
     );
@@ -163,26 +162,26 @@ fn block_constants_have_item_scope_and_are_not_local_bindings_in_patterns() {
 
 #[test]
 fn method_names_do_not_identify_std_or_hide_ordinary_calls() {
-    let d=probe(Rules::V06,"struct Number; impl Number { fn sin(self)->f64 { panic!() } } @ fn run(x:Number)->f64 {x.sin()}",1);
+    let d=probe(Rules::V08,"struct Number; impl Number { fn sin(self)->f64 { panic!() } } @ fn run(x:Number)->f64 {x.sin()}",1);
     assert_eq!(d[0]["reason"], "EXPLICIT_PANIC");
-    probe(Rules::V06, "mod std {} @ fn run(x:f64)->f64 { x.sin() }", 2);
-    probe(Rules::V06, "struct f32; @ fn run(x:f32) { let _=x; }", 2);
+    probe(Rules::V08, "mod std {} @ fn run(x:f64)->f64 { x.sin() }", 2);
+    probe(Rules::V08, "struct f32; @ fn run(x:f32) { let _=x; }", 2);
 }
 
 #[test]
 fn typed_rounding_and_replacement_are_width_sensitive() {
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run() { let n:f32=16777217.; if n != 16777216. { panic!() } }",
         0,
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run() { let n:f64=16777217.; if n != 16777216. { panic!() } }",
         1,
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(mut x:f64) { if x.is_nan(){return} x=f64::NAN; if x!=x {panic!()} }",
         1,
     );
@@ -200,17 +199,17 @@ fn raw_names_and_macro_patterns_cannot_hide_a_constant_test() {
         "@ fn run(r#x:f32){if x!=x{panic!()}}",
         "@ fn run(x:f32){let _=vec![if r#x!=x {panic!()} else {1u8};0];}",
     ] {
-        probe(Rules::V06, source, 2);
+        probe(Rules::V08, source, 2);
     }
 }
 
 #[test]
 fn no_stale_value_after_a_compound_store() {
     for op in ["*=", "/=", "%="] {
-        probe(Rules::V06, &format!("#[derive(Clone,Copy)] struct P(f32); @ fn run(){{let mut p=P(1.0); p.0 {op} 2.0; if p.0==2.0 {{panic!()}}}}"),2);
+        probe(Rules::V08, &format!("#[derive(Clone,Copy)] struct P(f32); @ fn run(){{let mut p=P(1.0); p.0 {op} 2.0; if p.0==2.0 {{panic!()}}}}"),2);
     }
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(mut p:Box<f32>){if *p==1.0{*p*=2.0;if *p==2.0{panic!()}}}",
         2,
     );
@@ -219,23 +218,23 @@ fn no_stale_value_after_a_compound_store() {
 #[test]
 fn fixed_discarded_counter_proves_all_float_transitions() {
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(x:f32)->f32 {let mut t=0.0f32;for _ in 0..10u32 {if x<t{break} t+=0.5;} t}",
         0,
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(){let mut t=0.0f32;for _ in 0..10u32 {if t>2.0 {panic!()} t+=0.5;}}",
         2,
     );
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(){let mut t=0.0f32;for _ in 0..10u32 {if t==0.0 {panic!()} t+=0.5;}}",
         1,
     );
-    probe(Rules::V06, "@ fn run(){let mut t=0.0f32;let mut n=0u8; for _ in 0..10u32 {n+=1; t+=0.5; if n==9 {panic!()} }}",2);
+    probe(Rules::V08, "@ fn run(){let mut t=0.0f32;let mut n=0u8; for _ in 0..10u32 {n+=1; t+=0.5; if n==9 {panic!()} }}",2);
     probe(
-        Rules::V06,
+        Rules::V08,
         "@ fn run(){let mut t=0.0f32;for _ in 0..0u32 {t=1.0; panic!()} if t!=0.0 {panic!()}}",
         0,
     );

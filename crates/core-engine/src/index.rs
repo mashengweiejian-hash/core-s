@@ -99,7 +99,7 @@ impl Index {
         let Ok(ast) = syn::parse_file(&source) else {
             return r.block("UNSUPPORTED_PARSE");
         };
-        if self.rules.supports_v5() {
+        {
             if ast.shebang.is_some() {
                 return r.block("FILE_ATTRIBUTE");
             }
@@ -120,13 +120,11 @@ impl Index {
             if deps.contains_key("core") || deps.contains_key("std") {
                 return r.block("SHADOWED_NAME");
             }
-        } else if ast.shebang.is_some() || !ast.attrs.iter().all(plain) {
-            return r.block("FILE_ATTRIBUTE");
         }
         if self.target.is_some() && !self.is_core_only(module) {
             return r.block("TARGET_REQUIRES_NO_STD");
         }
-        if self.rules.supports_v8() && !module.contains("::") {
+        if !module.contains("::") {
             for item in &ast.items {
                 if let Item::ExternCrate(ext) = item {
                     let name = ext
@@ -170,7 +168,7 @@ impl Index {
     ) {
         let krate = module.split("::").next().unwrap();
         let mut scope = Scope::default();
-        let local = self.rules.supports_v5();
+
         for mut item in items {
             let at = location(file, item.span());
             let block =
@@ -195,10 +193,10 @@ impl Index {
                 Item::Fn(f) => (&f.attrs, Some(&f.sig.ident)),
                 Item::Mod(m) => (&m.attrs, Some(&m.ident)),
                 Item::Const(c) => (&c.attrs, Some(&c.ident)),
-                Item::Type(t) if local => (&t.attrs, Some(&t.ident)),
+                Item::Type(t) => (&t.attrs, Some(&t.ident)),
                 Item::Struct(s) => (&s.attrs, Some(&s.ident)),
                 Item::Enum(e) => (&e.attrs, Some(&e.ident)),
-                Item::Trait(t) if self.rules.supports_v6() => (&t.attrs, Some(&t.ident)),
+                Item::Trait(t) => (&t.attrs, Some(&t.ident)),
                 Item::Impl(i) => (&i.attrs, None),
                 Item::Use(u) => (&u.attrs, None),
                 _ => {
@@ -213,7 +211,7 @@ impl Index {
             let mut enabled = true;
             for a in attrs.iter().filter(|a| a.path().is_ident("cfg")) {
                 match a.parse_args::<syn::Meta>().ok().and_then(|m| {
-                    if local && m.path().is_ident("test") && matches!(m, syn::Meta::Path(_)) {
+                    if m.path().is_ident("test") && matches!(m, syn::Meta::Path(_)) {
                         Some(false) // library build, never the test harness
                     } else {
                         active(&m, &self.units[krate].features)
@@ -237,28 +235,15 @@ impl Index {
                 self.layout
                     .push((module.to_owned(), item.to_token_stream().to_string()));
             }
-            if local {
-                self.classify_item(module, file, &item, id, r);
-                if self.rules.supports_v6() {
-                    self.exports.declare(module, &item);
-                }
-            }
+            self.classify_item(module, file, &item, id, r);
+            self.exports.declare(module, &item);
             let mut entry = None;
             let mut contract = None;
             for attr in attrs {
-                if attr.path().is_ident("cfg")
-                    || if local {
-                        audit::passive(attr)
-                    } else {
-                        plain(attr)
-                    }
-                {
+                if attr.path().is_ident("cfg") || audit::passive(attr) {
                     continue;
                 }
-                if local
-                    && matches!(item, Item::Struct(_) | Item::Enum(_))
-                    && audit::data_attr(attr)
-                {
+                if matches!(item, Item::Struct(_) | Item::Enum(_)) && audit::data_attr(attr) {
                     let key = format!("{module}::{}", id.unwrap());
                     if attr.path().is_ident("derive") {
                         self.generated.insert(key.clone());
@@ -266,10 +251,7 @@ impl Index {
                     self.hide_type(key, "UNMODELED_TYPE_OR_DROP");
                     continue;
                 }
-                if self.rules.supports_v2()
-                    && core_spec::is_entry(attr)
-                    && self.units[krate].contract_macro
-                {
+                if core_spec::is_entry(attr) && self.units[krate].contract_macro {
                     if let Item::Fn(f) = &item {
                         if let Ok(id) = attr
                             .meta
@@ -314,40 +296,36 @@ impl Index {
                 }
             }
             let reserved = |name: &str| {
-                if self.rules.supports_v8()
-                    && Self::guard_reserved(self.mixed.as_ref(), krate, name)
-                {
+                if Self::guard_reserved(self.mixed.as_ref(), krate, name) {
                     return true;
                 }
                 scalar(name)
-                    || (self.rules.supports_v8()
-                        && (name == "alloc" || self.alloc.get(krate).is_some_and(|a| a == name)))
-                    || (local
-                        && matches!(
-                            name,
-                            "str"
-                                | "Clone"
-                                | "Copy"
-                                | "Debug"
-                                | "Default"
-                                | "Eq"
-                                | "PartialEq"
-                                | "Hash"
-                                | "Ord"
-                                | "PartialOrd"
-                                | "matches"
-                                | "assert"
-                                | "assert_eq"
-                                | "unreachable"
-                                | "format"
-                                | "vec"
-                                | "write"
-                                | "writeln"
-                                | "println"
-                                | "eprintln"
-                                | "cfg"
-                                | "include_str"
-                        ))
+                    || (name == "alloc" || self.alloc.get(krate).is_some_and(|a| a == name))
+                    || (matches!(
+                        name,
+                        "str"
+                            | "Clone"
+                            | "Copy"
+                            | "Debug"
+                            | "Default"
+                            | "Eq"
+                            | "PartialEq"
+                            | "Hash"
+                            | "Ord"
+                            | "PartialOrd"
+                            | "matches"
+                            | "assert"
+                            | "assert_eq"
+                            | "unreachable"
+                            | "format"
+                            | "vec"
+                            | "write"
+                            | "writeln"
+                            | "println"
+                            | "eprintln"
+                            | "cfg"
+                            | "include_str"
+                    ))
                     || matches!(
                         name,
                         "std"
@@ -379,10 +357,7 @@ impl Index {
             match item {
                 Item::Use(u) => {
                     let reexport = !matches!(u.vis, Visibility::Inherited);
-                    if reexport && !local {
-                        block(r, "REEXPORT");
-                        continue;
-                    }
+
                     let mut parts = vec![];
                     if u.leading_colon.is_some() {
                         parts.push(String::new());
@@ -391,17 +366,13 @@ impl Index {
                     if let Err(span) =
                         imports::flatten(&u.tree, parts, self.rules, false, &mut leaves)
                     {
-                        if self.rules.supports_v3() {
-                            r.issue(
-                                "UNKNOWN",
-                                "UNSUPPORTED_IMPORT",
-                                module,
-                                location(file, span),
-                                &[],
-                            );
-                        } else {
-                            block(r, "UNSUPPORTED_IMPORT");
-                        }
+                        r.issue(
+                            "UNKNOWN",
+                            "UNSUPPORTED_IMPORT",
+                            module,
+                            location(file, span),
+                            &[],
+                        );
                         continue;
                     }
                     for imports::Leaf {
@@ -416,31 +387,18 @@ impl Index {
                             block(r, "NO_STD_PATH");
                             continue;
                         }
-                        if reexport && !self.rules.supports_v6() {
-                            if parts.len() < 2
-                                || matches!(base, Some("core" | "std"))
-                                || self.units[krate].deps.contains_key(&parts[0])
-                            {
-                                block(r, "REEXPORT");
-                                continue;
-                            }
-                            self.local
-                                .blocked
-                                .insert(format!("{module}::{alias}"), "UNMODELED_REEXPORT");
-                        }
+
                         let same_dep = grouped
                             && self.units[krate].deps.contains_key(&alias)
                             && parts.join("::").trim_start_matches("::") == alias;
-                        let same_builtin = (grouped || local)
-                            && !self.units[krate].deps.contains_key(&parts[0])
+                        let same_builtin = !self.units[krate].deps.contains_key(&parts[0])
                             && resolve::standard(&parts).is_some_and(|key| {
                                 key.rsplit("::").next() == Some(alias.as_str())
                                     && !self.units[krate].deps.contains_key(&alias)
                             });
                         // Importing the exact prelude Drop trait again does not
                         // shadow it. Other aliases still need ordinary resolution.
-                        let same_drop = self.rules.supports_v6()
-                            && !reexport
+                        let same_drop = !reexport
                             && alias == "Drop"
                             && !self.units[krate].deps.contains_key(&alias)
                             && matches!(
@@ -448,12 +406,10 @@ impl Index {
                                 "std::ops::Drop" | "core::ops::Drop"
                             );
                         // The standard str module occupies no primitive type binding.
-                        let text_module = local
-                            && alias == "str"
+                        let text_module = alias == "str"
                             && matches!(parts.join("::").as_str(), "std::str" | "core::str")
                             && !self.units[krate].deps.contains_key(&parts[0]);
-                        let exact_box = self.rules.supports_v8()
-                            && !reexport
+                        let exact_box = !reexport
                             && alias == "Box"
                             && self.alloc.get(module).is_some_and(|a| {
                                 parts.join("::").trim_start_matches("::")
@@ -482,15 +438,13 @@ impl Index {
                         } else if reexport {
                             // Delay binding until all Cargo units and visibilities are known.
                             let parts = scope.aliases.remove(&alias).unwrap();
-                            if self.rules.supports_v6() {
-                                self.exports.register(
-                                    module,
-                                    &alias,
-                                    &u.vis,
-                                    parts,
-                                    location(file, span),
-                                );
-                            }
+                            self.exports.register(
+                                module,
+                                &alias,
+                                &u.vis,
+                                parts,
+                                location(file, span),
+                            );
                             scope.locals.insert(alias);
                         } else if grouped {
                             self.leaves
@@ -519,15 +473,13 @@ impl Index {
                 Item::Const(c) => {
                     if let Some(v) = constants::integer_constant(&c) {
                         self.constants.insert(format!("{module}::{}", c.ident), v);
-                    } else if local {
+                    } else {
                         self.local
                             .pending
                             .push((module.into(), file.into(), c.clone()));
                         self.local
                             .blocked
                             .insert(format!("{module}::{}", c.ident), "UNMODELED_CONSTANT");
-                    } else {
-                        block(r, "UNSUPPORTED_CONSTANT")
                     }
                 }
                 Item::Type(t) => {
@@ -540,9 +492,6 @@ impl Index {
                     }
                 }
                 Item::Fn(body) => {
-                    if !local && self.mixed.is_some() && !crate::inventory::enumerable(&body) {
-                        block(r, "INCOMPLETE_INVENTORY");
-                    }
                     let key = format!("{module}::{}", body.sig.ident);
                     if let Some(action) = entry {
                         if !contract.as_ref().is_some_and(|q| !q.pending.is_empty()) {
@@ -568,7 +517,7 @@ impl Index {
                     );
                 }
                 Item::Struct(s) => {
-                    if local && contract.is_none() {
+                    if contract.is_none() {
                         self.nominal_struct(module, &s)
                     }
                     if let Some(spec) = contract.and_then(|c| c.resource) {
@@ -589,9 +538,7 @@ impl Index {
                             .fields
                             .iter()
                             .map(|f| {
-                                if self.rules.supports_v8()
-                                    && crate::layout::fixed_array(&f.ty).is_some()
-                                {
+                                if crate::layout::fixed_array(&f.ty).is_some() {
                                     return Some((
                                         f.ident.as_ref()?.to_string(),
                                         f.ty.to_token_stream().to_string(),
@@ -602,11 +549,7 @@ impl Index {
                                 };
                                 Some((
                                     f.ident.as_ref()?.to_string(),
-                                    if self.rules.supports_v2() {
-                                        ty.path.to_token_stream().to_string()
-                                    } else {
-                                        ty.path.get_ident()?.to_string()
-                                    },
+                                    ty.path.to_token_stream().to_string(),
                                 ))
                             })
                             .collect();
@@ -615,15 +558,10 @@ impl Index {
                                 .insert(format!("{module}::{}", s.ident), fields);
                         }
                     }
-                    if !local && s.fields.iter().any(|f| !f.attrs.is_empty()) {
-                        block(r, "FIELD_ATTRIBUTE");
-                    }
                 }
                 Item::Enum(e) => {
-                    if local {
-                        self.nominal_enum(module, &e);
-                        continue;
-                    }
+                    self.nominal_enum(module, &e);
+                    continue;
                     if !e.generics.params.is_empty() {
                         block(r, "GENERIC_ENUM");
                     }
@@ -631,11 +569,10 @@ impl Index {
                         format!("{module}::{}", e.ident),
                         e.variants.iter().map(|v| v.ident.to_string()).collect(),
                     );
-                    if e.variants.iter().any(|v| {
-                        (!local && !v.attrs.is_empty())
-                            || v.discriminant.is_some()
-                            || !v.fields.is_empty()
-                    }) {
+                    if e.variants
+                        .iter()
+                        .any(|v| v.discriminant.is_some() || !v.fields.is_empty())
+                    {
                         block(r, "ENUM_OUTSIDE_SUBSET");
                     }
                 }

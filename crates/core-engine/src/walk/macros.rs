@@ -5,7 +5,7 @@ use super::*;
 impl Machine<'_> {
     pub(super) fn macro_value(&mut self, f: &Function, m: &syn::Macro) -> Run {
         let at = m.span();
-        if self.program.rules.supports_v6() && m.path.is_ident("matches") {
+        if m.path.is_ident("matches") {
             return self.window_matches(f, m);
         }
         if m.path.is_ident("panic") {
@@ -15,9 +15,7 @@ impl Machine<'_> {
             {
                 return self.panic_risk(at, "EXPLICIT_PANIC");
             }
-            if self.program.rules.supports_v6() {
-                return self.formatted_panic(f, m);
-            }
+            return self.formatted_panic(f, m);
             return unknown(at, "PANIC_FORMAT");
         }
         if !m.path.is_ident("vec") || self.program.is_core_only(&f.module) {
@@ -25,7 +23,7 @@ impl Machine<'_> {
         }
         // An empty vec! has no operands. Keep its zero length and capacity
         // until the receiving field or explicit declaration supplies T.
-        if self.program.rules.supports_v6() && m.tokens.is_empty() {
+        if m.tokens.is_empty() {
             return self.sequence_ctor("Vec", None, "new", vec![], at);
         }
         let tokens = &m.tokens;

@@ -57,23 +57,11 @@ def demos():
         lint_test(cwd)
         call("cargo", "core", "check", "--json", cwd=cwd)
         call(sys.executable, "-B", "scripts/e2e.py", name)
-        call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.2")
-        call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.3")
-        call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.4")
-        call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.5")
-        call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", "v0.6")
+        for rules in ("v0.8", "v1.0"):
+            call(sys.executable, "-B", "scripts/e2e.py", name, "--rules", rules)
     call("git", "diff", "--exit-code")
 
 
-def history():
-    # Each process has an independent project, Cargo home and target directory.
-    def run_version(version):
-        call(sys.executable, "-B", "scripts/regress.py", "--rules", version)
-    # A failed version must prevent every later heavy job from starting.
-    for version in ("v0.1", "v0.2", "v0.3", "v0.4"):
-        run_version(version)
-
-
 if __name__ == "__main__":
-    steps = {"prepare": prepare, "lint": lambda: lint_test(ROOT), "install": install, "demos": demos, "history": history}
+    steps = {"prepare": prepare, "lint": lambda: lint_test(ROOT), "install": install, "demos": demos}
     steps[sys.argv[1]]()

@@ -103,7 +103,7 @@ class Workspace:
                 or not key.startswith(self.scope["epoch"] + ":")
                 or not re.fullmatch(r"s_[0-9a-f]{64}", snap) or report["snapshot"] != snap
                 or report["command"] != method or report["schema"] != self.scope.get("evidence", "core.agent.v1")
-                or report.get("rules") != (self.scope["rules"] if self.scope["rules"] in ("v0.6","v0.8","v1.0") else None)
+                or report.get("rules") != self.scope["rules"]
                 or self.scope.get("target") != report.get("platform", {}).get("triple")
                 or report["status"] not in codes or type(result["exit_code"]) is not int
                 or result["exit_code"] != codes[report["status"]]

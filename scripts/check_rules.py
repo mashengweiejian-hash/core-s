@@ -9,8 +9,7 @@ import sys
 from e2e import ROOT, Trial, require
 from v04.mixed.lab import encode, sha, snapshot
 
-MODERN = ("v0.4", "v0.5", "v0.6")
-VERSIONS = ("v0.1", "v0.2", "v0.3", *MODERN)
+MODERN = VERSIONS = ("v0.8", "v1.0")
 ENTRY = "#[core_contracts::entry(use_units)]\n"
 
 
@@ -18,8 +17,6 @@ def counterexamples(t, parent):
     """One protocol-1 recording per rule, under the same source and tests."""
     adapter = t.work / "tests/core_verify.rs"
     original = adapter.read_bytes()
-    # v0.1 predates #[entry]. Use the same direct function binding for all
-    # six trials; restore the original SDK-bound control below.
     direct = original.replace(b"__CORE_ENTRY_use_units as SPEND", b"spend")
     direct = direct.replace(b"(SPEND.2)", b"spend").replace(b"SPEND.1", b'"meter::spend"')
     require(direct != original and b"SPEND" not in direct, "entry fixture drift")
@@ -64,7 +61,7 @@ def counterexamples(t, parent):
             output.write(edit)
         denied(new_id, rule, "REPLAY_BINDING_CHANGED")
     require(len(identities) == len(VERSIONS), "L2 identity collision")
-    print("L2: 6 same-rule reproductions, 30 cross-rule and 12 tamper refusals passed", flush=True)
+    print("L2: 2 same-rule reproductions, 2 cross-rule and 4 tamper refusals passed", flush=True)
 
     adapter.write_bytes(original)
     t.src.write_bytes(fault.encode())
@@ -76,7 +73,7 @@ def counterexamples(t, parent):
         for new in MODERN:
             if old != new:
                 denied(case, new, "REPLAY_BINDING_CHANGED")
-    print("SDK-bound control: 3 same-rule reproductions and 6 cross-rule refusals passed", flush=True)
+    print("SDK-bound control: 2 same-rule reproductions and 2 cross-rule refusals passed", flush=True)
 
 
 def public_receipts(t, parent, checks):
@@ -87,18 +84,18 @@ def public_receipts(t, parent, checks):
                                    numeric_actions=False, boundaries=[])))
     env = dict(t.env, CORE_AGENT_SCHEMA="core.agent.v3", CORE_PUBLIC_POLICY=str(policy))
     receipt = runpy.run_path(str(broker))["receipt"]
-    for requested, wire in ((None, checks["v0.6"]), ("v0.6", checks["v0.5"]),
-                            ("v0.6", dict(checks["v0.6"], rules="v0.5"))):
+    for requested, wire in ((None, checks["v0.8"]), ("v0.8", checks["v1.0"]),
+                            ("v0.8", dict(checks["v0.8"], rules="v1.0"))):
         try:
             receipt(subprocess.CompletedProcess([], 0, encode(wire)), ["check"], "core.agent.v3", requested)
         except (KeyError, ValueError):
             continue
         raise AssertionError("cross-rule v3 receipt accepted")
     for args in (["check"], ["query", t.symbol], ["impact", t.symbol]):
-        out = subprocess.check_output([sys.executable, "-I", "-B", broker, *args, "--rules", "v0.6"],
+        out = subprocess.check_output([sys.executable, "-I", "-B", broker, *args, "--rules", "v0.8"],
                                       env=env, cwd=t.work, timeout=300)
         doc = json.loads(out)
-        require(doc["schema"] == "core.public.v3" and doc["rules"] == "v0.6"
+        require(doc["schema"] == "core.public.v3" and doc["rules"] == "v0.8"
                 and doc["command"] == args[0] and b"snapshot" not in out, "v3 projection")
     print("v3: explicit selection and mismatched receipt refusals passed", flush=True)
 
@@ -128,15 +125,12 @@ def check(parent):
         view = t.core("check", "--rules", rules, "--schema", "core.agent.v3", "--preview-cache", "off")
         require(view["schema"] == "core.agent.v3" and view["status"] == "PASS"
                 and view["snapshot"] != snapshots[rules], "v3 selection isolation")
-        if rules == "v0.6":
-            require(view["rules"] == rules, "explicit rules echo")
-        else:
-            require("rules" not in view, "legacy receipt drift")
+        require(view["rules"] == rules, "explicit rules echo")
         views[rules] = view
     require(len({v["snapshot"] for v in views.values()}) == len(MODERN), "v3 cross-rule collision")
     public_receipts(t, parent, views)
     current = t.core("check", "--rules", "v0.8")
-    require(current["snapshot"] not in snapshots.values(), "new rule snapshot collision")
+    require(current["snapshot"] == snapshots["v0.8"], "explicit identity drift")
     default = t.core("check")
     require(default["schema"] == "core.agent.v1" and default.get("rules") == "v0.8"
             and default["snapshot"] == current["snapshot"],
@@ -163,7 +157,7 @@ def check(parent):
             if cmd == "query":
                 require(hit["result"]["evidence"] == "verified", "same rule evidence")
     t.core("check", "--rules", "v9", rc=3)
-    t.core("check", "--rules", "v0.2", "--rules", "v0.3", rc=3)
+    t.core("check", "--rules", "v0.8", "--rules", "v1.0", rc=3)
     directed = len(VERSIONS) * (len(VERSIONS) - 1)
     print(f"{len(VERSIONS)} rule identities, {2 * directed} stale lookups, "
           f"{directed} cold transitions and {2 * directed} warm hits passed", flush=True)

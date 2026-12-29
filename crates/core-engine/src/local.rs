@@ -1,4 +1,4 @@
-//! v0.5 records a closed set of peripheral declarations. They reserve names
+//! records a closed set of peripheral declarations. They reserve names
 //! like normal items, but are never candidates for a proof or a relay.
 use super::*;
 use syn::{
@@ -38,7 +38,7 @@ impl Index {
         id: Option<&syn::Ident>,
         r: &mut Report,
     ) {
-        let inspected = audit::inspect(item, self.rules);
+        let inspected = audit::inspect(item);
         if inspected.unsafe_inventory {
             r.issue(
                 "UNKNOWN",
@@ -77,10 +77,9 @@ impl Index {
         if t.qself.is_some() || i.unsafety.is_some() || i.defaultness.is_some() {
             return false;
         }
-        if self.rules.supports_v6()
-            && i.generics
-                .type_params()
-                .any(|param| t.path.is_ident(&param.ident))
+        if i.generics
+            .type_params()
+            .any(|param| t.path.is_ident(&param.ident))
         {
             // A blanket receiver can shadow a concrete item with the same spelling.
             return false;
@@ -93,7 +92,7 @@ impl Index {
         if !self.local.types.contains(&id) || self.resources.contains_key(&id) {
             return false;
         }
-        if self.rules.supports_v6() && i.trait_.is_some() && !self.local.traits.contains_key(&id) {
+        if i.trait_.is_some() && !self.local.traits.contains_key(&id) {
             let trait_id = i
                 .trait_
                 .as_ref()
@@ -157,14 +156,13 @@ impl Index {
         let mut n = self.local.skipped.len();
         for member in &i.items {
             if let syn::ImplItem::Fn(f) = member {
-                if self.rules.supports_v6()
-                    && i.trait_
-                        .as_ref()
-                        .and_then(|(_, path, _)| self.trait_spelling(module, path))
-                        .is_some_and(|tr| {
-                            self.functions
-                                .contains_key(&format!("<{id} as {tr}>::{}", f.sig.ident))
-                        })
+                if i.trait_
+                    .as_ref()
+                    .and_then(|(_, path, _)| self.trait_spelling(module, path))
+                    .is_some_and(|tr| {
+                        self.functions
+                            .contains_key(&format!("<{id} as {tr}>::{}", f.sig.ident))
+                    })
                 {
                     continue;
                 }
@@ -248,8 +246,7 @@ impl<'a> Visit<'a> for Uses<'_> {
                 let name = raw.trim_start_matches("r#");
                 name == "std"
                     || (name == "Box"
-                        && !(self.index.rules.supports_v8()
-                            && self.index.alloc.contains_key(self.module)
+                        && !(self.index.alloc.contains_key(self.module)
                             && self.index.scopes[self.module].aliases.contains_key("Box")))
             })
         {

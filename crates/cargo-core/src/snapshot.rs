@@ -118,7 +118,7 @@ impl Toolchain {
                 || key.starts_with("CARGO_TARGET_") && key != "CARGO_TARGET_DIR"
             {
                 let raw = v.to_string_lossy();
-                if o.rules.supports_v5() && raw.contains("test") && raw.contains("--cfg")
+                if raw.contains("test") && raw.contains("--cfg")
                     || raw.contains("feature") && raw.contains("--cfg")
                     || key == "CARGO_BUILD_TARGET"
                     || key.ends_with("WRAPPER") && !raw.is_empty()
@@ -182,7 +182,7 @@ impl Project {
                     continue;
                 }
                 let data = fs::read_to_string(path).map_err(|_| Fault("CONFIG_IO"))?;
-                if tool.rules.supports_v5() && data.contains("--cfg") && data.contains("test")
+                if data.contains("--cfg") && data.contains("test")
                     || data.contains("--cfg") && data.contains("feature")
                     || data.contains("rustc-wrapper")
                     || data.contains("rustc-workspace-wrapper")
@@ -230,7 +230,7 @@ impl Project {
         if !self.bindings.is_empty() {
             binding["l2_bindings"] = json!(self.bindings);
         }
-        if tool.rules.supports_v5() {
+        {
             let mut included = BTreeSet::new();
             for path in &inputs {
                 if let Ok(data) = fs::read_to_string(path) {

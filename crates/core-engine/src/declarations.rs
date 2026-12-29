@@ -11,7 +11,7 @@ pub(super) struct Resource {
 
 impl Index {
     pub(super) fn validate_declarations(&mut self, r: &mut Report) {
-        if self.rules.supports_v5() {
+        {
             self.classify_receivers();
             let all = std::mem::take(&mut self.impls);
             self.impls = all
@@ -68,33 +68,8 @@ impl Index {
                         parts = target.clone();
                     }
                 }
-                let path = if self.rules.supports_v6() {
-                    self.trait_spelling(module, tr).unwrap_or_default()
-                } else {
-                    parts.join("::")
-                };
+                let path = self.trait_spelling(module, tr).unwrap_or_default();
                 if let Some(id) = self.impl_target(module, &t.path) {
-                    if !self.rules.supports_v6()
-                        && self.mixed.is_some()
-                        && !self.resources.contains_key(&id)
-                        && matches!(
-                            path.trim_start_matches("::"),
-                            "Drop" | "std::ops::Drop" | "core::ops::Drop"
-                        )
-                        && i.items.len() == 1
-                        && i.generics.params.is_empty()
-                    {
-                        if let ImplItem::Fn(m) = &i.items[0] {
-                            if m.sig.ident == "drop"
-                                && m.attrs.is_empty()
-                                && crate::inventory::plain_block(&m.block)
-                            {
-                                self.peripheral.insert(id.clone());
-                                self.peripheral.insert(format!("{id}::<Drop>"));
-                                continue;
-                            }
-                        }
-                    }
                     if self.resources.contains_key(&id) {
                         match path.trim_start_matches("::") {
                             "Copy" | "Clone" | "std::marker::Copy" | "std::clone::Clone"
@@ -102,9 +77,7 @@ impl Index {
                                 r.issue("RESOURCE_COPY", "Copy/Clone implementation", &id, at, &[]);
                                 continue;
                             }
-                            "Drop" | "std::ops::Drop" | "core::ops::Drop"
-                                if self.rules.supports_v6() =>
-                            {
+                            "Drop" | "std::ops::Drop" | "core::ops::Drop" => {
                                 if !self.drops.contains_key(&id)
                                     && id.split("::").next() == module.split("::").next()
                                 {

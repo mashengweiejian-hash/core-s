@@ -15,7 +15,7 @@ from unittest.mock import patch
 from check_m5_diff import Suite, F, encode, files, assert_unchanged
 import pr_gate as gate
 
-RULE = "v0.6"
+RULE = "v0.8"
 POLICY = dict(symbols=["meter::enqueue"], paths=[], terminals=[], bindings=[],
               boundaries=[], numeric_actions=False)
 HOSTILE = "$(echo do-not-run) & echo ignored"

@@ -33,10 +33,7 @@ impl Index {
     }
 
     pub(crate) fn guard_edge(&self, module: &str, path: &syn::Path) -> Option<&Value> {
-        if !self.rules.supports_v8()
-            || path.segments.len() != 2
-            || path.segments.iter().any(|s| !s.arguments.is_none())
-        {
+        if path.segments.len() != 2 || path.segments.iter().any(|s| !s.arguments.is_none()) {
             return None;
         }
         let unit = module.split("::").next()?;
@@ -275,10 +272,9 @@ mod tests {
                 unsafe { core::arch::asm!(include_str!("snippet")) }
             }
         );
-        let check = crate::audit::inspect(&literal, Rules::V08);
+        let check = crate::audit::inspect(&literal);
         assert!(check.inline_asm && !check.unsafe_inventory);
-        assert!(crate::audit::inspect(&literal, Rules::V06).unsafe_inventory);
-        assert!(crate::audit::inspect(&hidden, Rules::V08).unsafe_inventory);
+        assert!(crate::audit::inspect(&hidden).unsafe_inventory);
     }
 
     #[test]

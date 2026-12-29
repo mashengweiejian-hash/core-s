@@ -41,8 +41,8 @@ fn effect_edits_revoke_and_restore() {
         for id in [safe, broken, safe] {
             let want: Expected = load(&base.join(id).join("expected.json"));
             fs::write(dir.join("input.rs"), source(&base, id)).unwrap();
-            let (warm, rc, doc) = suite.evaluate(&dir, Rules::V06, &ledger);
-            let (cold, code, oracle) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+            let (warm, rc, doc) = suite.evaluate(&dir, Rules::V08, &ledger);
+            let (cold, code, oracle) = suite.evaluate(&dir, Rules::V08, &Value::Null);
             assert_eq!(rc, code);
             assert_eq!(doc, oracle);
             assert_eq!(warm.root_ids, cold.root_ids);
@@ -59,7 +59,7 @@ fn effect_edits_revoke_and_restore() {
                 }
                 assert_eq!(rc, 0);
                 assert_eq!(warm.database, initial);
-                let (hit, code, again) = suite.evaluate(&dir, Rules::V06, &warm.database);
+                let (hit, code, again) = suite.evaluate(&dir, Rules::V08, &warm.database);
                 assert_eq!(code, 0);
                 assert_eq!(again, doc);
                 assert_eq!(hit.stats["reused"]["sample::run"], "footprint");

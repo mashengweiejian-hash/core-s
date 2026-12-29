@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn induction_preserves_pending_owner_on_all_three_partitions() {
         let program = Index {
-            rules: Rules::V03,
+            rules: Rules::V08,
             ..Default::default()
         };
         let ticket = Object {

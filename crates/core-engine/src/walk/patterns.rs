@@ -122,12 +122,10 @@ impl Index {
                 _ => unknown(p.span(), "MATCH_LITERAL"),
             },
             Pat::Tuple(t) if inner && t.elems.is_empty() => Ok(Test::Unit),
-            Pat::Tuple(t) if self.rules.supports_v6() && !inner && t.elems.len() == 2 => {
-                Ok(Test::EnvPair(Box::new([
-                    self.test(f, &t.elems[0], false)?,
-                    self.test(f, &t.elems[1], false)?,
-                ])))
-            }
+            Pat::Tuple(t) if !inner && t.elems.len() == 2 => Ok(Test::EnvPair(Box::new([
+                self.test(f, &t.elems[0], false)?,
+                self.test(f, &t.elems[1], false)?,
+            ]))),
             Pat::TupleStruct(t)
                 if t.qself.is_none()
                     && t.elems.len() == 1

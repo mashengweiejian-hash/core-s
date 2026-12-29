@@ -1,4 +1,4 @@
-//! v0.6 nominal layouts. Only closed declarations may contribute drop glue.
+//! nominal layouts. Only closed declarations may contribute drop glue.
 //! Field vectors preserve declaration order, independently of literal order.
 use super::*;
 use syn::{Fields, GenericArgument, ItemImpl, PathArguments, Type};
@@ -139,9 +139,7 @@ impl Index {
     // follow closed paths and rebind every hop in the alias declaration scope.
     pub(super) fn impl_target(&self, module: &str, receiver: &syn::Path) -> Option<String> {
         let mut id = self.resolve(module, receiver).ok()?;
-        if !self.rules.supports_v6() {
-            return Some(id);
-        }
+
         for _ in 0..32 {
             let Some((owner, ty)) = self.local.aliases.get(&id) else {
                 return Some(id);
@@ -265,9 +263,7 @@ impl Index {
                     if !field.attrs.iter().all(audit::passive) || !names.insert(name.clone()) {
                         return None;
                     }
-                    if self.rules.supports_v8()
-                        && matches!(fields, Fields::Named(_))
-                        && matches!(decl, Declaration::Struct(_))
+                    if matches!(fields, Fields::Named(_)) && matches!(decl, Declaration::Struct(_))
                     {
                         if let Some((t, n)) = fixed_array(&field.ty) {
                             return Some((name, Field::Fixed(t, n)));
@@ -375,7 +371,7 @@ impl Index {
                 absolute = true;
             }
         }
-        if self.rules.supports_v8() && self.alloc.get(module) == parts.first() {
+        if self.alloc.get(module) == parts.first() {
             return match parts.get(1..)?.join("::").as_str() {
                 "vec::Vec" => Some("Vec"),
                 "boxed::Box" => Some("Box"),
@@ -409,9 +405,6 @@ impl Index {
     }
 
     pub(super) fn field_kind(&self, module: &str, ty: &Type) -> Option<Field> {
-        if !self.rules.supports_v6() {
-            return None;
-        }
         self.classify_field(module, ty, 0)
     }
 
@@ -566,10 +559,7 @@ impl Index {
         module: &str,
         path: &syn::Path,
     ) -> Option<(&'static str, Option<Field>)> {
-        if !self.rules.supports_v6()
-            || path.segments.len() < 2
-            || !path.segments.last()?.arguments.is_none()
-        {
+        if path.segments.len() < 2 || !path.segments.last()?.arguments.is_none() {
             return None;
         }
         let mut base = path.clone();
@@ -593,8 +583,7 @@ impl Index {
     }
 
     pub(super) fn empty_storage(&self, module: &str, path: &syn::Path) -> bool {
-        if !self.rules.supports_v6()
-            || path.segments.len() < 2
+        if path.segments.len() < 2
             || !path
                 .segments
                 .last()
@@ -615,8 +604,7 @@ impl Index {
     }
 
     pub(super) fn unbounded(&self, module: &str, path: &syn::Path) -> bool {
-        if !self.rules.supports_v6()
-            || path.segments.len() < 2
+        if path.segments.len() < 2
             || !path.segments.last().is_some_and(|s| s.ident == "Unbounded")
             || path.segments.iter().any(|s| !s.arguments.is_none())
         {

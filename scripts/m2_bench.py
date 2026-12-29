@@ -36,8 +36,8 @@ def pin(folder, args):
         dest.chmod(0o500)
         h = sha(dest)
         require(h == sha(source) and (h == RELEASE) == (role == "release"), "binary mismatch")
-        version = "0.6.0" if role == "release" else "0.8.0"
-        default = "v0.6" if role == "release" else "v0.8"
+        version = "0.8.0"
+        default = "v0.8"
         require(output(dest, "--version").startswith(f"cargo-core {version} (rules {default} default,"), "CLI version")
         result[role] = dest, h
     return result
@@ -172,7 +172,7 @@ def run(args):
         binaries = pin(folder, args)
         count = 1 if args.smoke else 40
         schedule = {k: orders(k, count) for k in CASES}
-        identity = dict(host=HOST, rules="v0.6", frozen=LOCK_SHA, smoke=args.smoke,
+        identity = dict(host=HOST, rules="v0.8", frozen=LOCK_SHA, smoke=args.smoke,
                         binaries={k: sha(v[0]) for k, v in binaries.items()},
                         tool_sha256={k: sha(v) for k, v in paths.items()},
                         tool_versions={k: output(v, "-V").split()[1] for k, v in paths.items()},

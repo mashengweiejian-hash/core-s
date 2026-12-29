@@ -80,7 +80,7 @@ def main(temp):
         assert p.returncode == rc, (rc, p.returncode, p.stdout[-480:], p.stderr[-160:])
         return p.stdout
 
-    def diff(base, head, rc, cwd=app, *, version="v0.5"):
+    def diff(base, head, rc, cwd=app, *, version="v1.0"):
         wire = invoke(["diff", "--base", base, "--head", head, "--rules", version, "--json"], rc, cwd)
         d = json.loads(wire)
         assert d["rules"] == version and d["schema"] == "core.diff.v1" and d["exit_code"] == rc and not d["includes_uncommitted"]
@@ -108,7 +108,7 @@ def main(temp):
         print(invoke(["diff", "--base", before], 1).decode())
         return
 
-    dev = diff(before, after, 1, version="v0.6")
+    dev = diff(before, after, 1, version="v0.8")
     current = diff(before, after, 1, version="v0.8")
     default = json.loads(invoke(["diff", "--base", before, "--head", after, "--json"], 1))
     assert default["rules"] == "v0.8" and rows(default)[S]["regressions"] == ["NO_ALLOC_REMOVED"]
@@ -120,7 +120,7 @@ def main(temp):
     project = runpy.run_path(str(BROKER))["diff_projection"]
     assert project(default, [before, after], {"symbols": {S}}, 1, "v0.8") == project(
         current, [before, after], {"symbols": {S}}, 1, "v0.8")
-    for raw, version in ((doc, "v0.6"), (dev, "v0.5")):
+    for raw, version in ((doc, "v0.8"), (dev, "v1.0")):
         assert rows(raw)[S]["regressions"] == ["NO_ALLOC_REMOVED"]
         assert all(raw[side]["snapshot"] != (doc if raw is dev else dev)[side]["snapshot"]
                    for side in ("base", "head"))
@@ -141,7 +141,7 @@ def main(temp):
                                                  b"package_id", b"Cargo.toml", before.encode()])
         return pr, public
 
-    original = {v: views(v) for v in ("v0.5", "v0.6")}
+    original = {v: views(v) for v in ("v1.0", "v0.8")}
     commit("different private names", weaker.replace("helper", "internal"))
     assert original == {v: views(v) for v in original}
     same = diff(before, before, 0)
@@ -202,17 +202,17 @@ tests_sha256 = "{tests}"
     assert diff(blocked, before, 2)["incomplete"] and not sentinel.exists()
     shallow = temp / "shallow"
     git("clone", "-q", "--depth=1", repo.as_uri(), str(shallow))
-    missing = json.loads(invoke(["diff","--base",before,"--rules","v0.5","--json"],2,shallow))
+    missing = json.loads(invoke(["diff","--base",before,"--rules","v1.0","--json"],2,shallow))
     assert missing["incomplete"] == ["REVISION_UNAVAILABLE"]
     for flag in ["--advisory", "--apply", "--snapshot"]:
-        assert json.loads(invoke(["diff","--base",before,"--rules","v0.5","--json",flag],3))["status"]=="ERROR"
+        assert json.loads(invoke(["diff","--base",before,"--rules","v1.0","--json",flag],3))["status"]=="ERROR"
 
     # Approve precisely the public test provider for this isolated account.
     m = json.loads(lab.run("cargo", "metadata", "--frozen", "--format-version=1").stdout)
     dep = next(p for p in m["packages"] if p["name"] == "exchange-quote")
     feat = next(n["features"] for n in m["resolve"]["nodes"] if n["id"] == dep["id"])
     actual = [m["workspace_members"][0], dep["id"], dep["version"], tree(lab.provider), feat]
-    select = dict(package=None, target=None, features=[], profile="dev", rules="v0.5", schema="core.agent.v3")
+    select = dict(package=None, target=None, features=[], profile="dev", rules="v1.0", schema="core.agent.v3")
     lab.install({r["id"]: dict(digest=sha(encode([r, actual, select])),roots=r["roots"],expires=r["expires"])
                  for r in m["metadata"]["core"]["trusted_boundary"]})
     price = lab.app / "src/pricing.rs"

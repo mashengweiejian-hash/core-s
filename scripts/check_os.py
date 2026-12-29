@@ -99,6 +99,15 @@ def main(base,bundle):
     for t in TARGETS:
         for command in ("check","build"):
             q.build(t,command)
+    from published import published
+    candidate = q.cli
+    q.cli = published(base)
+    q.review()
+    q.rounds()
+    emit("official_matrix", rows=80, rounds=2, rules="v0.8")
+    q.cli = candidate
+    q.docs.clear()
+    q.pins.clear()
     q.review()
     q.rounds()
     old_client(q)

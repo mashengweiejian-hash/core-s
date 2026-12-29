@@ -12,12 +12,12 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    pub(super) fn element(t: &Type, rules: Rules) -> Option<Self> {
+    pub(super) fn element(t: &Type) -> Option<Self> {
         let Type::Path(p) = t else { return None };
         let ty = p.path.get_ident()?.to_string();
         if ty == "u8" {
             Some(Self::Bytes)
-        } else if rules.supports_v3() && p.qself.is_none() {
+        } else if p.qself.is_none() {
             Num::named(&ty, "")?;
             Some(Self::Integer(ty))
         } else {
@@ -83,7 +83,7 @@ impl Machine<'_> {
     }
 }
 
-// v0.6. Only a cursor created from a closed receiver may execute callbacks.
+// Only a cursor created from a closed receiver may execute callbacks.
 // The handle is linear. Adaptors own their captures, consumers borrow the
 // handle, and a residual leaves it positioned *past* the failing element.
 mod callback;
@@ -375,7 +375,7 @@ impl Machine<'_> {
     pub(super) fn iterator_call(&mut self, f: &Function, m: &ExprMethodCall) -> Run {
         let op = m.method.to_string();
         let at = m.span();
-        if self.program.rules.supports_v8() && op == "any" && m.args.len() == 1 {
+        if op == "any" && m.args.len() == 1 {
             if let Expr::MethodCall(rev) = &*m.receiver {
                 if rev.method == "rev" {
                     return self.reverse_any(f, rev, &m.args[0], at);
@@ -473,25 +473,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn integer_identity_requires_a_primitive_and_the_opt_in_rule() {
+    fn integer_identity_requires_a_primitive() {
         let signed = syn::parse_quote!(i64);
-        for rules in [Rules::V01, Rules::V02] {
-            assert_eq!(Kind::element(&signed, rules), None);
-            assert_eq!(
-                Kind::element(&syn::parse_quote!(u8), rules),
-                Some(Kind::Bytes)
-            );
-        }
-        assert_eq!(
-            Kind::element(&signed, Rules::V03),
-            Some(Kind::Integer("i64".into()))
-        );
+        assert_eq!(Kind::element(&signed), Some(Kind::Integer("i64".into())));
         for ty in [
             syn::parse_quote!(local::i64),
             syn::parse_quote!(&i64),
             syn::parse_quote!(i128),
         ] {
-            assert_eq!(Kind::element(&ty, Rules::V03), None);
+            assert_eq!(Kind::element(&ty), None);
         }
     }
 }

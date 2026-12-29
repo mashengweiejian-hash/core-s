@@ -7,9 +7,7 @@ impl Machine<'_> {
                 let field = format!("{key}.{name}");
                 let v = if ty == "bool" {
                     Val::Bool(self.flag(&field)?)
-                } else if let Some(v) =
-                    floats::Float::input(ty, &field).filter(|_| self.program.rules.supports_v6())
-                {
+                } else if let Some(v) = floats::Float::input(ty, &field) {
                     Val::Float(v)
                 } else if let Some(n) = Num::named(ty, &field) {
                     Val::Int(n)
@@ -62,19 +60,16 @@ impl Machine<'_> {
         let Some(method) = self.program.functions.get(&target) else {
             return unknown(m.span(), "UNMODELED_METHOD");
         };
-        if !self.program.local.methods.contains_key(&target)
-            || method.module != f.module && !self.program.rules.supports_v6()
-            || method.body.sig.receiver().is_none()
+        if !self.program.local.methods.contains_key(&target) || method.body.sig.receiver().is_none()
         {
             return unknown(m.span(), "METHOD_BINDING");
         }
-        if self.program.rules.supports_v6()
-            && (matches!(receiver, Val::Record(_)) || target.starts_with('<'))
+        if (matches!(receiver, Val::Record(_)) || target.starts_with('<'))
             && crate::dispatch::signature(&method.body.sig).is_none()
         {
             return unknown(m.span(), "METHOD_BINDING");
         }
-        let args = if self.program.rules.supports_v6() {
+        let args = {
             let args = self.operands(f, Some(receiver), m.args.iter())?;
             if args.iter().skip(1).any(|v| {
                 !matches!(
@@ -94,19 +89,6 @@ impl Machine<'_> {
                 )
             }) {
                 return unknown(m.span(), "METHOD_ARGUMENT");
-            }
-            args
-        } else {
-            let mut args = vec![receiver];
-            for e in &m.args {
-                let v = self.eval(f, e)?;
-                if !matches!(
-                    v,
-                    Val::Bool(_) | Val::Int(_) | Val::Plain(..) | Val::Text(_)
-                ) {
-                    return unknown(m.span(), "METHOD_ARGUMENT");
-                }
-                args.push(v);
             }
             args
         };

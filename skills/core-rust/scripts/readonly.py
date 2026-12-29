@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import agent
 
-RULE = "v0.6"
+RULE = "v0.8"
 SCHEMA = "core.readonly.v1"
 DIFF_STATES = ("NO_REGRESSION", "REGRESSION", "INCOMPARABLE", "ERROR")
 

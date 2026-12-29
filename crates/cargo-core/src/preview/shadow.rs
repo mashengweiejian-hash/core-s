@@ -90,10 +90,10 @@ impl Shadow {
             || q.units.len() != p.units.len()
             || q.replacements != p.replacements
             || q.bindings != p.bindings
-            || ((o.agent_v2 || o.rules.supports_v4())
-                && o.preview_target
-                    .as_ref()
-                    .is_none_or(|t| !crate::paths::same_dir(&q.target, t)))
+            || (o
+                .preview_target
+                .as_ref()
+                .is_none_or(|t| !crate::paths::same_dir(&q.target, t)))
         {
             return None;
         }

@@ -446,8 +446,8 @@ def bind_l2(j, args, current, modern, requested_rules=None):
         record = l2['counterexample']
         require('scope' not in l2 and valid(CE, l2['ce_id']))
         flags = ''
-        if requested_rules == 'v0.6':
-            flags = ' --rules v0.6' + (' --schema core.agent.v3' if modern else '')
+        if requested_rules in ('v0.8','v1.0'):
+            flags = ' --rules ' + requested_rules + (' --schema core.agent.v3' if modern else '')
         require(l2['command'] == 'cargo core replay ' + l2['ce_id'] + flags + ' --json')
         # The CLI saves a key-sorted, compact UTF-8 JSON record (integer domains).
         encoded = json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()
@@ -468,10 +468,10 @@ def receipt(p, args, schema, requested_rules=None):
     cmd, state = args[0], j['status']
     modern = schema == 'core.agent.v3'
     require(j['command'] == cmd and j['schema'] == schema)
-    # Explicit v0.6 must echo its identity on every supported schema.
+    # Explicit v0.8 must echo its identity on every supported schema.
     # Earlier invocations must never accept a rules field, even on failure.
     if requested_rules is not None:
-        require(requested_rules == 'v0.6' and j.pop('rules') == requested_rules)
+        require(requested_rules in ('v0.8','v1.0') and j.pop('rules') == requested_rules)
     require(not {'rules', 'selection', 'target', 'seed', 'mode', 'symbol', 'ce_id'} & j.keys())
     require(type(p.returncode) is int and p.returncode in (0, 1, 2, 3))
     if not modern:
@@ -516,9 +516,10 @@ def run_v3(argv):
     rules=policy(source,True)
     cmd,*tail=argv
     require(cmd in COMMANDS)
-    # Keep the historical v3 pin unless the caller opts in on this invocation.
+    # Validate the exact identity before invoking Cargo.
     requested = None
-    if tail[-2:] == ['--rules', 'v0.6']:
+    if tail[-2:-1] == ['--rules']:
+        require(tail[-1] in ('v0.8','v1.0'))
         requested = tail[-1]
         tail = tail[:-2]
     args=[cmd]
@@ -544,9 +545,9 @@ def run_v3(argv):
         args+=tail
     if requested:
         args.append('--public-scope')
-    p=subprocess.run(['cargo','core',*args,'--rules',requested or 'v0.4','--schema','core.agent.v3','--json'],
+    p=subprocess.run(['cargo','core',*args,'--rules',requested or 'v0.8','--schema','core.agent.v3','--json'],
                      stdin=subprocess.DEVNULL,capture_output=True,timeout=300,env=dict(os.environ,CARGO_NET_OFFLINE='true'))
-    j = receipt(p, args, 'core.agent.v3', requested)
+    j = receipt(p, args, 'core.agent.v3', requested or 'v0.8')
     if requested:
         rules = narrow_scope(j, rules)
     view = public_v3(j, rules, p.returncode)
@@ -573,7 +574,7 @@ def diff_projection(doc, ids, rules, code, requested):
     require(doc['command'] == 'diff' and doc['schema'] == 'core.diff.v1' and
             doc['rules'] == requested and doc['includes_uncommitted'] is False and doc['status'] == states[code])
     require([doc[key]['commit'] for key in ('base', 'head')] == ids)
-    if requested == 'v0.6':
+    if requested in ('v0.8', 'v1.0'):
         for side in (doc['base'], doc['head']):
             if side.get('snapshot') is not None:
                 tools = side['tools']
@@ -590,7 +591,7 @@ def diff_projection(doc, ids, rules, code, requested):
     loss = False
     for r in doc['records']:
         require(set(r) == {'match', 'before', 'after', 'impact', *DIFF_REASONS})
-        if requested == 'v0.6':
+        if requested in ('v0.8', 'v1.0'):
             for side in ('before', 'after'):
                 if r[side] is not None:
                     require(r[side]['behavior']['executed'] is False)
@@ -611,7 +612,7 @@ def run_diff(argv):
     require(os.environ.get('CORE_AGENT_SCHEMA') == 'core.diff.v1')
     args = argv[1:]
     require(len(args) in (4, 6) and args[0]=='--base' and args[-2]=='--rules')
-    require(args[-1] in ('v0.5', 'v0.6'))
+    require(args[-1] in ('v1.0', 'v0.8'))
     require(len(args)==4 or args[2]=='--head')
     path = Path(os.environ['CORE_PUBLIC_POLICY'])
     root = Path(subprocess.check_output(['git','rev-parse','--show-toplevel'], text=True,
@@ -636,7 +637,8 @@ def run(argv):
     if argv[:1]==["diff"]:return run_diff(argv)
     if os.environ.get("CORE_AGENT_SCHEMA")=="core.agent.v3":return run_v3(argv)
     # No arbitrary Cargo flags or forwarding of parse errors, stderr, or raw stdout.
-    requested = "v0.6" if argv[-2:] == ["--rules", "v0.6"] else None
+    requested = argv[-1] if argv[-2:-1] == ["--rules"] else None
+    require(requested in (None, "v0.8", "v1.0"))
     source = Path(os.environ.get("CORE_PUBLIC_POLICY", "core-public.json"))
     if requested:
         require(source.is_absolute() and not source.resolve().is_relative_to(Path.cwd().resolve()))
@@ -661,16 +663,16 @@ def run(argv):
     if version == "core.agent.v2":
         require(command == "check")
         grant = {k: sorted(rules[k]) for k in ("symbols", "bindings", "paths", "terminals")}
-        args.extend(["--rules", requested or "v0.3", "--schema", version, "--operation-policy",
+        args.extend(["--rules", requested or "v0.8", "--schema", version, "--operation-policy",
                      json.dumps(grant, separators=(",", ":"))])
     else:
-        args.extend(["--rules", requested or "v0.3"])
+        args.extend(["--rules", requested or "v0.8"])
     if requested:
         args.append("--public-scope")
     p = subprocess.run(["cargo", "core", *args, "--json"], capture_output=True,
                        stdin=subprocess.DEVNULL, timeout=180,
                        env=dict(os.environ, CARGO_NET_OFFLINE="true"))
-    raw = receipt(p, args, version, requested)
+    raw = receipt(p, args, version, requested or 'v0.8')
     if not requested:
         return p.returncode, project(raw, rules)
     rules = narrow_scope(raw, rules)
@@ -699,7 +701,7 @@ if __name__ == "__main__":
         rc, text = 3, '{"schema":"core.public.v1","status":"ERROR","code":"PUBLIC_VIEW_UNAVAILABLE"}'
         if sys.argv[1:2]==["diff"]:
             text=text.replace("core.public.v1","core.diff.v1")
-        elif os.environ.get("CORE_AGENT_SCHEMA")=="core.agent.v2" and sys.argv[-2:] == ["--rules", "v0.6"]:
+        elif os.environ.get("CORE_AGENT_SCHEMA")=="core.agent.v2" and sys.argv[-2:-1] == ["--rules"]:
             text=text.replace('public.v1','public.v2')
         elif os.environ.get("CORE_AGENT_SCHEMA")=="core.agent.v3":
             text=text.replace('public.v1','public.v3')

@@ -18,14 +18,10 @@ COST = ROOT / "docs/v0.6/cost"
 LOCK = COST / "frozen.json"
 LOCK_SHA = "6b4743f9ba8aecdbd7c2bcc3bdd386fcc7b3fa5719c51ce08e43c55590016edc"
 INPUTS = runpy.run_path(str(COST / "check.py"))["inputs"]
-HOSTS = {
-    "Darwin": ("aarch64-apple-darwin", "c4da3799a89d7e61830fe0f2cc8165dd50beae7c5d94b3b9c7413ae891829da2"),
-    "Linux": ("x86_64-unknown-linux-gnu", "506ff27083e2fa0dbd266935337f6672e85534c3114d6b9e928dd34e2682c1e3"),
-    "Windows": ("x86_64-pc-windows-msvc", "a423b3082c30b35df046e9c9816e21630d555d10085a51e608fe5a49a9789248"),
-}
+from published import HOSTS
 HOST, RELEASE = HOSTS[platform.system()]
 EXE = "cargo-core.exe" if os.name == "nt" else "cargo-core"
-RULE = "v0.6"
+RULE = "v0.8"
 OFF = dict(metadata=3, tools=3, cli=1, check=1)
 SELECT = dict(rules=RULE, target=None, package=None, features=[], profile="dev")
 
@@ -65,7 +61,7 @@ def fixture(name, case):
     require(clean.count(old) == 1, "edit count")
     changed = clean.replace(old, new)
     require(hashlib.sha256(changed).hexdigest() == case["edited_sha256"], "edit hash")
-    return files, changed
+    return INPUTS(name), changed
 
 
 def preflight():
@@ -76,6 +72,10 @@ def preflight():
         fixture(name, case)
     for key, expected in pins["sdk"].items():
         require(hashlib.sha256(frozen(key, (ROOT / key).read_bytes())).hexdigest() == expected, "SDK drift")
+    # Run both arms against exactly the same current manifests after checking the archive.
+    pins["sdk"] = {k: sha(ROOT / k) for k in pins["sdk"]}
+    for name, case in pins["cases"].items():
+        case["files"] = {k: hashlib.sha256(raw).hexdigest() for k, raw in INPUTS(name).items()}
     return pins
 
 
@@ -116,10 +116,6 @@ class Site:
                         RUSTUP_HOME=str(toolchain["rustc"].parents[3]))
         if mode != "release":
             self.env.update(CORE_S_REUSE=mode, CORE_S_MEASURE="1")
-        for key in self.sdk:
-            path = base / key
-            if path.name == "Cargo.toml":
-                path.write_bytes(frozen(path, path.read_bytes()))
         self.app = base / "examples" / name
         files, self.changed = fixture(name, self.case)
         self.clean = files["src/lib.rs"]
@@ -257,7 +253,7 @@ class Site:
         require(payload["schema"] == "core.cache.v1" and payload["status"] == "PASS"
                 and payload["snapshot"] == snapshot, "wrong cached generation")
         tools = payload["binding"]["tools"]
-        engine = "0.6.0" if self.binary == RELEASE else "0.8.0"
+        engine = "0.8.0"
         require(tools["binary"] == self.binary and tools["rules"] == RULE and tools["engine"] == engine
                 and tools["select"] == SELECT and tools["host"] == HOST, "tool identity")
         identity = {k: tools[k] for k in ("host", "compiler", "cargo", "cfg", "flags")}

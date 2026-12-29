@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "skills/core-rust/scripts"))
 import agent
 import readonly
 
-RULE = "v0.6"
+RULE = "v0.8"
 NAME = "meter::enqueue"
 NAMES = [NAME, "meter::direct", "meter::outer", "meter::emit", "meter::hidden"]
 ACTIVE = False
@@ -145,7 +145,8 @@ def compare(root, cli):
         stripped = encode(dict(agent.decode(POLICY), symbols=[]))
         revoked = dict(key, policy_sha256=digest(stripped), policy_epoch=3)
         request(revoked, query, 0, "DENIED", policy=stripped)
-        request(key, query, 0, "DENIED", rules="v0.5")
+        for invalid in ("v1.0", "v0.1", "v0.2", "v0.3", "v0.4", "v0.5", "v0.6", "v0.7", "v0.9", "unknown"):
+            request(key, query, 0, "DENIED", rules=invalid)
         request(key, query, 0, "DENIED", policy=POLICY + b" ")
         request(key, query + b" ", 0, "DENIED")
         request(key, query, 0, "STALE", live=lambda: dict(key, policy_epoch=2))

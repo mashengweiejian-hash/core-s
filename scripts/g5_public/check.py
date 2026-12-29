@@ -76,7 +76,12 @@ def main():
         if dest:
             save(dest / "public-experience.json", tasks)
         if not args.light:
+            from published import published
+            old, prior = review(published(base), catalog, files, base / "published")
             result, projection = review(cli, catalog, files, base / "cohort")
+            require(prior == projection and old["score"] == result["score"], "published parity")
+            print("G3-RECORD", json.dumps(dict(case="public97", common=result["common96_sha256"],
+                  directories=2, rules=replay.RULE, score=result["score"], digest=result["projection_sha256"])), flush=True)
             check_public(result)
             check_public(json.loads(projection))
             print(json.dumps(result, sort_keys=True), flush=True)

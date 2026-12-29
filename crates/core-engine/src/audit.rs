@@ -235,10 +235,9 @@ fn opaque_tokens(tokens: proc_macro2::TokenStream) -> bool {
     })
 }
 
-pub(super) fn inspect(item: &syn::Item, rules: crate::Rules) -> Inspect {
-    let static_binding = rules.supports_v6();
+pub(super) fn inspect(item: &syn::Item) -> Inspect {
     let mut v = Inspect {
-        allow_literal_asm: rules.supports_v8() && matches!(item, syn::Item::Fn(_)),
+        allow_literal_asm: matches!(item, syn::Item::Fn(_)),
         ..Inspect::default()
     };
     match item {
@@ -247,7 +246,7 @@ pub(super) fn inspect(item: &syn::Item, rules: crate::Rules) -> Inspect {
             v.function_body = true;
             v.visit_block(&f.block);
         }
-        syn::Item::Trait(t) if static_binding => {
+        syn::Item::Trait(t) => {
             v.visit_generics(&t.generics);
             for b in &t.supertraits {
                 v.visit_type_param_bound(b);
@@ -270,7 +269,7 @@ pub(super) fn inspect(item: &syn::Item, rules: crate::Rules) -> Inspect {
             }
             for member in &i.items {
                 if !(matches!(member, syn::ImplItem::Fn(_) | syn::ImplItem::Const(_))
-                    || static_binding && matches!(member, syn::ImplItem::Type(_)))
+                    || matches!(member, syn::ImplItem::Type(_)))
                 {
                     v.unsafe_inventory = true;
                 }

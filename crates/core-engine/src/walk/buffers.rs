@@ -1,7 +1,7 @@
 //! Integer arrays and fixed byte views. We retain lengths, never values
 //! across a write. Variable-width or overloaded operations are not summarized.
 use super::*;
-use syn::{ExprIndex, ExprMethodCall, Lit, RangeLimits};
+use syn::{ExprIndex, ExprMethodCall, RangeLimits};
 
 fn width(ty: &str) -> Option<usize> {
     Some(match ty {
@@ -17,13 +17,6 @@ impl Machine<'_> {
     pub(super) fn fresh_integer(&mut self, ty: &str) -> Val {
         Val::Int(Num::named(ty, &self.s.domain.fresh("read")).unwrap())
     }
-    pub(super) fn byte_repeat(&mut self, f: &Function, r: &syn::ExprRepeat) -> Run {
-        if !matches!(&*r.expr,Expr::Lit(l) if matches!(&l.lit,Lit::Byte(_)|Lit::Int(_))) {
-            return unknown(r.span(), "ARRAY_ELEMENT");
-        }
-        let size = self.fixed(f, &r.len)?;
-        Ok(Val::Bytes(size))
-    }
     pub(super) fn fixed(&mut self, f: &Function, e: &Expr) -> Run<usize> {
         if let Val::Int(n) = self.eval(f, e)? {
             let n = n.narrowed(&self.s);
@@ -35,7 +28,7 @@ impl Machine<'_> {
     }
     pub(super) fn borrow_view(&mut self, f: &Function, e: &Expr) -> Run {
         let expr = e;
-        if self.program.rules.supports_v6() {
+        {
             if let Expr::Index(i) = e {
                 if let Some(v) = self.sequence_place(&i.expr) {
                     if let Some(slice) = self.nested_slice(f, &v, i)? {

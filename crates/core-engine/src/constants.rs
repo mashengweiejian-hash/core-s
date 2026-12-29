@@ -33,7 +33,7 @@ fn include(root: &Path, file: &Path, c: &ItemConst) -> Option<PathBuf> {
     (meta.is_file() && meta.len() <= 1_048_576).then_some(out)
 }
 
-/// Extra source identities for v0.5. The caller also enforces target exclusion.
+/// Extra source identities for the proof. The caller also enforces target exclusion.
 pub fn text_inputs(root: &Path, path: &Path, source: &str) -> BTreeSet<PathBuf> {
     struct Inputs<'a>(&'a Path, &'a Path, BTreeSet<PathBuf>);
     impl<'a> Visit<'a> for Inputs<'_> {

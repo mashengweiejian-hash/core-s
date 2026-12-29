@@ -38,9 +38,9 @@ def prepare(base, cli, catalog, archive):
             and json.loads((app / ".cargo_vcs_info.json").read_bytes())["git"]["sha1"] == meta["revision"],
             "unexpected public project identity")
     selected = m0.selection(app, meta)
-    m0.patch(app, m0.inputs(app), catalog["policy"]["addition"], {})
+    m0.patch(app, m0.inputs(app), replay.addition(catalog["policy"]), {})
     m0.execute(["cargo", "generate-lockfile", "--offline"], app, env, base / "lock")
-    require(sha(app / "Cargo.lock") == meta["marked_lock"], "SDK lock mismatch")
+    require(replay.original_lock(app / "Cargo.lock") == meta["marked_lock"], "SDK lock mismatch")
     return app, env, selected
 
 
@@ -92,7 +92,7 @@ def inspect(client, src, version, text, event, expected, caller):
              else "no successful standalone proof")
     value = hover["contents"]["value"]
     assert hover["range"] == start and value.startswith(root + "\n")
-    assert "no_panic" in value and f"Evidence: L1 {evidence} (v0.6)\nScope: {scope}" in value
+    assert "no_panic" in value and f"Evidence: L1 {evidence} (v0.8)\nScope: {scope}" in value
 
     # Select the actual finding (or the proven declaration), not a supplied symbol.
     del args["symbol"]
@@ -124,7 +124,7 @@ def run(cli, catalog, archive):
         lines = before[SOURCE].splitlines(keepends=True)
         version = 1
         with lsp.editor(base, env, app) as client:
-            # The public cohort is a historical v0.6 control.
+            # The public cohort is a historical v0.8 control.
             client.authorize(app, True, rules=replay.RULE)
             client.open(src, version)
             last = client.expect(app, "STALE")
@@ -158,5 +158,5 @@ def run(cli, catalog, archive):
                                         inspect_ms=ms(t3, t2), total_ms=ms(t3, t0)))
         src.write_bytes(before[SOURCE])
         assert all((app / rel).read_bytes() == data for rel, data in before.items())
-    return dict(project=LIB, archive_sha256=sha(archive), rules="v0.6", encoding="utf-16",
+    return dict(project=LIB, archive_sha256=sha(archive), rules="v0.8", encoding="utf-16",
                 source=SOURCE.as_posix(), tasks=len(TASKS), saves=len(records), events=records)

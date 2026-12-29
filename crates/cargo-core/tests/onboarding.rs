@@ -120,7 +120,7 @@ fn no_build_no_config_execution_no_writes() {
     assert!(!preview["patch"].as_str().unwrap().contains("trust"));
     let term = r
         .cli()
-        .args(["doctor", "--rules", "v0.5"])
+        .args(["doctor", "--rules", "v0.8"])
         .output()
         .unwrap();
     assert!(term.status.success());
@@ -201,7 +201,7 @@ fn matching_sdk_contents_in_another_directory_do_not_rebind() {
     let before = snap(&r.1);
     let out = r
         .cli()
-        .args(["init", "--apply", "--rules", "v0.5", "--json", "--sdk"])
+        .args(["init", "--apply", "--rules", "v0.8", "--json", "--sdk"])
         .arg(other.1.join("core-contracts"))
         .output()
         .unwrap();
@@ -284,14 +284,14 @@ fn version_and_command_scoping() {
             "init",
             "--apply",
             "--rules",
-            "v0.5",
+            "v0.8",
             "--schema",
             "core.agent.v2",
         ],
-        &["doctor", "--rules", "v0.5", "--apply"],
-        &["check", "--rules", "v0.5", "--apply"],
-        &["init", "--rules", "v0.5", "--advisory"],
-        &["init", "--rules", "v0.5", "--expect", "x"],
+        &["doctor", "--rules", "v0.8", "--apply"],
+        &["check", "--rules", "v0.8", "--apply"],
+        &["init", "--rules", "v0.8", "--advisory"],
+        &["init", "--rules", "v0.8", "--expect", "x"],
     ] {
         assert_eq!(
             r.cli()
@@ -321,17 +321,6 @@ pub fn plain() {}
 "#,
     )
     .unwrap();
-    let v = r.run("doctor", &["--rules", "v0.5"], 0);
-    assert_eq!(v["annotated"], 1);
-    assert_eq!(v["candidates"], 1);
-    assert_eq!(v["recommendation"]["symbol"], "sample::plain");
-    assert!(v["blockers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|r| r == "UNPROVEN_HEAP_DROP"));
-
-    // v0.6 recognizes the const function and the standard String destructor.
     let current = r.run("doctor", &[], 0);
     assert_eq!(current, r.run("doctor", &["--rules", "v0.8"], 0));
     assert_eq!(current["annotated"], 1);
@@ -383,7 +372,7 @@ fn sdk_must_match_both_reviewed_sources() {
         .args([
             "init",
             "--rules",
-            "v0.5",
+            "v0.8",
             "--apply",
             "--sdk",
             "core-contracts",
@@ -450,23 +439,19 @@ fn local_proc_macros_and_toolchain_are_inventory_only() {
 fn default_inherits_the_prior_sdk_and_survey_but_not_plan_authority() {
     let r = repo();
     let before = snap(&r.1);
-    let previous = r.run("init", &["--rules", "v0.5"], 0);
     let current = r.run("init", &[], 0);
-    let prior = r.run("init", &["--rules", "v0.6"], 0);
+    let prior = r.run("init", &["--rules", "v1.0"], 0);
     assert_eq!(current, r.run("init", &["--rules", "v0.8"], 0));
-    assert_eq!(prior["rules"], "v0.6");
+    assert_eq!(prior["rules"], "v1.0");
     assert_eq!(current["rules"], "v0.8");
-    assert_eq!(current["patch"], previous["patch"]);
-    assert_eq!(current["recommendation"], previous["recommendation"]);
-    let doctor = r.run("doctor", &["--rules", "v0.6"], 0);
-    assert_eq!(doctor["rules"], "v0.6");
-    assert_eq!(doctor["inventory"], previous["inventory"]);
-    let v5 = previous["plan_sha256"].as_str().unwrap();
+    let doctor = r.run("doctor", &["--rules", "v1.0"], 0);
+    assert_eq!(doctor["rules"], "v1.0");
+    assert_eq!(doctor["inventory"], current["inventory"]);
     let v8 = current["plan_sha256"].as_str().unwrap();
-    let v6 = prior["plan_sha256"].as_str().unwrap();
-    assert_ne!(v5, v6);
-    assert_ne!(v6, v8);
-    for (version, token) in [("v0.5", v6), ("v0.6", v5), ("v0.8", v6), ("v0.6", v8)] {
+    let next_plan = prior["plan_sha256"].as_str().unwrap();
+
+    assert_ne!(next_plan, v8);
+    for (version, token) in [("v0.8", next_plan), ("v1.0", v8)] {
         let stale = r.run(
             "init",
             &["--rules", version, "--apply", "--expect", token],
@@ -475,15 +460,19 @@ fn default_inherits_the_prior_sdk_and_survey_but_not_plan_authority() {
         assert_eq!(stale["blockers"][0], "STALE_PLAN");
     }
     assert_eq!(snap(&r.1), before);
-    let applied = r.run("init", &["--rules", "v0.6", "--apply", "--expect", v6], 0);
+    let applied = r.run(
+        "init",
+        &["--rules", "v1.0", "--apply", "--expect", next_plan],
+        0,
+    );
     assert_eq!(applied["status"], "APPLIED");
     assert_eq!(r.run("init", &["--apply"], 0)["status"], "UNCHANGED");
 }
 
 #[test]
-fn invalid_diff_still_names_the_negotiated_rule() {
+fn invalid_diff_has_no_negotiated_rule() {
     let r = repo();
-    for rule in ["v0.5", "v0.6", "v0.8"] {
+    for rule in ["v0.8", "v1.0"] {
         let out = r
             .cli()
             .args(["diff", "--rules", rule, "--json"])
@@ -491,7 +480,7 @@ fn invalid_diff_still_names_the_negotiated_rule() {
             .unwrap();
         assert_eq!(out.status.code(), Some(3));
         let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(doc["rules"], rule);
+        assert!(doc.get("rules").is_none());
         assert_eq!(doc["incomplete"][0], "DIFF_ARGUMENT");
     }
 }

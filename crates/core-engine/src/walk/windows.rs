@@ -138,12 +138,10 @@ impl Machine<'_> {
     }
 
     pub(super) fn window_panic(&self, m: &syn::Macro) -> bool {
-        self.program.rules.supports_v3()
-            && self
-                .s
-                .locals
-                .last()
-                .is_some_and(|(_, v)| matches!(v, Val::Slice(_, Kind::Window(_))))
+        self.s
+            .locals
+            .last()
+            .is_some_and(|(_, v)| matches!(v, Val::Slice(_, Kind::Window(_))))
             && literal_panic(m)
     }
 

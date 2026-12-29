@@ -112,7 +112,6 @@ impl Editor {
         // Only the reply to this server's outstanding, one-shot root challenge.
         if fields(v, &["jsonrpc", "id", "result"])
             && (v["result"] == json!({"uri":folder.uri,"trusted":true})
-                || v["result"] == json!({"uri":folder.uri,"trusted":true,"rules":"v0.6"})
                 || v["result"] == json!({"uri":folder.uri,"trusted":true,"rules":"v0.8"})
                 || (fields(
                     &v["result"],
@@ -179,7 +178,7 @@ impl Editor {
         self.peer.reply(id,Ok(json!({"capabilities":{
             "positionEncoding":encoding,"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":true}},
             "hoverProvider":true,"workspace":{"workspaceFolders":{"supported":true,"changeNotifications":true}},
-            "experimental":{"core":{"revision":true,"receipts":"core.agent.v3","rules":["v0.6","v0.8","v1.0"],"targets":["aarch64-unknown-none","x86_64-unknown-none","aarch64-unknown-none-softfloat"],"library":true,"trust":"core/requestTrust","status":"core/status","witness":"core/witness","impact":"core/impact"}}
+            "experimental":{"core":{"revision":true,"receipts":"core.agent.v3","rules":["v0.8","v1.0"],"targets":["aarch64-unknown-none","x86_64-unknown-none","aarch64-unknown-none-softfloat"],"library":true,"trust":"core/requestTrust","status":"core/status","witness":"core/witness","impact":"core/impact"}}
         },"serverInfo":{"name":"Core S","version":env!("CARGO_PKG_VERSION")}})))
     }
 

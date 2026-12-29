@@ -6,7 +6,7 @@ use syn::{FnArg, Pat};
 
 fn error_ty(index: &Index, f: &Function, t: &Type) -> Option<String> {
     let Type::Path(p) = t else { return None };
-    if index.rules.supports_v3() && plain_sum(index, f, &p.path, "Option").is_some() {
+    if plain_sum(index, f, &p.path, "Option").is_some() {
         return Some("::Option".into());
     }
     let args = plain_sum(index, f, &p.path, "Result")?;
@@ -94,8 +94,7 @@ impl Machine<'_> {
     // Read only the result type here. The normal evaluator must still
     // execute eager producers and must only call lazy producers on None.
     fn produced_error(&self, f: &Function, p: &syn::ExprPath, argc: usize) -> Option<String> {
-        if !self.program.rules.supports_v6()
-            || p.qself.is_some()
+        if p.qself.is_some()
             || p.path
                 .get_ident()
                 .is_some_and(|k| self.local(&k.to_string()).is_some())
@@ -154,7 +153,7 @@ impl Machine<'_> {
                     .get_ident()
                     .is_some_and(|k| self.local(&k.to_string()).is_some())
                 {
-                    if self.program.rules.supports_v6() {
+                    {
                         let slot = self.slot(e)?;
                         match &self.s.locals[slot].1 {
                             Val::Data(i) if !self.movable(&self.s.locals[slot].1) => {
@@ -181,7 +180,7 @@ impl Machine<'_> {
         if dest == "::Option" {
             return Some(Conversion::Identity);
         }
-        let modern = self.program.rules.supports_v3();
+
         let source = match operand {
             Expr::Path(p) => error_ty(self.program, f, self.parameter(f, p)?),
             Expr::Call(c) => {
@@ -190,7 +189,7 @@ impl Machine<'_> {
                 output(self.program, self.program.functions.get(&id)?)
             }
             Expr::Paren(p) => return self.propagation(f, &p.expr),
-            Expr::MethodCall(m) if modern && m.turbofish.is_none() && m.args.len() == 1 => {
+            Expr::MethodCall(m) if m.turbofish.is_none() && m.args.len() == 1 => {
                 let arg = &m.args[0];
                 if m.method == "ok_or" {
                     self.error_value(f, arg, &dest)
@@ -210,13 +209,9 @@ impl Machine<'_> {
             }
             _ => None,
         }?;
-        // Only the v0.6 checked integer injection may widen a pre-built
+        // Only the checked integer injection may widen a pre-built
         // Result. The source payload is validated on the Err branch.
-        if source != dest
-            && (!modern || (!self.program.rules.supports_v6() && matches!(operand, Expr::Path(_))))
-        {
-            return None;
-        }
+
         conversion(&source, &dest)
     }
 }

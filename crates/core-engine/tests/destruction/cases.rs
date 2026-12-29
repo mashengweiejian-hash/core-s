@@ -47,8 +47,8 @@ fn layout_and_implicit_calls_revoke_and_restore_proofs() {
         let mut original = None;
         for (input, expected) in [(SOURCE, 0), (edited.as_str(), edited_rc), (SOURCE, 0)] {
             fs::write(dir.join("input.rs"), input).unwrap();
-            let (warm, rc, report) = suite.evaluate(&dir, Rules::V06, &prior);
-            let (cold, cold_rc, independent) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+            let (warm, rc, report) = suite.evaluate(&dir, Rules::V08, &prior);
+            let (cold, cold_rc, independent) = suite.evaluate(&dir, Rules::V08, &Value::Null);
             assert_eq!(rc, expected, "{from} -> {to}: {report}");
             assert_eq!(rc, cold_rc);
             assert_eq!(report, independent);
@@ -75,7 +75,7 @@ fn layout_and_implicit_calls_revoke_and_restore_proofs() {
                     assert_eq!(*calls, json!([]));
                     assert!(symbols.get("sample::Seal::<Drop>").is_none());
                 }
-                let (unchanged, code, doc) = suite.evaluate(&dir, Rules::V06, &warm.database);
+                let (unchanged, code, doc) = suite.evaluate(&dir, Rules::V08, &warm.database);
                 assert_eq!(code, 0);
                 assert_eq!(doc, independent);
                 assert_eq!(unchanged.database, cold.database);
@@ -91,28 +91,6 @@ fn layout_and_implicit_calls_revoke_and_restore_proofs() {
             }
             prior = warm.database;
         }
-    }
-}
-
-#[test]
-fn destructor_analysis_stays_opt_in() {
-    let dir = fixtures();
-    let suite = Suite::read(&dir);
-    for id in [
-        "drop/heap",
-        "drop/inactive",
-        "moves/wild-place",
-        "overwrite/safe",
-    ] {
-        let case = dir.join(id);
-        let (new, rc, report) = suite.evaluate(&case, Rules::V06, &Value::Null);
-        assert_eq!(rc, 0, "{id}: {report}");
-        let (old, rc, doc) = suite.evaluate(&case, Rules::V05, &new.database);
-        let (clean, code, cold) = suite.evaluate(&case, Rules::V05, &Value::Null);
-        assert_ne!(rc, 0, "{id}: {doc}");
-        assert_eq!((rc, doc), (code, cold));
-        assert_eq!(old.database, clean.database);
-        assert_eq!(old.stats["reused"], json!({}));
     }
 }
 
@@ -166,7 +144,7 @@ fn initialized_values_and_obligations_in_drop() {
     let dir = copy.0.join("moves/reverse");
     let evaluate = |input: &str, rc: u8, code: &str, owner: &str| {
         fs::write(dir.join("input.rs"), input).unwrap();
-        let (_, actual, doc) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+        let (_, actual, doc) = suite.evaluate(&dir, Rules::V08, &Value::Null);
         assert_eq!(actual, rc, "{input}: {doc}");
         if rc != 0 {
             let issue = &doc["diagnostics"][0];
@@ -246,7 +224,7 @@ fn short_circuit_argument_and_guard_drop_scopes() {
     let dir = copy.0.join("moves/reverse");
     for (body, events) in ORDERINGS {
         fs::write(dir.join("input.rs"), order_source(body)).unwrap();
-        let (_, rc, doc) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+        let (_, rc, doc) = suite.evaluate(&dir, Rules::V08, &Value::Null);
         let d = &doc["diagnostics"][0];
         if events == ["Guard"] {
             assert_eq!(rc, 2, "{body}: {doc}");

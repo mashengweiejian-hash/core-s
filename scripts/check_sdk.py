@@ -45,18 +45,17 @@ def previous_sdks():
                 require(b'0.8.0"' in raw, "version fixture")
                 path.write_bytes(raw.replace(b'0.8.0"', version.encode() + b'"'))
             t.cargo("check", "--workspace", "--frozen")
-            for rules in ("v0.2", "v0.3", "v0.4", "v0.5", "v0.6", "v0.8"):
-                require(t.core("check", "--rules", rules)["status"] == "PASS", version)
-            print("Prior SDK pair accepted", version, flush=True)
+            require(t.core("check", "--rules", "v0.8")["status"] == "PASS", version)
+            refused = t.core("check", "--rules", "v1.0", rc=2)
+            require(refused["status"] == "UNKNOWN" and any(
+                    d["reason"] == "SDK_VERSION" for d in refused["diagnostics"]), version)
+            print("Prior SDK accepted only for frozen rules", version, flush=True)
 
 
 def check():
     with tempfile.TemporaryDirectory(prefix="sdk-test-") as tmp:
         parent = Path(tmp).resolve()
         t = Trial(parent, "starter")
-        # entry was introduced in v0.2. Compare rule sets on the same v0.1-compatible source.
-        require(t.core("check", "--rules", "v0.1", rc=2)["diagnostics"][0]["reason"]
-                == "UNSUPPORTED_ATTRIBUTE", "legacy entry")
         common = t.original.replace("#[core_contracts::entry(use_units)]\n", "")
         t.src.write_text(common)
         current = t.core("check")
@@ -75,7 +74,7 @@ def check():
             slot.rmdir()
         else:
             slot.unlink()
-        legacy = t.core("check", "--rules", "v0.1")
+        legacy = t.core("check", "--rules", "v1.0")
         require(current["snapshot"] != legacy["snapshot"], "rule versions shared a snapshot")
         stale = t.core("query", t.symbol, "--snapshot", legacy["snapshot"], rc=2)
         require(stale["status"] == "STALE" and "result" not in stale, "stale proof returned")
@@ -99,8 +98,8 @@ def check():
             t.src.write_text(common + "\n#[core_contracts::contract(no_alloc, no_panic)]\n"
                              + f"pub fn extra(n: {signature}) {{ {expression} }}\n")
             require(t.core("check")["status"] == "PASS", "default regression")
-            require(t.core("check", "--rules", "v0.2")["status"] == "PASS", "v0.2 regression")
-            require(t.core("check", "--rules", "v0.1", rc=2)["status"] == "UNKNOWN", "v0.1 drift")
+            require(t.core("check", "--rules", "v0.8")["status"] == "PASS", "explicit regression")
+            require(t.core("check", "--rules", "v1.0")["status"] == "PASS", "explicit opt-in")
         # A changed snapshot must force native recompilation even with the same size and mtime.
         t.src.write_text(common)
         t.core("check")

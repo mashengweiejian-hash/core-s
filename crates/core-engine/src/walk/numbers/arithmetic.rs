@@ -100,16 +100,14 @@ impl Machine<'_> {
         if !width_ok(&a) || !width_ok(&b) {
             return unknown(at, "INTEGER_WIDTH");
         }
-        if self.program.rules.supports_v6() {
-            match op {
-                BinOp::Shl(_) | BinOp::Shr(_) => {
-                    return self.bit_shift(&a, &b, matches!(op, BinOp::Shl(_)), at)
-                }
-                BinOp::BitAnd(_) | BinOp::BitOr(_) | BinOp::BitXor(_) => {
-                    return self.bit_operation(&a, &b, op, at)
-                }
-                _ => {}
+        match op {
+            BinOp::Shl(_) | BinOp::Shr(_) => {
+                return self.bit_shift(&a, &b, matches!(op, BinOp::Shl(_)), at)
             }
+            BinOp::BitAnd(_) | BinOp::BitOr(_) | BinOp::BitXor(_) => {
+                return self.bit_operation(&a, &b, op, at)
+            }
+            _ => {}
         }
         let Some(bounds @ (min, max)) = a.bounds.or(b.bounds) else {
             return unknown(at, "UNTYPED_ARITHMETIC");
@@ -125,11 +123,7 @@ impl Machine<'_> {
         if a.exact() && matches!(op, BinOp::Add(_)) {
             return self.shift(&b, a.low, bounds, Mode::Plain, at);
         }
-        if self.program.rules.supports_v3()
-            && a.symbolic()
-            && b.symbolic()
-            && matches!(op, BinOp::Add(_) | BinOp::Sub(_))
-        {
+        if a.symbolic() && b.symbolic() && matches!(op, BinOp::Add(_) | BinOp::Sub(_)) {
             return self.dynamic(&a, &b, matches!(op, BinOp::Sub(_)), Mode::Plain, at);
         }
         let (low, high) = match op {
@@ -234,9 +228,7 @@ impl Machine<'_> {
         if !sub && n.exact() {
             return self.shift(&b, n.low, bounds, mode, at);
         }
-        if self.program.rules.supports_v3() {
-            return self.dynamic(&n, &b, sub, mode, at);
-        }
+        return self.dynamic(&n, &b, sub, mode, at);
         if mode == Mode::Checked {
             return unknown(at, "NON_CONSTANT_OFFSET");
         }

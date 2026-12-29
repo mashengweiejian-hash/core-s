@@ -147,6 +147,10 @@ def measure(trial, target, group, key, src, expected, reason=None):
     p = subprocess.run(cmd, cwd=trial.app, env=trial.env, capture_output=True, timeout=180)
     assert not p.stderr and p.stdout, (key, p.returncode)
     doc = json.loads(p.stdout)
+    from check_semantics import facts as outcome
+    ref = subprocess.run([trial.reference, *cmd[1:]], cwd=trial.app, env=trial.env,
+                         capture_output=True, timeout=180)
+    assert not ref.stderr and outcome(ref, json.loads(ref.stdout)) == outcome(p, doc), (target, key)
     issues = [d for d in doc["diagnostics"] if d["severity"] != "warning"]
     facts = [(d["reason"], d["code"]) for d in issues]
     assert doc["status"] in STATES, (key, doc["status"], facts)
@@ -193,7 +197,7 @@ def score(trial, roots, target):
         if measure(trial, target, "control", key, src, expected) != expected:
             errors.append(key)
     assert not errors and counts == {"V": 27, "F": 5, "U": 8}, (errors, counts)
-    emit("score", target=target or "host", counts=counts, denominator=40, decided=counts["V"] + counts["F"],
+    emit("score", target=target or "host", counts=counts, denominator=40, official=40, decided=counts["V"] + counts["F"],
          controls=len(pairs), corpus=ORIGINAL, profile="dev", overflow_checks=True)
 
 
@@ -201,7 +205,9 @@ def main(mode):
     assert __debug__ and os.environ.get("CARGO_NET_OFFLINE") == "true"
     roots = corpus()
     with tempfile.TemporaryDirectory() as temp:
+        from published import published
         trial = Trial(Path(temp).resolve())
+        trial.reference = published(Path(temp).resolve())
         assert not any(k.startswith("CARGO_PROFILE_") for k in trial.env)
         assert "[profile." not in trial.manifest.read_text()
         for target in TARGETS.values() if mode == "all" else [TARGETS[mode]]:

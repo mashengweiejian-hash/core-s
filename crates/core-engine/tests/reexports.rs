@@ -46,7 +46,7 @@ fn run(src: &str, dependency: Option<&str>, rule: Rules, prior: &Value) -> (u8, 
 }
 
 #[test]
-fn type_in_signature_follows_defining_scope_only_under_v06() {
+fn type_in_signature_follows_defining_scope() {
     let src = "mod inner { type Word=u8; pub type Error=Word; }
                pub use inner::Error;
                mod child {
@@ -54,10 +54,7 @@ fn type_in_signature_follows_defining_scope_only_under_v06() {
                    #[core_contracts::contract(no_panic)]
                    pub fn run(n:Error)->bool {n>0}
                }";
-    let (exit, event, _) = run(src, None, Rules::V05, &Value::Null);
-    assert_eq!(exit, 2, "{event}");
-    assert_eq!(event["diagnostics"][0]["reason"], "UNMODELED_REEXPORT");
-    let (exit, event, _) = run(src, None, Rules::V06, &Value::Null);
+    let (exit, event, _) = run(src, None, Rules::V08, &Value::Null);
     assert_eq!(exit, 0, "{event}");
 }
 
@@ -67,10 +64,10 @@ fn exported_layout_requires_a_known_element_destructor() {
                pub use inner::Error;
                #[core_contracts::contract(no_panic)]
                pub fn inspect(_value:Error) {}";
-    let (exit, event, safe) = run(src, None, Rules::V06, &Value::Null);
+    let (exit, event, safe) = run(src, None, Rules::V08, &Value::Null);
     assert_eq!(exit, 0, "{event}");
     let changed = src.replace("Vec<u8>", "Vec<std::fs::File>");
-    let (exit, event, _) = run(&changed, None, Rules::V06, &safe.database);
+    let (exit, event, _) = run(&changed, None, Rules::V08, &safe.database);
     assert_eq!(exit, 2, "{event}");
     assert_eq!(event["diagnostics"][0]["reason"], "UNPROVEN_HEAP_DROP");
 }
@@ -82,19 +79,19 @@ fn module_forwarding_and_package_rename_do_not_expose_hidden_names() {
     let src = "pub use wire::public::{read as get};
                #[core_contracts::contract(no_panic)]
                pub fn run(n:u8)->u8{get(n)}";
-    let (exit, event, pass) = run(src, Some(lib), Rules::V06, &Value::Null);
+    let (exit, event, pass) = run(src, Some(lib), Rules::V08, &Value::Null);
     assert_eq!(exit, 0, "{event}");
     assert_eq!(
         pass.database["symbols"]["app::run"]["calls"],
         json!(["provider::inner::api::read"])
     );
     let missing = lib.replace("#[core_contracts::contract(no_panic)]", "");
-    let (exit, event, _) = run(src, Some(&missing), Rules::V06, &pass.database);
+    let (exit, event, _) = run(src, Some(&missing), Rules::V08, &pass.database);
     assert_eq!(exit, 2, "{event}");
     assert_eq!(event["diagnostics"][0]["reason"], "MISSING_CONTRACT");
     for wrong in ["wire::inner::api", "provider::public", "other::public"] {
         let src = src.replace("wire::public", wrong);
-        let (exit, event, _) = run(&src, Some(lib), Rules::V06, &pass.database);
+        let (exit, event, _) = run(&src, Some(lib), Rules::V08, &pass.database);
         assert_eq!(exit, 2, "{event}");
     }
 }
@@ -121,7 +118,7 @@ fn invalid_exports_never_certify_an_unrelated_root() {
     ];
     for (decl, reason) in declarations {
         let src = format!("{decl} #[core_contracts::contract(no_panic)] pub fn run(){{}}");
-        let (exit, event, result) = run(&src, None, Rules::V06, &Value::Null);
+        let (exit, event, result) = run(&src, None, Rules::V08, &Value::Null);
         assert_eq!(exit, 2, "{event}");
         assert_eq!(event["diagnostics"][0]["reason"], reason, "{event}");
         assert!(result.database.is_null());
@@ -139,8 +136,8 @@ fn changing_one_forwarding_edge_revokes_the_prior_proof() {
     let mut prior = Value::Null;
     for (edge, exit) in [("left", 0), ("right", 1), ("left", 0)] {
         let source = src.replace("super::left", &format!("super::{edge}"));
-        let (rc, event, warm) = run(&source, None, Rules::V06, &prior);
-        let (cold_rc, cold_event, cold) = run(&source, None, Rules::V06, &Value::Null);
+        let (rc, event, warm) = run(&source, None, Rules::V08, &prior);
+        let (cold_rc, cold_event, cold) = run(&source, None, Rules::V08, &Value::Null);
         assert_eq!(rc, exit, "{event}");
         assert_eq!((rc, &event), (cold_rc, &cold_event));
         assert_eq!(warm.database, cold.database);
@@ -182,7 +179,7 @@ fn private_import_chains_do_not_hide_drop_or_deref() {
     ] {
         let source =
             format!("{src} #[core_contracts::contract(no_panic)] pub fn inspect(_x:Ticket) {{}}");
-        let (rc, event, _) = run(&source, None, Rules::V06, &Value::Null);
+        let (rc, event, _) = run(&source, None, Rules::V08, &Value::Null);
         assert_eq!(rc, expected, "{event}");
         assert_eq!(event["diagnostics"][0]["reason"], why, "{event}");
         if expected == 1 {
@@ -207,8 +204,8 @@ fn changing_imports_in_a_function_only_module_revokes_dispatch() {
     let mut prior = Value::Null;
     for (name, code) in [("A", 0), ("B", 1), ("A", 0)] {
         let input = src.replace("use super::A;", &format!("use super::{name};"));
-        let (rc, event, hot) = run(&input, None, Rules::V06, &prior);
-        let (cold_rc, cold_event, cold) = run(&input, None, Rules::V06, &Value::Null);
+        let (rc, event, hot) = run(&input, None, Rules::V08, &prior);
+        let (cold_rc, cold_event, cold) = run(&input, None, Rules::V08, &Value::Null);
         assert_eq!(rc, code, "{event}");
         assert_eq!((rc, event), (cold_rc, cold_event));
         assert_eq!(hot.database, cold.database);
@@ -228,7 +225,7 @@ fn hidden_candidates_cannot_select_a_harmless_mutable_inherent_method() {
         let src=format!("pub struct Row; {extra} impl Row {{fn hit(&mut self){{}}}}
             #[core_contracts::contract(no_panic)] pub fn run(mut r:Row) {{r.hit();}}");
         let src=if extra.contains("Iterator") {src.replace("hit","count")}else{src};
-        let (rc,doc,_)=run(&src,None,Rules::V06,&Value::Null);
+        let (rc,doc,_)=run(&src,None,Rules::V08,&Value::Null);
         assert_eq!(rc,2,"{doc}");
         assert_eq!(doc["diagnostics"][0]["reason"],why,"{doc}");
     }
@@ -242,7 +239,7 @@ fn qualified_static_and_mismatched_signature() {
         #[core_contracts::contract(no_panic)] pub fn run(){<Sensor as Guard>::check(1);}";
     for (ty, code, why) in [("u8", 1, "EXPLICIT_PANIC"), ("u16", 2, "TRAIT_SIGNATURE")] {
         let input = src.replace("y:u8", &format!("y:{ty}"));
-        let (rc, doc, _) = run(&input, None, Rules::V06, &Value::Null);
+        let (rc, doc, _) = run(&input, None, Rules::V08, &Value::Null);
         assert_eq!(rc, code, "{doc}");
         assert_eq!(doc["diagnostics"][0]["reason"], why);
     }
@@ -263,7 +260,7 @@ fn concrete_mutation_is_visible_after_return_and_explicit_type_must_match() {
         ("Other", 2, "GENERIC_ARGUMENT"),
     ] {
         let input = src.replace("::<Row>", &format!("::<{chosen}>"));
-        let (actual, doc, _) = run(&input, None, Rules::V06, &Value::Null);
+        let (actual, doc, _) = run(&input, None, Rules::V08, &Value::Null);
         assert_eq!(actual, rc, "{doc}");
         assert_eq!(doc["diagnostics"][0]["reason"], why, "{doc}");
     }
@@ -278,7 +275,7 @@ fn borrowing_a_local_keeps_writes_visible() {
         #[core_contracts::contract(no_panic)] pub fn run(){
             let mut r=Row{value:0}; emit(&mut r, 2); if r.value == 2 {panic!()}
         }";
-    let (rc, doc, _) = run(src, None, Rules::V06, &Value::Null);
+    let (rc, doc, _) = run(src, None, Rules::V08, &Value::Null);
     assert_eq!(rc, 1, "{doc}");
     assert_eq!(doc["diagnostics"][0]["reason"], "EXPLICIT_PANIC");
 }

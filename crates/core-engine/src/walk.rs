@@ -43,7 +43,7 @@ enum Val {
     Unit,
     Tainted,
     Vector,
-    // Stable owned places, reborrows and versioned projections (v0.6 only).
+    // Stable owned places, reborrows and versioned projections.
     Sequence(usize, bool),
     View(usize, usize),
     Window(usize, usize, Box<(Num, Num)>),
@@ -56,7 +56,7 @@ enum Val {
     // exists only while matching two standard Unicode reads.
     Env(environment::Content),
     EnvPair(Box<[Val; 2]>),
-    // Only v0.6 creates these handles. A loan does not own cleanup.
+    // A loan does not own cleanup.
     Data(usize),
     Loan(usize),
     Inert,
@@ -174,9 +174,9 @@ impl Index {
         let mut evidence = proof::Evidence::default();
         let mut todo = vec![Vec::new()];
         let mut work = 0;
-        let multi = self.rules.supports_v5();
+
         let begin = report.diagnostics.len();
-        let mut first_unknown = None;
+
         let mut nested = false;
         let mut projected = false;
         while let Some(choices) = todo.pop() {
@@ -213,10 +213,8 @@ impl Index {
             }
             match result {
                 Ok(v) => {
-                    if self.rules.supports_v3() {
-                        nested |= m.s.records.iter().any(|r| r.nested());
-                        projected |= m.s.projected;
-                    }
+                    nested |= m.s.records.iter().any(|r| r.nested());
+                    projected |= m.s.projected;
                     evidence.exits.insert(v.label().to_owned());
                     for (arg, state) in m.s.terminals {
                         evidence.terminals.entry(arg).or_default().insert(state);
@@ -239,27 +237,20 @@ impl Index {
                     let mut path = m.s.stack;
                     path.extend(m.s.trace);
                     if code == "UNKNOWN" {
-                        if multi {
-                            report.issue(code, why, root, location, &path);
-                        } else {
-                            first_unknown.get_or_insert((why, location, path));
-                        }
+                        report.issue(code, why, root, location, &path);
                         if work > 16384 {
                             break;
                         }
                     } else {
                         report.issue(code, why, root, location, &path);
-                        if (code == "MUST_EXIT" && self.rules.supports_v2())
+                        if (code == "MUST_EXIT")
                             || (matches!(code, "ALLOC" | "PANIC") && self.replacements.is_some())
                         {
                             report.diagnostics.last_mut().unwrap()["_witness"] =
                                 m.s.witness.unwrap_or_default();
                         }
-                        first_unknown = None;
+
                         // Finish exploring pending branches for the per-root dependency union.
-                        if !multi && self.mixed.is_none() {
-                            break;
-                        }
                     }
                 }
                 Err(Signal::Return(_) | Signal::Break | Signal::Continue) => {
@@ -268,7 +259,7 @@ impl Index {
                 }
             }
         }
-        if multi {
+        {
             // Restarts may encounter the same operation repeatedly. Retain the
             // first witness per site, with confirmed failures before gaps.
             let mut seen = BTreeSet::new();
@@ -283,11 +274,7 @@ impl Index {
             issues.sort_by_key(|d| d["code"] == "UNKNOWN");
             report.diagnostics.append(&mut issues);
         }
-        if nested
-            && !projected
-            && first_unknown.is_none()
-            && !report.diagnostics.iter().any(|d| d["symbol"] == root)
-        {
+        if nested && !projected && !report.diagnostics.iter().any(|d| d["symbol"] == root) {
             report.issue(
                 "UNKNOWN",
                 "RECORD_FIELD",
@@ -296,9 +283,7 @@ impl Index {
                 &[root.to_owned()],
             );
         }
-        if let Some((why, at, path)) = first_unknown {
-            report.issue("UNKNOWN", why, root, at, &path);
-        }
+
         evidence
     }
 }
@@ -348,10 +333,11 @@ impl Machine<'_> {
         // A panic with a live resource and no destructor leaves a concrete
         // unpaid obligation. Do not infer what a custom Drop would do during
         // unwinding. Approximate paths are still demoted by analyze_root.
-        let unpaid = self.s.objects.iter().any(|o| {
-            !o.finished
-                && (!self.program.rules.supports_v6() || !self.program.drops.contains_key(&o.ty))
-        });
+        let unpaid = self
+            .s
+            .objects
+            .iter()
+            .any(|o| !o.finished && (!self.program.drops.contains_key(&o.ty)));
         if self.s.no_panic || unpaid || self.s.guards.iter().any(|t| t.live) {
             return Err(Signal::Stop("PANIC", why, at));
         }

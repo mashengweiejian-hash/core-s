@@ -10,17 +10,12 @@ pub(crate) fn plain_sum<'a>(
     path: &'a syn::Path,
     tag: &str,
 ) -> Option<Vec<&'a Type>> {
-    if index.rules.supports_v3() {
+    {
         let mut base = path.clone();
         base.segments.last_mut()?.arguments = PathArguments::None;
         if index.resolve(&f.module, &base).ok()? != format!("::{tag}") {
             return None;
         }
-    } else if path.segments.len() != 1
-        || path.leading_colon.is_some()
-        || path.segments[0].ident != tag
-    {
-        return None;
     }
     let PathArguments::AngleBracketed(args) = &path.segments.last()?.arguments else {
         return None;
@@ -62,7 +57,7 @@ impl Machine<'_> {
                 ));
             }
         }
-        if self.program.rules.supports_v6() {
+        {
             if let Some(t) = self.program.float_type(&f.module, ty) {
                 return Ok(Val::Float(floats::Float::input(t, key).unwrap()));
             }
@@ -70,7 +65,7 @@ impl Machine<'_> {
                 Type::Reference(r) => (r.elem.as_ref(), true),
                 other => (other, false),
             };
-            if self.program.rules.supports_v8() {
+            {
                 if let Type::Reference(r) = ty {
                     match base {
                         Type::Array(a)
@@ -99,7 +94,7 @@ impl Machine<'_> {
             }
             if let Type::Slice(s) = base {
                 if borrowed {
-                    if let Some(kind) = Kind::element(&s.elem, self.program.rules) {
+                    if let Some(kind) = Kind::element(&s.elem) {
                         if matches!(ty, Type::Reference(r) if r.mutability.is_some()) {
                             return self.mutable_slice(kind, key, ty.span());
                         }
@@ -123,8 +118,7 @@ impl Machine<'_> {
                 if let Ok(id) = self.program.resolve(&f.module, &p.path) {
                     if matches!(self.managed(&id), Some((_, None))) {
                         if (matches!(ty, Type::Reference(r) if r.mutability.is_some())
-                            || (self.program.rules.supports_v8()
-                                && borrowed
+                            || (borrowed
                                 && self.program.local.layouts[&id]
                                     .fields
                                     .iter()
@@ -160,7 +154,7 @@ impl Machine<'_> {
                 }
             }
         }
-        if self.program.rules.supports_v5() {
+        {
             let data = match ty {
                 Type::Reference(r) if r.mutability.is_none() => r.elem.as_ref(),
                 other => other,
@@ -178,21 +172,17 @@ impl Machine<'_> {
         match ty {
             Type::Tuple(t) if t.elems.is_empty() => return Ok(Val::Unit),
             Type::Reference(r) if r.mutability.is_some() => {
-                if self.program.rules.supports_v6() && matches!(&*r.elem, Type::TraitObject(_)) {
+                if matches!(&*r.elem, Type::TraitObject(_)) {
                     return unknown(ty.span(), "UNSUPPORTED_SIGNATURE");
                 }
                 return self.record_input(f, &r.elem, key);
             }
             Type::Reference(r) if r.mutability.is_none() => {
-                if self.program.rules.supports_v5()
-                    && matches!(r.elem.as_ref(),Type::Path(p) if p.path.is_ident("str"))
-                {
-                    if self.program.rules.supports_v6() {
-                        return Ok(Val::StrArg(key.into()));
-                    }
+                if matches!(r.elem.as_ref(),Type::Path(p) if p.path.is_ident("str")) {
+                    return Ok(Val::StrArg(key.into()));
                     return Ok(Val::Text(None));
                 }
-                if self.program.rules.supports_v2() {
+                {
                     if let Type::Array(a) = r.elem.as_ref() {
                         if let (Type::Path(t), Expr::Lit(l)) = (&*a.elem, &a.len) {
                             if let syn::Lit::Int(i) = &l.lit {
@@ -212,7 +202,7 @@ impl Machine<'_> {
                     }
                 }
                 if let Type::Slice(s) = r.elem.as_ref() {
-                    if let Some(kind) = Kind::element(&s.elem, self.program.rules) {
+                    if let Some(kind) = Kind::element(&s.elem) {
                         return Ok(Val::Slice(key.into(), kind));
                     }
                 }
@@ -227,9 +217,7 @@ impl Machine<'_> {
                     if let Some(n) = Num::named(&i.to_string(), key) {
                         return Ok(Val::Int(n));
                     }
-                    if self.program.rules.supports_v6()
-                        && matches!(i.to_string().as_str(), "f32" | "f64")
-                    {
+                    if matches!(i.to_string().as_str(), "f32" | "f64") {
                         return unknown(ty.span(), "FLOAT_TYPE");
                     }
                     if matches!(i.to_string().as_str(), "char" | "f32" | "f64") {
@@ -276,26 +264,20 @@ impl Machine<'_> {
         let sig = &f.body.sig;
         let at = sig.ident.span();
         let mut guard = BodyGuard {
-            allow_constants: self.program.rules.supports_v6(),
             ..BodyGuard::default()
         };
-        if guard.allow_constants {
-            guard.visit_signature(sig);
-        }
+        guard.visit_signature(sig);
         guard.visit_block(&f.body.block);
         let instance = self.s.instances.get(id);
         let def = instance.map_or(id, |i| i.definition.as_str());
         if self.program.mixed.is_some() {
             self.s.checked.insert(def.into());
         }
-        if self.program.rules.supports_v5() {
+        {
             if let Some(reason) = self.program.local_guard(f) {
                 self.s.stack.push(id.into());
                 return unknown(at, reason);
             }
-        } else if self.program.mixed.is_some() && crate::inventory::touches_opaque(self.program, f)
-        {
-            return unknown(at, "UNMODELED_TYPE_OR_DROP");
         }
         if !guard.constants.is_disjoint(&guard.bindings) {
             // An unqualified pattern may test a const instead of binding
@@ -337,7 +319,7 @@ impl Machine<'_> {
             // A monomorphic const fn is callable at runtime. Walk its body
             // and exits with exactly the same checks as an ordinary call.
             || (sig.constness.is_some()
-                && (!self.program.rules.supports_v6() || instance.is_some()))
+                && (instance.is_some()))
         {
             return unknown(at, "UNSUPPORTED_SIGNATURE");
         }
@@ -371,16 +353,14 @@ impl Machine<'_> {
                 }
                 FnArg::Receiver(r)
                     if self.program.local.methods.contains_key(id)
-                        && (r.mutability.is_none()
-                            || (self.program.rules.supports_v6() && r.reference.is_some()))
+                        && (r.mutability.is_none() || (r.reference.is_some()))
                         && r.colon_token.is_none() =>
                 {
                     let Some(v) = args.as_ref().and_then(|a| a.first()) else {
                         return unknown(at, "RECEIVER");
                     };
                     if !matches!(v,Val::Plain(name,_) if name==&self.program.local.methods[id])
-                        && !(self.program.rules.supports_v6()
-                            && (r.reference.is_some() || matches!(v, Val::Data(_)))
+                        && !((r.reference.is_some() || matches!(v, Val::Data(_)))
                             && self.receiver_type(v) == Some(&self.program.local.methods[id]))
                     {
                         return unknown(at, "RECEIVER_TYPE");
@@ -388,7 +368,7 @@ impl Machine<'_> {
                     ("self".to_owned(), v.clone())
                 }
                 FnArg::Typed(t) if t.attrs.is_empty() => {
-                    if self.program.rules.supports_v6() {
+                    {
                         if let Pat::TupleStruct(p) = t.pat.as_ref() {
                             if f.contract
                                 .as_ref()
@@ -414,10 +394,8 @@ impl Machine<'_> {
                     let key = p.ident.to_string();
                     let val = if let Some(a) = &args {
                         let mut v = a[i].clone();
-                        if self.program.rules.supports_v6() {
-                            self.check_argument(f, &t.ty, &mut v, t.span())?;
-                        }
-                        if self.program.rules.supports_v5() {
+                        self.check_argument(f, &t.ty, &mut v, t.span())?;
+                        {
                             let expanded = self.program.expand_type(&f.module, &t.ty);
                             if let (Val::Int(n), Type::Path(p)) =
                                 (&v, expanded.as_ref().unwrap_or(&t.ty))
@@ -481,7 +459,7 @@ impl Machine<'_> {
                     .insert(name, self.s.objects[k].state.clone());
             }
         }
-        if root || !self.program.rules.supports_v6() {
+        if root {
             if let Val::Own(k) = out {
                 self.discharge(k, end, "LIVE_RESOURCE_ESCAPE")?;
                 return unknown(end, "RESOURCE_ESCAPE");
@@ -495,15 +473,7 @@ impl Machine<'_> {
         }
         if root {
             self.finish_root(end)?;
-            if self.program.rules.supports_v6() {
-                self.finish_data(&out, end)?;
-            }
-            if self.program.rules == Rules::V02
-                && !self.s.projected
-                && self.s.records.iter().any(|r| r.nested())
-            {
-                return unknown(end, "RECORD_FIELD");
-            }
+            self.finish_data(&out, end)?;
         }
         self.s.stack.pop();
         self.s.owner_floor = floor;
@@ -516,20 +486,18 @@ impl Machine<'_> {
         let Expr::Path(p) = c.func.as_ref() else {
             return unknown(c.span(), "INDIRECT_CALL");
         };
-        if (p.qself.is_some() && !self.program.rules.supports_v6())
-            || !p.attrs.is_empty()
+        if !p.attrs.is_empty()
             || p.path
                 .get_ident()
                 .is_some_and(|i| self.local(&i.to_string()).is_some())
         {
             return unknown(c.span(), "SHADOWED_CALL");
         }
-        if self.program.rules.supports_v8() && p.qself.is_none() {
+        if p.qself.is_none() {
             if let Some(row) = self.program.guard_edge(&f.module, &p.path) {
                 return self.guard_call(f, c, row);
             }
         }
-        // Older rules do not track partially evaluated argument lists.
         let direct = (self.program.replacements.is_some() && self.s.stack.len() == 1)
             .then(|| self.live_call(f, c))
             .flatten();
@@ -546,8 +514,7 @@ impl Machine<'_> {
                 return self.decode_integer(&ty, little, v, c.span());
             }
         }
-        if self.program.rules.supports_v8()
-            && args.len() == 1
+        if args.len() == 1
             && args[0].guard_id().is_some()
             && p.qself.is_none()
             && self.program.resolve(&f.module, &p.path).as_deref() == Ok("::core::mem::forget")
@@ -567,7 +534,7 @@ impl Machine<'_> {
             }
             return result;
         }
-        if self.program.rules.supports_v8() {
+        {
             let mut path = p.path.clone();
             let end = path.segments.last_mut().unwrap();
             let parameters = std::mem::replace(&mut end.arguments, PathArguments::None);
@@ -610,7 +577,7 @@ impl Machine<'_> {
                 _ => (),
             }
         }
-        let constructor = if self.program.rules.supports_v3() {
+        let constructor = {
             match self.program.resolve(&f.module, &p.path).as_deref() {
                 Ok("::Option::Some") => Some("Some"),
                 Ok("::Result::Ok") => Some("Ok"),
@@ -621,10 +588,6 @@ impl Machine<'_> {
                 }
                 _ => None,
             }
-        } else {
-            ["Some", "Ok", "Err"]
-                .into_iter()
-                .find(|name| p.path.is_ident(*name))
         };
         if let Some(tag) = constructor.filter(|_| args.len() == 1) {
             let value = args.pop().unwrap();
@@ -633,7 +596,7 @@ impl Machine<'_> {
             }
             return Ok(Val::sum(tag, value));
         }
-        if self.program.rules.supports_v6() {
+        {
             if let Some((ty, name)) = self.program.float_member(&f.module, &p.path) {
                 let [Val::Float(v), rest @ ..] = &args[..] else {
                     return unknown(c.span(), "FLOAT_TYPE");
@@ -662,7 +625,7 @@ impl Machine<'_> {
         if args.is_empty() && self.program.empty_storage(&f.module, &p.path) {
             return Ok(Val::Vector);
         }
-        if self.program.rules.supports_v5() {
+        {
             if let Some(v) = self.endian_call(&p.path, &args, c.span())? {
                 return Ok(v);
             }
@@ -683,7 +646,7 @@ impl Machine<'_> {
             self.dispose(args.pop().unwrap(), c.span())?;
             return Ok(Val::Unit);
         }
-        let target = self.direct_target(f, c, p)?;
+        let target = self.direct_target(f, p)?;
         if self.managed(&target).is_some() {
             let values = args
                 .into_iter()
@@ -693,9 +656,7 @@ impl Machine<'_> {
             return self.assemble(&target, values, c.span());
         }
         if target == ALLOC {
-            if self.program.rules.supports_v6() {
-                return unknown(c.span(), "BOX_LAYOUT");
-            }
+            return unknown(c.span(), "BOX_LAYOUT");
             self.s.stack.push(target);
             if self.s.no_alloc {
                 return Err(Signal::Stop("ALLOC", "EXPLICIT_HEAP_REQUEST", c.span()));
@@ -721,14 +682,12 @@ impl Machine<'_> {
                 return unknown(c.span(), "MISSING_CONTRACT");
             }
         }
-        if self.program.rules.supports_v3() {
-            Self::check_disjoint(&args, c.span())?;
-        }
+        Self::check_disjoint(&args, c.span())?;
         self.check_site(&target, c.span(), &args)?;
         if self.program.mixed.is_some() {
             self.s.callers.push(location(&f.file, c.span()));
         }
-        let result = if self.program.rules.supports_v6() && !g.body.sig.generics.params.is_empty() {
+        let result = if !g.body.sig.generics.params.is_empty() {
             self.specialize(&target, g, args, c, f)
         } else {
             self.invoke(&target, g, Some(args))
@@ -748,19 +707,16 @@ impl Machine<'_> {
 // Only scalar values, unit and fully indexed fieldless enums can be copied
 // out of a sum. The canonical enum path also anchors identity for `?`.
 pub(super) fn payload(index: &Index, f: &Function, t: &Type) -> Option<String> {
-    let expanded = (index.rules.supports_v6())
-        .then(|| index.expand_type(&f.module, t))
-        .flatten();
+    let expanded = index.expand_type(&f.module, t);
     let t = expanded.as_ref().unwrap_or(t);
     if simple(t) {
         return Some(quote::ToTokens::to_token_stream(t).to_string());
     }
-    if index.rules.supports_v3() {
+    {
         if let Type::Path(p) = t {
             let id = index.resolve(&f.module, &p.path).ok()?;
             if p.qself.is_none()
-                && (index.enums.contains_key(&id)
-                    || (index.rules.supports_v6() && index.local.layouts.contains_key(&id)))
+                && (index.enums.contains_key(&id) || (index.local.layouts.contains_key(&id)))
             {
                 return Some(id);
             }
@@ -777,7 +733,7 @@ fn simple(t: &Type) -> bool {
 #[derive(Default)]
 struct BodyGuard {
     why: Option<&'static str>,
-    allow_constants: bool,
+
     constants: BTreeSet<String>,
     bindings: BTreeSet<String>,
 }
@@ -805,36 +761,30 @@ impl BodyGuard {
 
 impl<'ast> Visit<'ast> for BodyGuard {
     fn visit_ident(&mut self, id: &'ast syn::Ident) {
-        if self.allow_constants && id.to_string().starts_with("r#") {
+        if id.to_string().starts_with("r#") {
             // Raw and plain spellings have one binding in Rust. A raw
             // spelling cannot be used as a distinct proof coordinate.
             self.why = Some("RAW_IDENTIFIER");
         }
     }
     fn visit_macro(&mut self, m: &'ast syn::Macro) {
-        if self.allow_constants {
-            self.macro_tokens(m.tokens.clone());
-        }
+        self.macro_tokens(m.tokens.clone());
         syn::visit::visit_macro(self, m);
     }
     fn visit_attribute(&mut self, _: &'ast syn::Attribute) {
         self.why = Some("BODY_ATTRIBUTE")
     }
     fn visit_pat_ident(&mut self, p: &'ast syn::PatIdent) {
-        if self.allow_constants {
-            self.bindings.insert(p.ident.to_string());
-        }
+        self.bindings.insert(p.ident.to_string());
         syn::visit::visit_pat_ident(self, p);
     }
     fn visit_item(&mut self, item: &'ast syn::Item) {
         if let syn::Item::Const(c) = item {
-            if self.allow_constants {
-                self.constants.insert(c.ident.to_string());
-                // Validate the type and initializer at block entry. Still
-                // reject attributes and unsupported nested declarations.
-                syn::visit::visit_item(self, item);
-                return;
-            }
+            self.constants.insert(c.ident.to_string());
+            // Validate the type and initializer at block entry. Still
+            // reject attributes and unsupported nested declarations.
+            syn::visit::visit_item(self, item);
+            return;
         }
         self.why = Some("BLOCK_ITEM")
     }
@@ -868,14 +818,8 @@ mod tests {
                 features: BTreeSet::new(),
             },
         );
-        for (rules, expected) in [
-            (Rules::V01, source),
-            (Rules::V02, source),
-            (Rules::V03, source),
-            (Rules::V04, source),
-            (Rules::V05, source),
-            (Rules::V06, "std::mem::forget"),
-        ] {
+        for rules in [Rules::V08, Rules::V10] {
+            let expected = "std::mem::forget";
             program.rules = rules;
             let mut machine = Machine {
                 program: &program,

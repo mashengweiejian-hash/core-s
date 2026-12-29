@@ -11,7 +11,7 @@ from check_enqueue import CHAIN, F
 from session_client import Client, RpcError
 from v04.mixed.lab import Lab, ROOT, encode, sha
 
-COST = ROOT / "docs/v0.6/cost"
+COST = ROOT / "docs/v0.8/cost"
 INPUTS = runpy.run_path(str(COST / "check.py"))["inputs"]
 CASES = json.loads((COST / "frozen.json").read_bytes())["cases"]
 LOOKUPS = ("query", "impact")
@@ -64,7 +64,7 @@ def compare_check(client, ws, lab, app, rule, rc, release):
         # Snapshot identity explicitly includes the executable digest.
         assert baseline["snapshot"].startswith("s_")
         assert baseline["snapshot"] != expected["snapshot"]
-        same(baseline, dict(expected, snapshot=baseline["snapshot"]), "v0.6.0")
+        same(baseline, dict(expected, snapshot=baseline["snapshot"]), "v0.8.0")
     return actual, baseline
 
 
@@ -72,11 +72,11 @@ def compare_lookups(client, ws, lab, app, symbol, snapshot, release, baseline):
     for method in LOOKUPS:
         actual = client.lookup(ws, method, symbol)
         assert client.last_exit_code == 0
-        expected = cold(lab, app, "v0.6", 0, method, symbol, "--snapshot", snapshot)
+        expected = cold(lab, app, "v0.8", 0, method, symbol, "--snapshot", snapshot)
         if release:
-            reference = cold(lab, app, "v0.6", 0, method, symbol, "--snapshot", baseline["snapshot"],
+            reference = cold(lab, app, "v0.8", 0, method, symbol, "--snapshot", baseline["snapshot"],
                              binary=release)
-            same(reference, dict(expected, snapshot=baseline["snapshot"]), ("v0.6.0", method))
+            same(reference, dict(expected, snapshot=baseline["snapshot"]), ("v0.8.0", method))
         assert actual["result"]["id"] == symbol
         if method == "query":
             assert actual["result"]["evidence"] == "verified"
@@ -88,12 +88,6 @@ def compare_lookups(client, ws, lab, app, symbol, snapshot, release, baseline):
                 assert recent["published"] is True and symbol in recent["executed"]
                 expected["result"]["last_change"] = recent
         same(actual, expected, (app.name, method))
-
-
-def previous_sdk(data):
-    # Only the comparison against the published CLI needs a shared older SDK.
-    assert b'0.8.0"' in data
-    return data.replace(b'0.8.0"', b'0.6.0"')
 
 
 def fixture(lab, name, release=None):
@@ -115,8 +109,6 @@ def fixture(lab, name, release=None):
     for rel, content in files.items():
         path = app / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        if release and rel in ("Cargo.toml", "Cargo.lock"):
-            content = previous_sdk(content)
         path.write_bytes(content)
     return app, symbol, files["src/lib.rs"], changed
 
@@ -124,7 +116,7 @@ def fixture(lab, name, release=None):
 def cycle(client, lab, name, release):
     app, symbol, original, changed = fixture(lab, name, release)
     src = app / "src/lib.rs"
-    ws = client.open(app, rules="v0.6")
+    ws = client.open(app, rules="v0.8")
     versions = []
     steps = [(original, 0), (changed, int(name == "enqueue")), (original, 0)]
     if name == "enqueue":
@@ -139,7 +131,7 @@ def cycle(client, lab, name, release):
             stale(client, ws.scope, versions[-1], symbol)
         else:
             first_scope = dict(ws.scope)
-        doc, baseline = compare_check(client, ws, lab, app, "v0.6", rc, release)
+        doc, baseline = compare_check(client, ws, lab, app, "v0.8", rc, release)
         current = doc["snapshot"]
         if index:
             assert current != versions[-1]
@@ -165,7 +157,6 @@ def cycle(client, lab, name, release):
 
 
 def versions(client, lab, app, release):
-    # Match the direct-binding control in check_rules.py. v0.1 predates entry().
     src = app / "src/lib.rs"
     original = src.read_bytes()
     entry = b"#[core_contracts::entry(use_units)]\n"
@@ -176,24 +167,19 @@ def versions(client, lab, app, release):
         bad = cold(lab, app, "v0.7", 3, "check")
         assert bad["status"] == "ERROR" and bad["diagnostics"][0]["reason"] == "BAD_RULES"
         snapshots = set()
-        for number in range(1, 7):
-            rule = f"v0.{number}"
+        for rule in ("v1.0", "v0.8"):
             ws = client.open(app, rules=rule)
-            view, _ = compare_check(client, ws, lab, app, rule, 0, release)
+            view, _ = compare_check(client, ws, lab, app, rule, 0, release if rule == "v0.8" else None)
             snapshots.add(view["snapshot"])
             client.close(ws)
-        assert len(snapshots) == 6 and view["rules"] == "v0.6"
-        ws = client.open(app, rules="v0.8")
-        view, _ = compare_check(client, ws, lab, app, "v0.8", 0, None)
-        assert view["rules"] == "v0.8" and view["snapshot"] not in snapshots
-        client.close(ws)
+        assert len(snapshots) == 2 and view["rules"] == "v0.8"
         ws = client.open(app)
         default, _ = compare_check(client, ws, lab, app, None, 0, None)
         same(default, view, "implicit rules")
         client.close(ws)
     finally:
         src.write_bytes(original)
-    print("seven explicit rules, default v0.8 and invalid v0.7 OK", flush=True)
+    print("two explicit rules, default v0.8 and invalid v0.7 OK", flush=True)
 
 
 def main(tmp):
@@ -205,11 +191,8 @@ def main(tmp):
         digest = sha(release.read_bytes())
         assert digest != sha(lab.cli.read_bytes())
         version = subprocess.check_output([release, "--version"], env=lab.env, cwd=tmp, timeout=20)
-        assert version.startswith(b"cargo-core 0.6.0 (rules v0.6 default")
-        print("v0.6.0 control", digest, flush=True)
-        for crate in ("core-contracts", "core-spec"):
-            manifest = lab.work / "repo/crates" / crate / "Cargo.toml"
-            manifest.write_bytes(previous_sdk(manifest.read_bytes()))
+        assert version.startswith(b"cargo-core 0.8.0 (rules v0.8 default")
+        print("v0.8.0 control", digest, flush=True)
     with Client(tmp, lab.env) as client:
         starter = cycle(client, lab, "starter", release)
         cycle(client, lab, "concrete", release)

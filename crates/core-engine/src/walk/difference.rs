@@ -66,9 +66,8 @@ impl Domain {
         &mut self,
         key: Operation,
         range: (i128, i128),
-        indexed: bool,
     ) -> Result<(String, Point), &'static str> {
-        if let Some(found) = indexed.then(|| self.index.get(&key)).flatten().cloned() {
+        if let Some(found) = self.index.get(&key).cloned() {
             self.restrict(found.1, Point::constant(0), range)?;
             self.close_sums()?;
             return Ok(found);
@@ -84,9 +83,7 @@ impl Domain {
         } else {
             self.sum(key.x, key.y, z)?
         }
-        if indexed {
-            self.index.insert(key, (name.clone(), z));
-        }
+        self.index.insert(key, (name.clone(), z));
         Ok((name, z))
     }
     pub fn fresh(&mut self, name: &str) -> String {

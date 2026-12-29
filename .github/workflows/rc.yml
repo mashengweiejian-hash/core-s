@@ -43,32 +43,15 @@ jobs:
           "$PY" -B scripts/check_sdk.py
           "$PY" -B scripts/check_rules.py
           "$PY" -B scripts/check_native.py
-      - name: M2a public binding, match and cache cases
-        run: "$PY -B scripts/check_m2a.py"
-      - name: M2b public writes, arithmetic and propagation
+      - name: Supported rules and migration controls
         run: |
           set -euo pipefail
-          rustfmt --edition 2021 --check scripts/m2b/top_up.rs
-          "$PY" -B scripts/check_m2b.py
-          "$PY" -B scripts/check_top_up.py
-      - name: M2c public window and reduction proofs and independent references
-        run: |
-          set -euo pipefail
-          rustfmt --edition 2021 --check scripts/m2c/separator.rs scripts/m2c/net.rs
-          "$PY" -B scripts/check_m2c.py
-          "$PY" -B scripts/check_slices.py
-      - name: M3 public operations, isolated previews and private substitution
-        run: |
-          set -euo pipefail
-          rustfmt --edition 2021 --check scripts/m3/observe.rs
-          "$PY" -B scripts/check_m3.py
+          "$PY" -B scripts/check_contracts.py
+          "$PY" -Bu scripts/check_migration.py
       - name: Local package integrity and version-only consumer
         run: "$PY -B scripts/package_check.py"
       - name: Four independent workspaces and counterexample replay
         run: "$PY -B scripts/ci.py demos"
-      - name: Unix G2 history and independent cold checks
-        if: runner.os != 'Windows'
-        run: "$PY -B scripts/ci.py history"
       - name: Exercise invoice-import and verify both native installers
         if: runner.os != 'Windows'
         run: "$PY -Bu scripts/release.py"

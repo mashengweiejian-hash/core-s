@@ -22,7 +22,7 @@ pub(super) fn flatten(
             parts.push(p.ident.to_string());
             return flatten(&p.tree, parts, rules, grouped, out);
         }
-        UseTree::Group(g) if rules.supports_v3() && !g.items.is_empty() => {
+        UseTree::Group(g) if !g.items.is_empty() => {
             for child in &g.items {
                 flatten(child, parts.clone(), rules, true, out)?;
             }
@@ -326,11 +326,10 @@ impl Index {
         self.bind_exports(report);
         for (module, alias, at) in std::mem::take(&mut self.leaves) {
             let parts = self.scopes[&module].aliases[&alias].clone();
-            let foreign_std = self.rules.supports_v5()
-                && parts
-                    .iter()
-                    .find(|s| !s.is_empty())
-                    .is_some_and(|s| matches!(s.as_str(), "std" | "core"));
+            let foreign_std = parts
+                .iter()
+                .find(|s| !s.is_empty())
+                .is_some_and(|s| matches!(s.as_str(), "std" | "core"));
             if foreign_std && resolve::standard(&parts).is_none() {
                 // Cargo has checked the import. Do not invent a target or a summary.
                 continue;
@@ -382,7 +381,7 @@ mod tests {
         let text = "use pack::{io::{self as stream, read as take}, sync::{self, run}};";
         let item: syn::ItemUse = syn::parse_str(text).unwrap();
         let mut items = Vec::new();
-        flatten(&item.tree, vec![], Rules::V03, false, &mut items).unwrap();
+        flatten(&item.tree, vec![], Rules::V08, false, &mut items).unwrap();
         let rows: Vec<_> = items
             .iter()
             .map(|leaf| {
@@ -402,9 +401,6 @@ mod tests {
                 ("run", "pack::sync::run".into(), "run"),
             ]
         );
-        for old in [Rules::V01, Rules::V02] {
-            assert!(flatten(&item.tree, vec![], old, false, &mut vec![]).is_err());
-        }
     }
 
     #[test]

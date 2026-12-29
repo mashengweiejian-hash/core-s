@@ -17,38 +17,7 @@ from check_bare import ARM, X86, NO, ATTR, ROOT, Trial, sha
 from check_guards import GuardTrial, GRADES, V, T, F, U, SPECS, SCHEMA, counts, proposal, provider
 
 TARGETS = dict(arm=ARM, soft="aarch64-unknown-none-softfloat", x86=X86)
-PINS = {
-    "Linux": ("x86_64-unknown-linux-gnu.tar.gz",
-              "88e0cc7d15a5ffbdc3bfaa64c0c678e9dda452223306a9699bc324b7c5a5fb6c",
-              "62cb595b0a20c0ffb9977f95e72e1aa93aa33bdeb4835782c05d1a9d5d6518cb"),
-    "Windows": ("x86_64-pc-windows-msvc.zip",
-                "36d792bd431f096e0db4ee18edf8946072fbf048dd08b1bd439bcba60d2eafa5",
-                "8f6202c4d77917c4f933ea58368fd70bc02b97ed3988afacc3f0187d873ba84c"),
-}
-
-
-def published(folder):
-    # Only the digest-pinned binary is materialized. Never unpack archive paths.
-    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-    suffix, archive, binary = PINS[os.environ["RUNNER_OS"]]
-    repo = tomllib.loads((ROOT / "crates/cargo-core/Cargo.toml").read_text())["package"]["repository"]
-    url = repo + "/releases/download/v0.8.0/cargo-core-v0.8.0-" + suffix
-    with urllib.request.urlopen(url, timeout=60) as response:
-        data = response.read(64 << 20)
-    assert hashlib.sha256(data).hexdigest() == archive
-    if suffix.endswith(".zip"):
-        exe = folder / "cargo-core.exe"
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            entry, = [s for s in z.namelist() if Path(s).name == exe.name]
-            exe.write_bytes(z.read(entry))
-    else:
-        exe = folder / "cargo-core"
-        with tarfile.open(fileobj=io.BytesIO(data)) as z:
-            member, = [m for m in z if m.isfile() and Path(m.name).name == exe.name]
-            exe.write_bytes(z.extractfile(member).read())
-    assert sha(exe) == binary
-    exe.chmod(0o500)
-    return exe
+from published import published
 
 
 def diagnostics(rows):

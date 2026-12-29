@@ -1,4 +1,4 @@
-//! v0.6 standard-library environment reads. No host state is consulted.
+//! standard-library environment reads. No host state is consulted.
 //! A read can observe absence, the empty value or any equality class of
 //! nonempty Unicode / non-Unicode strings. Only equality is exposed. Each
 //! class has a distinct finite, NUL-free representative on Unix.
@@ -23,10 +23,7 @@ impl Index {
     // Exact external identity, including ordinary aliases of std::env, its
     // functions and VarError. No fallback from a failed local resolution.
     pub(super) fn environment_symbol(&self, module: &str, p: &syn::Path) -> Option<&'static str> {
-        if !self.rules.supports_v6()
-            || self.is_core_only(module)
-            || p.segments.iter().any(|s| !s.arguments.is_none())
-        {
+        if self.is_core_only(module) || p.segments.iter().any(|s| !s.arguments.is_none()) {
             return None;
         }
         let scope = &self.scopes[module];

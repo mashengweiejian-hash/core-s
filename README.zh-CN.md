@@ -6,7 +6,7 @@ Core S 是用于审查 Rust 契约变化的 Cargo 子命令。它沿控制流检
 
 ## 在编辑器里检查契约
 
-**[Core S 0.8.0](docs/v0.8/RELEASE.md) 默认使用 `v0.8`。** 可显式选择 `v0.1` 至 `v0.6`，`--rules v0.7` 返回 `BAD_RULES`。
+本分支默认使用 `v0.8`，以 `--rules v1.0` 显式启用新规则。见[接口冻结与迁移](docs/v1.0/CONTRACT.md)。
 
 - 在 `aarch64-unknown-none` 和 `x86_64-unknown-none` 上检查纯 `core` 与受限 `core + alloc` 的裸机库。L1 只覆盖声明契约的库级入口，不保证整机启动、链接、多核或硬件正确性。
 - 定长数组、RingBuffer 字段和只读遍历使固定内核样例在各目标的静态可裁决率达到 **32/40（80%）**，其中 27 项证明、5 项拒绝、8 项未知。另见 [80 项 OS 矩阵](docs/v0.8/capabilities.md)。
@@ -43,7 +43,7 @@ meter::write_page → meter::write_page  [verified → verified]
 cargo test --locked -p core-engine --test contracts
 ```
 
-[127 个独立案例](crates/core-engine/tests/fixtures/manifest.json)在[引擎矩阵](docs/v0.6/capabilities.md)中得到 **199/199 项预期结果**。其中 127 项使用 v0.6，[另 72 项](docs/v0.5/capabilities.md)保留 v0.4 和 v0.5 的判定。预期违规与 `UNKNOWN` 也计入匹配数。此测试无需安装 CLI 或 Python。
+冻结的 [v0.8 能力矩阵](docs/v0.8/capabilities.md) 含 80 行。历史矩阵仅供查阅。
 
 ### 删除容量检查，谁会受影响？
 
@@ -157,7 +157,7 @@ return Err(1);
 
 ## 兼容性
 
-默认规则为 `v0.8`。回看旧判定可用 `--rules` 指定 `v0.1`、`v0.2`、`v0.3`、`v0.4`、`v0.5` 或 `v0.6`，切换规则后重新检查。原五命令的默认 JSON 保持 `core.agent.v1`。公开过滤、`trusted_boundary`、轻量适配器、预演复用与软门禁详见[协议](docs/protocol.md)。
+切换规则后重新冷检。历史收据由[归档工具离线回放](docs/v1.0/MIGRATION.md)。
 
 [架构与边界](docs/architecture.md) · [CLI 与协议](docs/protocol.md) · [构建和验收](docs/build.md) · [变更记录](CHANGELOG.md)
 

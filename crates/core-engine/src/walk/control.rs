@@ -27,7 +27,7 @@ impl Machine<'_> {
         // Item scope covers the whole block, even uses before the declaration.
         for s in &b.stmts {
             let Stmt::Item(item) = s else { continue };
-            if self.program.rules.supports_v6() {
+            {
                 if let syn::Item::Const(c) = item {
                     // A block item can shadow an imported constant before
                     // its textual declaration. Never use the imported value
@@ -58,7 +58,7 @@ impl Machine<'_> {
 
     fn statements(&mut self, f: &Function, b: &syn::Block) -> Run {
         for (n, s) in b.stmts.iter().enumerate() {
-            if self.program.rules.supports_v5() {
+            {
                 if let Some(reason) = self.program.statement_guard(f, s) {
                     return unknown(s.span(), reason);
                 }
@@ -83,7 +83,7 @@ impl Machine<'_> {
 
     fn statement(&mut self, f: &Function, s: &Stmt, last: bool) -> Run<Option<Val>> {
         match s {
-            Stmt::Item(syn::Item::Const(_)) if self.program.rules.supports_v6() => (),
+            Stmt::Item(syn::Item::Const(_)) => (),
             Stmt::Local(l) if l.attrs.is_empty() => {
                 let pat = if let Pat::Type(t) = &l.pat {
                     &*t.pat
@@ -91,7 +91,7 @@ impl Machine<'_> {
                     &l.pat
                 };
                 let Some(init) = &l.init else {
-                    if self.program.rules.supports_v6() {
+                    {
                         if let Pat::Ident(p) = pat {
                             if p.by_ref.is_none() && p.subpat.is_none() {
                                 self.s.locals.push((p.ident.to_string(), Val::Uninit));
@@ -101,10 +101,7 @@ impl Machine<'_> {
                     }
                     return unknown(l.span(), "UNINITIALIZED");
                 };
-                if self.program.rules.supports_v6()
-                    && matches!(pat, Pat::Wild(_))
-                    && init.diverge.is_none()
-                {
+                if matches!(pat, Pat::Wild(_)) && init.diverge.is_none() {
                     let base = self.s.temps.len();
                     self.discard(f, &init.expr)?;
                     if matches!(init.expr.as_ref(), Expr::Reference(_)) && self.s.temps.len() > base
@@ -129,9 +126,7 @@ impl Machine<'_> {
                 }
                 let (p, v) = if let Pat::Type(t) = &l.pat {
                     let mut v = v;
-                    if self.program.rules.supports_v6() {
-                        self.check_argument(f, &t.ty, &mut v, t.span())?;
-                    }
+                    self.check_argument(f, &t.ty, &mut v, t.span())?;
                     let v = if let (Val::Int(num), Type::Path(ty)) = (
                         &v,
                         self.program
@@ -164,7 +159,7 @@ impl Machine<'_> {
                     Pat::Slice(_) | Pat::Tuple(_) if self.program.rules == Rules::V10 => {
                         self.destructure(p, v)?;
                     }
-                    Pat::TupleStruct(t) if self.program.rules.supports_v6() => {
+                    Pat::TupleStruct(t) => {
                         self.bind_copy_tuple(f, t, v)?;
                     }
                     Pat::Wild(_) => self.dispose(v, l.span())?,
@@ -179,7 +174,7 @@ impl Machine<'_> {
                 }
                 self.dispose(value, e.span())?;
             }
-            Stmt::Macro(m) if self.program.rules.supports_v5() && m.attrs.is_empty() => {
+            Stmt::Macro(m) if m.attrs.is_empty() => {
                 let v = self.macro_value(f, &m.mac)?;
                 if m.semi_token.is_none() && last {
                     return Ok(Some(v));
@@ -226,8 +221,7 @@ impl Machine<'_> {
         }
     }
     fn pattern(&mut self, f: &Function, p: &Pat, v: &Val) -> Run<bool> {
-        if self.program.rules.supports_v8()
-            && matches!(v, Val::Sum("None", _))
+        if matches!(v, Val::Sum("None", _))
             && matches!(p,Pat::TupleStruct(t) if t.path.is_ident("Some") && self.program.resolve(&f.module,&t.path).as_deref()==Ok("::Option::Some"))
         {
             return Ok(false);
@@ -258,10 +252,10 @@ impl Machine<'_> {
                 return Ok(true);
             }
         }
-        if self.program.rules.supports_v6() && self.movable(v) {
+        if self.movable(v) {
             return unknown(p.span(), "OWNED_PATTERN");
         }
-        if self.program.rules.supports_v3() {
+        {
             let alternatives = self.program.alternatives(f, p)?;
             return self.select(&alternatives, v, p.span());
         }
@@ -324,18 +318,14 @@ impl Machine<'_> {
         }
     }
     pub(super) fn switch(&mut self, f: &Function, e: &syn::ExprMatch) -> Run {
-        if e.arms.iter().any(|a| {
-            (!self.program.rules.supports_v3() && a.guard.is_some()) || !a.attrs.is_empty()
-        }) {
+        if e.arms.iter().any(|a| !a.attrs.is_empty()) {
             return unknown(e.span(), "MATCH_GUARD");
         }
         if let Some(id) = self.data_place(&e.expr) {
             return self.variant_match(f, e, id);
         }
         let value = match &*e.expr {
-            Expr::Tuple(pair) if self.program.rules.supports_v6() && pair.elems.len() == 2 => {
-                self.environment_pair(f, pair)?
-            }
+            Expr::Tuple(pair) if pair.elems.len() == 2 => self.environment_pair(f, pair)?,
             _ => self.eval(f, &e.expr)?,
         };
         if let Some(id) = value.aggregate() {
@@ -344,18 +334,13 @@ impl Machine<'_> {
             }
             return self.variant_match(f, e, id);
         }
-        if self.program.rules.supports_v6() && matches!(value, Val::Sum(..)) && self.movable(&value)
-        {
+        if matches!(value, Val::Sum(..)) && self.movable(&value) {
             return unknown(e.span(), "OWNED_PATTERN");
         }
         if value.id().is_some() {
             return unknown(e.span(), "RESOURCE_PATTERN");
         }
-        let plans = if self.program.rules.supports_v3() {
-            Some(self.program.match_plan(f, e, &value)?)
-        } else {
-            None
-        };
+        let plans = Some(self.program.match_plan(f, e, &value)?);
         for (i, arm) in e.arms.iter().enumerate() {
             let base = self.s.locals.len();
             let matched = if let Some(tests) = &plans {

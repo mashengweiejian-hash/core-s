@@ -95,9 +95,6 @@ impl Machine<'_> {
 
     // The type or a single variant path, never an unrelated associated item.
     pub(super) fn managed(&self, path: &str) -> Option<(String, Option<String>)> {
-        if !self.program.rules.supports_v6() {
-            return None;
-        }
         let layouts = &self.program.local.layouts;
         if let Some(layout) = layouts.get(path) {
             return layout.managed.then(|| (path.into(), None));

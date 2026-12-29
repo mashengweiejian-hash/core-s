@@ -286,10 +286,7 @@ fn describe(plan: &Plan, o: &Options) -> Result<Value> {
                     core_engine::digest(&plan.original),
                     patch
                 ]);
-                // Keep released v0.5 plan IDs byte-compatible. New plans are rule-bound.
-                if o.rules != core_engine::Rules::V05 {
-                    identity = json!([o.rules.name(), identity]);
-                }
+                identity = json!([o.rules.name(), identity]);
                 info["plan_sha256"] = json!(core_engine::digest(identity.to_string()));
                 info["patch"] = json!(patch);
             }

@@ -25,7 +25,7 @@ impl Machine<'_> {
         Val::Own(id)
     }
     pub(super) fn construct(&mut self, f: &Function, s: &ExprStruct) -> Run {
-        let target = if self.program.rules.supports_v5() && s.path.is_ident("Self") {
+        let target = if s.path.is_ident("Self") {
             self.s
                 .stack
                 .last()
@@ -119,7 +119,7 @@ impl Machine<'_> {
         ))
     }
     pub(super) fn assign(&mut self, f: &Function, a: &syn::ExprAssign) -> Run {
-        if self.program.rules.supports_v3() {
+        {
             if let Some((root, path)) = self.location_of(&a.left) {
                 if let Expr::Struct(s) = &*a.right {
                     return self.replace_branch(f, root, &path, s);
@@ -127,24 +127,16 @@ impl Machine<'_> {
                 let v = self.eval(f, &a.right)?;
                 return self.write_field(root, path, v, a.span());
             }
-        } else if self.program.rules.supports_v2() {
-            if let (Expr::Field(field), Expr::Struct(s)) = (&*a.left, &*a.right) {
-                if let Some((id, name)) = self.projection(field) {
-                    return self.replace_branch(f, id, &name, s);
-                }
-            }
         }
-        if self.program.rules.supports_v6() && matches!(a.left.as_ref(), Expr::Infer(_)) {
+        if matches!(a.left.as_ref(), Expr::Infer(_)) {
             self.discard(f, &a.right)?;
             return Ok(Val::Unit);
         }
         let value = self.eval(f, &a.right)?;
-        if self.program.rules.supports_v6()
-            && self.store_projection(f, &a.left, &value, None, a.span())?
-        {
+        if self.store_projection(f, &a.left, &value, None, a.span())? {
             return Ok(Val::Unit);
         }
-        if self.program.rules.supports_v5() {
+        {
             if let Expr::Index(i) = a.left.as_ref() {
                 return self.store_byte(f, i, value);
             }
@@ -153,17 +145,16 @@ impl Machine<'_> {
             let Some(slot) = p.path.get_ident().and_then(|i| self.local(&i.to_string())) else {
                 return unknown(a.span(), "ASSIGN_PLACE");
             };
-            if self.program.rules.supports_v6()
-                && (matches!(self.s.locals[slot].1, Val::Uninit | Val::Moved)
-                    || matches!(
-                        value,
-                        Val::Data(_)
-                            | Val::Sum(..)
-                            | Val::Vector
-                            | Val::Own(_)
-                            | Val::Boxed(_)
-                            | Val::Sequence(_, true)
-                    ))
+            if (matches!(self.s.locals[slot].1, Val::Uninit | Val::Moved)
+                || matches!(
+                    value,
+                    Val::Data(_)
+                        | Val::Sum(..)
+                        | Val::Vector
+                        | Val::Own(_)
+                        | Val::Boxed(_)
+                        | Val::Sequence(_, true)
+                ))
             {
                 let old = std::mem::replace(&mut self.s.locals[slot].1, Val::Moved);
                 self.dispose(old, a.span())?;
@@ -235,17 +226,15 @@ impl Machine<'_> {
         Ok(())
     }
     pub(super) fn dispose(&mut self, v: Val, at: Span) -> Run<()> {
-        if self.program.rules.supports_v6() {
-            match v {
-                Val::Guard(id) => return self.drop_guard(id, at),
-                Val::Cursor(id) => return self.drop_cursor(id, at),
-                Val::Data(id) => return self.drop_data(id, at),
-                Val::Boxed(id) => return self.drop_box(id, at),
-                Val::Sequence(id, true) => return self.drop_sequence(id, at),
-                Val::Sum(_, payload) => return self.dispose(*payload, at),
-                Val::Vector => self.s.trace.push("release storage".into()),
-                _ => {}
-            }
+        match v {
+            Val::Guard(id) => return self.drop_guard(id, at),
+            Val::Cursor(id) => return self.drop_cursor(id, at),
+            Val::Data(id) => return self.drop_data(id, at),
+            Val::Boxed(id) => return self.drop_box(id, at),
+            Val::Sequence(id, true) => return self.drop_sequence(id, at),
+            Val::Sum(_, payload) => return self.dispose(*payload, at),
+            Val::Vector => self.s.trace.push("release storage".into()),
+            _ => {}
         }
         let Val::Own(id) = v else { return Ok(()) };
         let ty = self.s.objects[id].ty.clone();
@@ -260,7 +249,7 @@ impl Machine<'_> {
         self.discharge(id, at, "UNPAID_AT_DROP")
     }
     pub(super) fn cleanup(&mut self, base: usize, at: Span) -> Run<()> {
-        let view = if self.program.rules.supports_v2() && !self.s.objects.is_empty() {
+        let view = if !self.s.objects.is_empty() {
             self.s.locals[self.s.owner_floor..].to_vec()
         } else {
             vec![]
@@ -268,7 +257,7 @@ impl Machine<'_> {
         while self.s.locals.len() > base {
             let (_, v) = self.s.locals.pop().unwrap();
             if let Val::Own(id) = v {
-                if self.program.rules.supports_v2() && !self.s.objects[id].finished {
+                if !self.s.objects[id].finished {
                     self.s.witness = self.capture(id, at, &view);
                 }
             }
@@ -340,18 +329,12 @@ impl Machine<'_> {
         exprs: impl Iterator<Item = &'a Expr>,
     ) -> Run<Vec<Val>> {
         let mut values: Vec<_> = receiver.into_iter().collect();
-        let modern = self.program.rules.supports_v6();
+
         for expr in exprs {
-            if !modern
-                && values.iter().any(|v| v.id().is_some())
-                && !matches!(expr, Expr::Path(_) | Expr::Lit(_))
-            {
-                return unknown(expr.span(), "ARGUMENT_TEMPORARY");
-            }
             match self.eval(f, expr) {
                 Ok(v) => values.push(v),
                 Err(e) => {
-                    if modern && e.exits_scope() {
+                    if e.exits_scope() {
                         for value in values.into_iter().rev() {
                             self.dispose(value, expr.span())?;
                         }

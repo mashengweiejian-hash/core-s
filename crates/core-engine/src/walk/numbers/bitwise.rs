@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn byte_shifts_agree_with_rust_for_every_lossless_operand_and_count() {
         let index = Index {
-            rules: Rules::V06,
+            rules: Rules::V08,
             ..Index::default()
         };
         let mut machine = Machine {

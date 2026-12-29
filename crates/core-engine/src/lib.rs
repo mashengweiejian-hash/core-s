@@ -210,16 +210,16 @@ pub fn check_for_build(
         rules,
         ..Index::default()
     };
-    let diff = matches!(advice, Some(Advice::Diff(_))) && rules.supports_v5();
+    let diff = matches!(advice, Some(Advice::Diff(_)));
     let advice = match advice {
-        Some(Advice::Mixed(rows, inner)) if rules.supports_v4() => {
+        Some(Advice::Mixed(rows, inner)) => {
             index.mixed = Some(rows);
             Some(*inner)
         }
         other => other,
     };
-    match advice.filter(|_| rules.supports_v3()) {
-        Some(Advice::Inventory(rows)) if rules.supports_v4() => index.mixed = Some(rows),
+    match advice {
+        Some(Advice::Inventory(rows)) => index.mixed = Some(rows),
         Some(Advice::Diff(rows)) if diff => index.mixed = Some(rows),
         Some(Advice::Diff(_) | Advice::Inventory(_) | Advice::Mixed(..)) => {
             report.block("RULES_REQUIRED");
@@ -272,9 +272,7 @@ pub fn check_for_build(
             }
         }
     }
-    if index.mixed.is_some() || rules.supports_v5() {
-        index.check_inventory(report);
-    }
+    index.check_inventory(report);
     if report.roots == 0 && !diff && !(rules == Rules::V10 && index.mixed.is_some()) {
         report.block("NO_ROOTS");
     }

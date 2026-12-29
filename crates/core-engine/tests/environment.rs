@@ -55,10 +55,9 @@ fn exact_imports_and_supported_keys_only() {
             first.unwrap() == env::var_os("SECOND_KEY").unwrap_or_default()
         }
     "#;
-    probe(Rules::V06, source, 0);
-    probe(Rules::V05, source, 2);
+    probe(Rules::V08, source, 0);
     let diagnostics = probe(
-        Rules::V06,
+        Rules::V08,
         r#"
         fn var_os(_key: &str) -> Option<std::ffi::OsString> { panic!() }
         #[core_contracts::contract(no_panic)]
@@ -68,7 +67,7 @@ fn exact_imports_and_supported_keys_only() {
     );
     assert_eq!(diagnostics[0]["reason"], "EXPLICIT_PANIC");
     let diagnostics = probe(
-        Rules::V06,
+        Rules::V08,
         r#"
         mod local {
             pub fn var_os(_key: &str) -> Option<std::ffi::OsString> { panic!() }
@@ -82,7 +81,7 @@ fn exact_imports_and_supported_keys_only() {
     assert_eq!(diagnostics[0]["reason"], "MISSING_CONTRACT");
     for key in ["name", r#""A=B""#, r#""A\0B""#] {
         let diagnostics = probe(
-            Rules::V06,
+            Rules::V08,
             &format!(
                 r#"
             #[core_contracts::contract(no_panic)]
@@ -98,7 +97,7 @@ fn exact_imports_and_supported_keys_only() {
 #[test]
 fn independent_reads_never_forge_a_fixed_environment_witness() {
     let diagnostics = probe(
-        Rules::V06,
+        Rules::V08,
         r#"
         #[core_contracts::contract(no_panic)]
         fn run() {
@@ -115,7 +114,7 @@ fn independent_reads_never_forge_a_fixed_environment_witness() {
 #[test]
 fn unicode_pair_respects_order_and_reaches_only_the_bound_formatter() {
     let diagnostics = probe(
-        Rules::V06,
+        Rules::V08,
         r#"
         use std::env as config;
         fn check() {
@@ -150,7 +149,7 @@ fn unicode_pair_respects_order_and_reaches_only_the_bound_formatter() {
         }
     }
     probe(
-        Rules::V06,
+        Rules::V08,
         r#"
         use std::env::{var, VarError as E};
         #[core_contracts::contract(no_panic)]
@@ -169,7 +168,7 @@ fn unicode_pair_respects_order_and_reaches_only_the_bound_formatter() {
 #[test]
 fn owned_environment_result_is_not_allocation_free() {
     let diagnostics = probe(
-        Rules::V06,
+        Rules::V08,
         r#"
         #[core_contracts::contract(no_alloc)]
         fn run() { let _ = ::std::env::var("ANY_KEY"); }
@@ -183,7 +182,7 @@ fn owned_environment_result_is_not_allocation_free() {
 #[test]
 fn skipped_map_does_not_authorize_arbitrary_default() {
     probe(
-        Rules::V06,
+        Rules::V08,
         r#"
         #[derive(Default)]
         struct Other;
@@ -207,17 +206,16 @@ fn formatted_panic_requires_safe_reachable_primitive_operands() {
             if n == 9 { panic!("{{value}} {} {:?}", n, true); }
         }
     "#;
-    let diagnostics = probe(Rules::V06, source, 1);
+    let diagnostics = probe(Rules::V08, source, 1);
     assert_eq!(diagnostics[0]["reason"], "EXPLICIT_PANIC");
-    probe(Rules::V05, source, 2);
-    probe(Rules::V06, &source.replace("n == 9", "n < 9 && n > 9"), 0);
+    probe(Rules::V08, &source.replace("n == 9", "n < 9 && n > 9"), 0);
     for body in [
         r#"panic!("{}", effect())"#,
         r#"panic!("{:?}", value)"#,
         r#"panic!("{:08x}", 42)"#,
     ] {
         let diagnostics = probe(
-            Rules::V06,
+            Rules::V08,
             &format!(
                 r#"
             #[derive(Debug)]
@@ -250,8 +248,8 @@ fn environment_identity_requires_a_unique_active_standard_import() {
         #[core_contracts::contract(no_panic)]
         fn run() { let _ = read("VALUE"); }
     "#;
-    probe(Rules::V06, source, 0);
-    let diagnostics = probe_features(Rules::V06, source, 1, &["alternate"]);
+    probe(Rules::V08, source, 0);
+    let diagnostics = probe_features(Rules::V08, source, 1, &["alternate"]);
     assert_eq!(diagnostics[0]["reason"], "EXPLICIT_PANIC");
     // Unsupported platform cfg is never guessed, even on the matching host.
     for (declaration, reason) in [
@@ -260,7 +258,7 @@ fn environment_identity_requires_a_unique_active_standard_import() {
         ("mod std { pub mod env {} } use std::env;", "SHADOWED_NAME"),
     ] {
         let diagnostics = probe(
-            Rules::V06,
+            Rules::V08,
             &format!(
                 r#"
                 {declaration}
@@ -277,7 +275,7 @@ fn environment_identity_requires_a_unique_active_standard_import() {
 #[test]
 fn only_case_sensitive_hosts_have_a_fixed_witness_for_case_only_key_changes() {
     let diagnostics = probe(
-        Rules::V06,
+        Rules::V08,
         r#"
         #[core_contracts::contract(no_panic)]
         fn run() {

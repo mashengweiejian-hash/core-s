@@ -62,8 +62,8 @@ fn compare_chain(base: &Path, dir: &Path, original: &str, edit: &str, id: &str, 
             suite.features.clear();
         }
         fs::write(dir.join("input.rs"), source).unwrap();
-        let (warm, rc, doc) = suite.evaluate(dir, Rules::V06, &prior);
-        let (cold, code, other) = suite.evaluate(dir, Rules::V06, &Value::Null);
+        let (warm, rc, doc) = suite.evaluate(dir, Rules::V08, &prior);
+        let (cold, code, other) = suite.evaluate(dir, Rules::V08, &Value::Null);
         assert_eq!(rc, code);
         assert_eq!(doc, other);
         assert_eq!(warm.root_ids, cold.root_ids);
@@ -96,7 +96,7 @@ fn compare_chain(base: &Path, dir: &Path, original: &str, edit: &str, id: &str, 
                 assert_eq!(ledger["edges"], json!([]));
                 assert_eq!(ledger["visited"], json!([ROOT]));
             }
-            let (hit, code, repeated) = suite.evaluate(dir, Rules::V06, &warm.database);
+            let (hit, code, repeated) = suite.evaluate(dir, Rules::V08, &warm.database);
             assert_eq!(code, 0);
             assert_eq!(repeated, doc);
             assert_eq!(hit.database, cold.database);
@@ -123,37 +123,6 @@ fn iterator_edits_revoke_and_restore_proofs() {
     compare_chain(&base, &case, &source, &source, "lazy/consumed", true);
 }
 
-#[test]
-fn lazy_and_search_support_stays_opt_in() {
-    let base = fixtures();
-    let suite = Suite::read(&base);
-    for id in [
-        "lazy/deferred",
-        "search/any",
-        "search/enumerate",
-        "residual/suffix",
-    ] {
-        let dir = base.join(id);
-        let (current, rc, report) = suite.evaluate(&dir, Rules::V06, &Value::Null);
-        assert_eq!(rc, 0, "{id}: {report}");
-        let (warm, rc, doc) = suite.evaluate(&dir, Rules::V05, &current.database);
-        let (cold, code, other) = suite.evaluate(&dir, Rules::V05, &Value::Null);
-        assert_eq!(rc, 2, "{id}: {doc}");
-        assert_eq!(rc, code);
-        assert_eq!(doc, other);
-        assert_eq!(doc["status"], "UNKNOWN");
-        assert_eq!(
-            doc["diagnostics"][0]["reason"], "UNSUPPORTED_EXPRESSION",
-            "{id}: {doc}"
-        );
-        assert_eq!(warm.root_ids, cold.root_ids);
-        assert_eq!(warm.database, cold.database);
-        assert!(warm.database.is_null());
-        assert_eq!(warm.stats["executed"], json!([ROOT]));
-        assert_eq!(warm.stats["reused"], json!({}));
-    }
-}
-
 const BRANCHES: &str = r#"
     #[core_contracts::contract(no_alloc, no_panic)]
     pub fn run(xs: &[u8], consume: bool) {
@@ -173,11 +142,11 @@ fn opaque_fold_does_not_hide_a_reachable_callback_violation() {
     let copy = CopyDir::new("iter-branches");
     let dir = copy.0.join("lazy/deferred");
     let suite = Suite::read(&copy.0);
-    let (safe, rc, doc) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+    let (safe, rc, doc) = suite.evaluate(&dir, Rules::V08, &Value::Null);
     assert_eq!(rc, 0, "{doc}");
     fs::write(dir.join("input.rs"), BRANCHES).unwrap();
-    let (warm, rc, doc) = suite.evaluate(&dir, Rules::V06, &safe.database);
-    let (cold, code, other) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+    let (warm, rc, doc) = suite.evaluate(&dir, Rules::V08, &safe.database);
+    let (cold, code, other) = suite.evaluate(&dir, Rules::V08, &Value::Null);
     assert_eq!(rc, 1, "{doc}");
     assert_eq!(rc, code);
     assert_eq!(doc, other);
@@ -256,7 +225,7 @@ fn interrupted_take_drops_the_initialized_receiver() {
     let dir = copy.0.join("lazy/deferred");
     let suite = Suite::read(&copy.0);
     fs::write(dir.join("input.rs"), INTERRUPTED).unwrap();
-    let (check, rc, doc) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+    let (check, rc, doc) = suite.evaluate(&dir, Rules::V08, &Value::Null);
     assert_eq!(rc, 1, "{doc}");
     assert_eq!(doc["coverage"]["unknown"], 0);
     assert!(check.database.is_null());

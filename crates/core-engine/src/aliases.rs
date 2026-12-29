@@ -5,9 +5,7 @@ use syn::{Expr, Lit, Type};
 
 impl Index {
     pub(super) fn bind_aliases(&mut self) {
-        if self.rules.supports_v6() {
-            self.resolve_dimensions();
-        }
+        self.resolve_dimensions();
         for (id, (module, ty)) in &self.local.aliases {
             if self.closed_type(module, ty, 0).is_some() {
                 self.local.blocked.remove(id);
@@ -16,9 +14,6 @@ impl Index {
         }
     }
     pub(super) fn expand_type(&self, module: &str, ty: &Type) -> Option<Type> {
-        if self.local.aliases.is_empty() && !self.rules.supports_v6() {
-            return None;
-        }
         self.closed_type(module, ty, 0)
     }
     // Constants used by closed array aliases are evaluated as usize in
@@ -97,17 +92,14 @@ impl Index {
                 }
                 self.closed_type(scope, inner, depth + 1)
             }
-            Type::Reference(t) if t.mutability.is_none() || self.rules.supports_v6() => {
+            Type::Reference(t) => {
                 let mut r = t.clone();
                 *r.elem = self.closed_type(module, &t.elem, depth + 1)?;
                 Some(Type::Reference(r))
             }
-            Type::Array(a)
-                if self.rules.supports_v6()
-                    || matches!(&a.len,Expr::Lit(l) if matches!(l.lit,Lit::Int(_))) =>
-            {
+            Type::Array(a) => {
                 let mut r = a.clone();
-                if self.rules.supports_v6() {
+                {
                     let n = self.dimension(module, &a.len, 0)?;
                     r.len = syn::parse_quote!(#n);
                 }

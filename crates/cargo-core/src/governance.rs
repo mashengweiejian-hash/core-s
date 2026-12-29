@@ -298,7 +298,7 @@ impl Policy {
                 let id = text(row, "id")?;
                 let key = text(row, "binding")?;
                 let target = text(row, "target")?;
-                let resource = row["kind"] == "guard" && o.rules.supports_v8();
+                let resource = row["kind"] == "guard";
                 if !ids.insert(id) || (!resource && !host.is_empty() && host != target) {
                     return Err(Blocked("CONFLICTING_BOUNDARY"));
                 }

@@ -142,7 +142,7 @@ def workspace(base, app, env):
     admin = app.parent / ".cargo"
     admin.mkdir()
     with Client(base, env) as c:
-        ws = c.open(app, rules="v0.6")
+        ws = c.open(app, rules="v0.8")
 
         def test(name, edit, **kwargs):
             chain(app, env, c, ws, name, edit, **kwargs)
@@ -201,13 +201,13 @@ def workspace(base, app, env):
 
         trace("rule-and-scope")
         denied([STALE], c.call, "check", {"scope": dict(ws.scope, policy="public")})
-        denied([STALE], c.call, "check", {"scope": dict(ws.scope, rules="v0.5")})
+        denied([STALE], c.call, "check", {"scope": dict(ws.scope, rules="v1.0")})
         c.close(ws)
-        older = c.open(app, rules="v0.5")
+        older = c.open(app, rules="v1.0")
         b = check(app, env, c, older)
         assert b["snapshot"] != a["snapshot"] and "rules" not in b
         c.close(older)
-        current = c.open(app, rules="v0.6")
+        current = c.open(app, rules="v0.8")
         same(a, check(app, env, c, current), LABEL)
         stale(c, ws.scope, a["snapshot"], ROOT)
         TOTAL["chains"] += 1
@@ -254,7 +254,7 @@ fn main() {
     current.chmod(0o700)
     stamp = current.stat()
     with Client(base, proxy) as c:
-        ws = c.open(app, rules="v0.6")
+        ws = c.open(app, rules="v0.8")
         a = check(app, proxy, c, ws)
         prior = a
         for index in (1, 0):
@@ -285,7 +285,7 @@ fn main() {
         selection = dict(proxy, PATH=str(folder) + os.pathsep + env["PATH"])
         selection.pop("CARGO")
         with Client(base, selection) as c:
-            same(check(app, selection, c, c.open(app, rules="v0.6")), expected, LABEL)
+            same(check(app, selection, c, c.open(app, rules="v0.8")), expected, LABEL)
     TOTAL["chains"] += 1
 
     trace("toolchain-selection")
@@ -297,13 +297,13 @@ fn main() {
     selected = p.stdout.decode().split()[0]
     pinned = dict(env, RUSTUP_TOOLCHAIN=selected)
     with Client(base, pinned) as c:
-        ws = c.open(app, rules="v0.6")
+        ws = c.open(app, rules="v0.8")
         filename = app.parent / "rust-toolchain.toml"
         data = ('[toolchain]\nchannel = ' + json.dumps(selected) + '\n').encode()
         chain(app, pinned, c, ws, LABEL, modified(filename, data), same_id=True)
     if os.name != "nt":
         trace("loaded-cli-replacement")
-        replace_image(base, app, env, rules="v0.6")
+        replace_image(base, app, env, rules="v0.8")
 
 
 def environment(base, app, env):
@@ -313,7 +313,7 @@ def environment(base, app, env):
     # with a changed environment, keeping the same on-disk proof cache.
     for variant in (env, dict(env, RUSTFLAGS="--cfg m2_probe"), env):
         with Client(base, variant) as c:
-            views.append(check(app, variant, c, c.open(app, rules="v0.6")))
+            views.append(check(app, variant, c, c.open(app, rules="v0.8")))
     same(views[0], views[2], LABEL)
     assert views[0]["snapshot"] != views[1]["snapshot"]
     TOTAL["chains"] += 1
@@ -328,20 +328,20 @@ def environment(base, app, env):
     ):
         trace(name)
         with Client(base, variant) as c:
-            unbound(app, variant, c, c.open(app, rules="v0.6"), ["UNVERIFIED_COMPILER_CONFIG", "CARGO_METADATA_OR_LOCK"])
+            unbound(app, variant, c, c.open(app, rules="v0.8"), ["UNVERIFIED_COMPILER_CONFIG", "CARGO_METADATA_OR_LOCK"])
         with Client(base, env) as c:
-            same(check(app, env, c, c.open(app, rules="v0.6")), views[0], LABEL)
+            same(check(app, env, c, c.open(app, rules="v0.8")), views[0], LABEL)
         TOTAL["chains"] += 1
 
 
 def races(base, app, env):
     trace("lock-contention")
-    lease(base, app, env, rules="v0.6")
+    lease(base, app, env, rules="v0.8")
     source = app / "src/lib.rs"
     for phase in ("beforelock", "locked", "compile", "prepublish"):
         trace("race-" + phase)
         with gate(base, env, phase) as (client, reached, arm):
-            ws = client.open(app, rules="v0.6")
+            ws = client.open(app, rules="v0.8")
             marker = arm.read_bytes()
             arm.unlink()
             check(app, env, client, ws)

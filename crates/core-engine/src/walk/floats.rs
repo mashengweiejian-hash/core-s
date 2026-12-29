@@ -1,4 +1,4 @@
-//! v0.6 primitive float effects. A derived value may be any IEEE value.
+//! primitive float effects. A derived value may be any IEEE value.
 //! In particular, no range, monotonicity or accuracy is assumed for libm.
 //! Even a single input has an unordered branch, independent of the ordered
 //! interval from negative to positive infinity.
@@ -164,7 +164,7 @@ impl Index {
     // The declaration pass reserves std, core and primitive spellings.
     // Reject ambiguous paths, local prefixes and Cargo replacements here too.
     fn float_path(&self, module: &str, path: &syn::Path) -> Option<String> {
-        if !self.rules.supports_v6() || path.segments.iter().any(|s| !s.arguments.is_none()) {
+        if path.segments.iter().any(|s| !s.arguments.is_none()) {
             return None;
         }
         let scope = &self.scopes[module];

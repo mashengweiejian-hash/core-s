@@ -27,8 +27,8 @@ fn binding_edits_invalidate_and_restore() {
         let mut prior = Value::Null;
         for (content, status) in [(&original, "PASS"), (&edit, "REJECT"), (&original, "PASS")] {
             fs::write(&src, content).unwrap();
-            let (cold, exit, report) = suite.evaluate(&dir, Rules::V06, &Value::Null);
-            let (hot, hot_exit, hot_report) = suite.evaluate(&dir, Rules::V06, &prior);
+            let (cold, exit, report) = suite.evaluate(&dir, Rules::V08, &Value::Null);
+            let (hot, hot_exit, hot_report) = suite.evaluate(&dir, Rules::V08, &prior);
             assert_eq!(report["status"], status, "{id}: {report}");
             assert_eq!(hot_exit, exit, "{id}");
             assert_eq!(hot_report, report, "{id}");
@@ -41,7 +41,7 @@ fn binding_edits_invalidate_and_restore() {
                 assert_eq!(hot.stats["executed"], json!(["sample::run"]));
             } else {
                 assert_eq!(exit, 0);
-                let (unchanged, code, doc) = suite.evaluate(&dir, Rules::V06, &hot.database);
+                let (unchanged, code, doc) = suite.evaluate(&dir, Rules::V08, &hot.database);
                 assert_eq!(code, 0);
                 assert_eq!(doc, report);
                 assert_eq!(unchanged.database, cold.database);
@@ -112,7 +112,7 @@ fn ambiguous_method_invalidates_existing_evidence() {
     let dir = copy.0.join("impl-set/unrelated");
     let src = dir.join("input.rs");
     let original = fs::read_to_string(&src).unwrap();
-    let (pass, rc, _) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+    let (pass, rc, _) = suite.evaluate(&dir, Rules::V08, &Value::Null);
     assert_eq!(rc, 0);
     let ambiguous = original
         + r#"
@@ -121,7 +121,7 @@ fn ambiguous_method_invalidates_existing_evidence() {
     "#;
     fs::write(src, ambiguous).unwrap();
     for prior in [&pass.database, &Value::Null] {
-        let (result, rc, report) = suite.evaluate(&dir, Rules::V06, prior);
+        let (result, rc, report) = suite.evaluate(&dir, Rules::V08, prior);
         assert_eq!(rc, 2, "{report}");
         assert_eq!(report["diagnostics"][0]["reason"], "AMBIGUOUS_METHOD");
         assert!(result.database.is_null());
@@ -161,8 +161,8 @@ fn instance_and_depth_limits_do_not_truncate_successfully() {
                 "#[core_contracts::contract(no_panic)]\npub fn run(dst: &mut Buffer, byte: u8) {{ {body} }}"
             ));
             fs::write(&src, program).unwrap();
-            let (hot, rc, doc) = suite.evaluate(&dir, Rules::V06, &prior);
-            let (cold, cold_rc, report) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+            let (hot, rc, doc) = suite.evaluate(&dir, Rules::V08, &prior);
+            let (cold, cold_rc, report) = suite.evaluate(&dir, Rules::V08, &Value::Null);
             assert_eq!(rc, cold_rc);
             assert_eq!(doc, report);
             assert_eq!(hot.database, cold.database);
@@ -185,7 +185,7 @@ fn two_concrete_receivers_share_a_helper_but_not_its_proof() {
     let dir = copy.0.join("concrete/buffer");
     let src = dir.join("input.rs");
     let input = fs::read_to_string(&src).unwrap();
-    let (safe, rc, _) = suite.evaluate(&dir, Rules::V06, &Value::Null);
+    let (safe, rc, _) = suite.evaluate(&dir, Rules::V08, &Value::Null);
     assert_eq!(rc, 0);
     let body = input
         .replace(
@@ -195,7 +195,7 @@ fn two_concrete_receivers_share_a_helper_but_not_its_proof() {
         .replace("emit(dst, byte);", "emit(dst, byte); emit(bad, byte);");
     fs::write(src, body).unwrap();
     for prior in [&safe.database, &Value::Null] {
-        let (result, rc, doc) = suite.evaluate(&dir, Rules::V06, prior);
+        let (result, rc, doc) = suite.evaluate(&dir, Rules::V08, prior);
         assert_eq!(rc, 1, "{doc}");
         let issue = &doc["diagnostics"][0];
         assert_eq!(issue["reason"], "EXPLICIT_PANIC");
@@ -224,8 +224,8 @@ fn concrete_summary_tracks_reachable_implementation_even_when_both_pass() {
     let mut versions = Vec::new();
     for code in [&original, &edited, &original] {
         fs::write(&src, code).unwrap();
-        let (cold, exit, report) = suite.evaluate(&dir, Rules::V06, &Value::Null);
-        let (hot, rc, doc) = suite.evaluate(&dir, Rules::V06, &prior);
+        let (cold, exit, report) = suite.evaluate(&dir, Rules::V08, &Value::Null);
+        let (hot, rc, doc) = suite.evaluate(&dir, Rules::V08, &prior);
         assert_eq!(exit, 0, "{report}");
         assert_eq!(rc, exit);
         assert_eq!(doc, report);
@@ -237,7 +237,7 @@ fn concrete_summary_tracks_reachable_implementation_even_when_both_pass() {
         assert_eq!(instance["definition"], "sample::emit");
         assert_eq!(instance["ty"], "sample::Buffer");
         assert_eq!(instance["bound"], "sample::Sink");
-        assert_eq!(instance["rules"], "v0.6");
+        assert_eq!(instance["rules"], "v0.8");
         assert_eq!(
             instance["calls"],
             json!(["<sample::Buffer as sample::Sink>::put"])

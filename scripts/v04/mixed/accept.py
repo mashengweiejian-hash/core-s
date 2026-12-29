@@ -87,7 +87,7 @@ def preflight(x):
     macro.write_bytes(raw+b'\n// substituted\n')
     assert reasons(expect(x,'sdk-substitution',['check'],2,'UNKNOWN'))==['MACRO_CONTENT_MISMATCH']
     macro.write_bytes(raw)
-    for i,flags in enumerate(([],['--rules','v0.4'],['--schema','core.agent.v2','--rules','v0.4'])):
+    for i,flags in enumerate(([],['--rules','v0.8'],['--schema','core.agent.v2','--rules','v0.8'])):
         d=expect(x,'older-'+str(i),['check'],2,'UNKNOWN',flags=flags)
         assert reasons(d)==['REQUIRES_CORE_AGENT_V3']
     expect(x,'bad-negotiation',['check'],3,'ERROR',flags=['--rules','v0.3','--schema','core.agent.v3'])
@@ -153,7 +153,7 @@ def main_flow(x):
         else:
             assert result['dependent_roots']==[QUOTE] and result['roots'][QUOTE]==d['roots'][QUOTE]
     args=['verify',DEBIT,'--seed','27']
-    if FLAGS[1]=='v0.8':
+    if FLAGS[1] in ('v0.8','v1.0'):
         # Any T blocks L2 for the entire v0.8 workspace, including V siblings.
         blocked_l2(x,'no-trusted-l2',['verify',QUOTE,'--seed','27'])
         blocked_l2(x,'no-sibling-l2',args)
@@ -172,10 +172,6 @@ def main_flow(x):
         restored=expect(x,'restored-conditional',['check'],2,'CONDITIONAL',cargo=True)
         assert restored['snapshot']==snap and restored['roots']==d['roots']
         blocked_l2(x,'no-trusted-replay',replay)
-    else:
-        notrun=expect(x,'no-trusted-l2',['verify',QUOTE,'--seed','27'],2,'NOT_RUN',cargo=True)
-        assert notrun['l2']['status']=='NOT_RUN' and notrun['workspace_status']=='CONDITIONAL'
-        exercise_debit(x,args,'CONDITIONAL')
     return d,grants
 
 
@@ -238,9 +234,8 @@ def mutations(x,d,grants):
 if __name__=='__main__':
     from variants import variants
     from ffi import ffi
-    if sys.argv[3:] in (["--v05"], ["--v06"], ["--current"]):
-        # Separate process. Bind the approval digest and the CLI to the same rule set.
-        FLAGS[1] = {"--v05": "v0.5", "--v06": "v0.6", "--current": "v0.8"}[sys.argv[3]]
+    if sys.argv[3:] in (["--current"], ["--next"]):
+        FLAGS[1] = "v1.0" if sys.argv[3] == "--next" else "v0.8"
         lab = Lab(Path(sys.argv[1]), Path(sys.argv[2]))
         main_flow(lab)
         lab.record("complete", cli=sha(lab.cli.read_bytes()), rules=FLAGS[1])

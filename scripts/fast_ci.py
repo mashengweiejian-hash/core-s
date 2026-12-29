@@ -54,7 +54,7 @@ def select(files, packages):
         parts = path.split("/")
         if path in ("scripts/check_library.py", "scripts/vscode/library.js"):
             jobs.add("bare")
-        elif path.startswith(("docs/v0.5/capabilities.", "docs/v0.6/capabilities.")):
+        elif path.startswith(("docs/v0.8/capabilities.",)):
             jobs.add("contracts")
         elif path.startswith(("scripts/rc_guard/", "docs/v0.7/research/")):
             jobs.add("guard")
@@ -67,7 +67,7 @@ def select(files, packages):
         elif path == "scripts/check_m2.py":
             jobs.add("reuse")
         elif path.startswith("scripts/v05/"):
-            jobs.add("pilot")
+            jobs.add("public97")
         elif path.startswith(("editors/vscode/", "scripts/vscode/")):
             jobs.add("vscode")
         elif path.endswith(".md") or path.startswith("docs/"):
@@ -154,8 +154,8 @@ def check_selection(packages):
         ("scripts/session_client.py", {"session"}, set()),
         ("crates/cargo-core/src/serve/mod.rs", {"fmt", "rules", "rust", "sdk", "session", "lsp", "reuse", "contracts", "diff"},
          {"cargo-core"}),
-        ("docs/v0.6/capabilities.json", {"contracts"}, set()),
-        ("scripts/v05/pkg-config.patch", {"pilot"}, set()),
+        ("docs/v0.8/capabilities.json", {"contracts"}, set()),
+        ("scripts/v05/pkg-config.patch", {"public97"}, set()),
         ("crates/core-engine/tests/fixtures/panic/dead/input.rs", {"fmt", "contracts"}, set()),
         ("crates/core-engine/src/rules.rs", {"fmt", "rust", "contracts", "rules", "sdk", "session", "lsp", "reuse"},
          {"core-engine", "cargo-core"}),
@@ -174,8 +174,8 @@ def plan():
     files, packages = changed(), workspace()
     check_selection(packages)
     jobs, selected = select(files, packages)
-    if PARALLEL and "scripts/check_semantics.py" in (files or []):
-        jobs = sorted(set(jobs) | {"rules", "bare"})
+    if PARALLEL and (os.environ.get("GITHUB_REF") == "refs/heads/dev/v1.0-m3" or "scripts/check_semantics.py" in (files or [])):
+        jobs = sorted(set(jobs) | {"rules", "bare", "public97", "sdk", "diff", "lsp", "pr", "readonly", "reuse", "vscode", "guard"})
     if PARALLEL and ("rules" in jobs or any(
             p.startswith(("scripts/g2/", "scripts/check_layout.py", "scripts/check_guards.py",
                           "scripts/g4/", "scripts/check_os.py", "docs/v0.8/", "editors/vscode/",
@@ -187,7 +187,7 @@ def plan():
                                    "g2host", "g2arm", "g2x86", "g3host", "g3arm", "g3x86", "g4os"})
         jobs.insert(0, jobs.pop(jobs.index("g4os")))
     if PARALLEL and "rules" in jobs:
-        jobs[:0] = ["g2v10arm", "g2v10soft", "g2v10x86"]
+        jobs[:0] = ["g3migration", "g2v10arm", "g2v10soft", "g2v10x86"]
     if PARALLEL and "rules" in jobs and "bare" not in jobs:
         jobs.append("bare")
     if PARALLEL and "session" in jobs:
@@ -220,19 +220,8 @@ def plan():
 
 
 def matrix():
-    def evaluate():
-        call("cargo", "test", "--locked", "-p", "core-engine", "--test", "contracts")
-        return {(version, name): (ROOT / "target/capabilities" / subdir / name).read_bytes()
-                for version, subdir in (("v0.5", "."), ("v0.6", "v0.6"))
-                for name in ("capabilities.md", "capabilities.json")}
-
-    first, second = evaluate(), evaluate()
-    if first != second:
-        raise ValueError("non-deterministic capability matrix")
-    for (version, name), data in second.items():
-        if data != (ROOT / "docs" / version / name).read_bytes():
-            raise ValueError(f"{version}/{name} out of date. Review the matrix under target/capabilities.")
-    print("Both matrices are byte-identical across runs and match the public copies.")
+    # The OS gate owns the two independent renders of the published 80 rows.
+    call("cargo", "test", "--locked", "-p", "core-engine", "--test", "contracts")
 
 
 def rust():
@@ -255,17 +244,18 @@ def rust():
 
 def run(task):
     if task == "plan":
+        subprocess.run([sys.executable, "-B", "scripts/check_contracts.py", "--quiet"], cwd=ROOT, check=True)
         return plan()
     if task == "fmt":
         return call("cargo", "fmt", "--all", "--check")
-    if task.startswith("g2v10") or task in ("bare", "g2host", "g2arm", "g2x86", "g2all", "g3host", "g3arm", "g3x86", "g3all", "g4os"):
+    if task.startswith("g2v10") or task in ("g3migration", "bare", "g2host", "g2arm", "g2x86", "g2all", "g3host", "g3arm", "g3x86", "g3all", "g4os"):
         if PARALLEL:
             if (os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
                     or os.environ.get("RUNNER_OS") not in ("Linux", "Windows")):
                 raise RuntimeError("bare targets require an isolated hosted runner")
             if task not in ("g2host", "g3host"):
                 targets = ["aarch64-unknown-none", "x86_64-unknown-none"]
-                if task == "bare" or task.startswith("g2v10"):
+                if task in ("bare", "g3migration") or task.startswith("g2v10"):
                     targets.append("aarch64-unknown-none-softfloat")
                 call("rustup", "target", "add", *targets)
             call("cargo", "fetch", "--locked")
@@ -277,6 +267,8 @@ def run(task):
         if task == "g4os":
             call(sys.executable, "-B", "scripts/vscode/package.py", "--out", target / "g4os")
             return call(sys.executable, "-Bu", "scripts/check_os.py", target / "g4os")
+        if task == "g3migration":
+            return call(sys.executable, "-Bu", "scripts/check_migration.py")
         if task.startswith("g3"):
             return call(sys.executable, "-Bu", "scripts/check_guards.py", task[2:])
         if task.startswith("g2v10"):
@@ -293,7 +285,7 @@ def run(task):
             return call(sys.executable, "-Bu", G5[task])
     if os.environ.get("GITHUB_ACTIONS") == "true":
         call("cargo", "fetch", "--locked")
-        if task in G5 or task in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff", "vscode"):
+        if task in G5 or task in ("sdk", "rules", "diff", "session", "lsp", "reuse", "parity", "m5diff", "vscode"):
             call("cargo", "fetch", "--locked", cwd=ROOT / "examples/starter")
     os.environ["CARGO_NET_OFFLINE"] = "true"
     if task == "contracts":
@@ -303,7 +295,7 @@ def run(task):
             call("cargo", "clippy", "--workspace", "--all-targets", "--frozen", "--", "-D", "warnings")
             return call("cargo", "test", "--workspace", "--frozen")
         return rust()
-    if task not in G5 and task not in ("sdk", "rules", "pilot", "diff", "session", "lsp", "reuse", "parity", "m5diff", "vscode"):
+    if task not in G5 and task not in ("sdk", "rules", "diff", "session", "lsp", "reuse", "parity", "m5diff", "vscode"):
         raise ValueError(task)
     call("cargo", "build", "--locked", "-p", "cargo-core")
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
@@ -333,18 +325,6 @@ def run(task):
         if PARALLEL:  # In its own parallel lane with the verified release binary.
             return
         return call(sys.executable, "-Bu", "scripts/check_session_parity.py")
-    if task == "pilot":
-        cli = target / "debug" / ("cargo-core.exe" if os.name == "nt" else "cargo-core")
-        args = [sys.executable, "-Bu", "scripts/v05/public.py", "--cli", cli, "--compare-v05"]
-        if os.environ.get("GITHUB_ACTIONS") != "true":
-            return call(*args)
-        # No private sources or external projects. The offline runner verifies
-        # this public archive against a pinned checksum before unpacking.
-        with tempfile.TemporaryDirectory() as folder:
-            archive = Path(folder) / "pkg-config-0.3.34.crate"
-            call("curl", "--fail", "--location", "--silent", "--show-error", "--output",
-                 archive, "https://static.crates.io/crates/pkg-config/pkg-config-0.3.34.crate")
-            return call(*args, "--archive", archive)
     call(sys.executable, "-Bu", f"scripts/check_{task}.py")
     if task == "diff":
         call(sys.executable, "-Bu", "scripts/check_enqueue.py")

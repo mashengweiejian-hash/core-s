@@ -29,9 +29,7 @@ impl Machine<'_> {
             mode,
             bounds,
         };
-        let (name, z) = d
-            .result(key, (lo, hi), self.program.rules.supports_v4())
-            .map_err(domain_error(at))?;
+        let (name, z) = d.result(key, (lo, hi)).map_err(domain_error(at))?;
         let zero = Point::constant(0);
         let (lo, hi) = d.range(z, zero);
         if mode == Mode::Plain && (lo < min || hi > max) {
@@ -148,7 +146,7 @@ mod tests {
                 Ok(Val::Int(n)) => Some(n),
                 _ => panic!("unmodeled {ty} {op}"),
             };
-            if rules.supports_v4() {
+            {
                 let again = m.safe_op(
                     Num::named(ty, "x").unwrap(),
                     Num::named(ty, "d").unwrap(),
@@ -180,12 +178,7 @@ mod tests {
 
     #[test]
     fn dynamic_paths_cover_every_i8_and_u8_pair_once() {
-        verify(Rules::V03);
-    }
-    #[test]
-    fn repeated_dynamic_paths_against_wide_oracle() {
-        verify(Rules::V04);
-        verify(Rules::V05);
+        verify(Rules::V08);
     }
     fn verify(rules: Rules) {
         let mut count = 0;
@@ -235,7 +228,7 @@ mod tests {
     #[test]
     fn repeated_and_distinct_relations_have_separate_budgets() {
         let index = Index {
-            rules: Rules::V04,
+            rules: Rules::V08,
             ..Index::default()
         };
         let mut m = Machine {
@@ -271,7 +264,7 @@ mod tests {
     #[test]
     fn ordered_operands_modes_and_versions_are_distinct() {
         let index = Index {
-            rules: Rules::V04,
+            rules: Rules::V08,
             ..Index::default()
         };
         let mut m = Machine {

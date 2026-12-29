@@ -1,4 +1,4 @@
-"""Offline v0.6 Git controls on disposable public Cargo projects.
+"""Offline v0.8 Git controls on disposable public Cargo projects.
 
 With a debug cargo-core on PATH, run python3 -Bu scripts/check_m5_diff.py.
 --demo selects the four new controls. --historical also checks two actual
@@ -19,7 +19,7 @@ import time
 from check_diff import BROKER, Lab, QUOTE, ROOT, assert_unchanged, encode, files, sha, tree
 from check_enqueue import CHAIN, F
 
-RULES = "v0.6"
+RULES = "v0.8"
 PROJECT = runpy.run_path(str(BROKER))["diff_projection"]
 CONTRACT = "#[core_contracts::contract(no_alloc, no_panic)]"
 BOX = "::std::boxed::Box::new"
@@ -180,11 +180,11 @@ def reject_tampering(doc, ids):
         if edit in ("before", "after"):
             changed["records"][0][edit]["behavior"]["executed"] = True
         elif edit == "rules":
-            changed["rules"] = "v0.5"
+            changed["rules"] = "v1.0"
         elif edit == "base":
-            changed[edit]["tools"]["rules"] = "v0.5"
+            changed[edit]["tools"]["rules"] = "v1.0"
         elif edit == "head":
-            changed[edit]["tools"]["select"]["rules"] = "v0.5"
+            changed[edit]["tools"]["select"]["rules"] = "v1.0"
         elif edit == "schema":
             changed["head"]["tools"]["select"]["schema"] = "core.agent.v2"
         else:

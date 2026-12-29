@@ -81,11 +81,10 @@ impl Machine<'_> {
                         if spelling == ty && (ty == "bool" || Num::named(ty, "leaf").is_some()) => {
                     }
                     Field::Fixed(t, n)
-                        if self.program.rules.supports_v8()
-                            && syn::parse_str::<Type>(spelling)
-                                .ok()
-                                .and_then(|a| crate::layout::fixed_array(&a))
-                                == Some((t.clone(), *n)) => {}
+                        if syn::parse_str::<Type>(spelling)
+                            .ok()
+                            .and_then(|a| crate::layout::fixed_array(&a))
+                            == Some((t.clone(), *n)) => {}
                     Field::Local(child)
                         if syn::parse_str(spelling)
                             .ok()
@@ -106,7 +105,7 @@ impl Machine<'_> {
         let Type::Path(t) = ty else {
             return unknown(ty.span(), "RECORD_TYPE");
         };
-        if self.program.rules.supports_v3() {
+        {
             if let Some(ty) = t.path.get_ident().map(ToString::to_string) {
                 if let Some(n) = Num::named(&ty, key) {
                     let mut record = Record(BTreeMap::new(), key.to_owned(), ty.clone());
@@ -119,8 +118,7 @@ impl Machine<'_> {
             .program
             .resolve(&f.module, &t.path)
             .map_err(|_| Signal::Stop("UNKNOWN", "UNSUPPORTED_SIGNATURE", ty.span()))?;
-        if self.program.rules.supports_v6()
-            && self.program.local.plain.contains(&target)
+        if self.program.local.plain.contains(&target)
             && !self.program.records.contains_key(&target)
             && !self.program.enums.contains_key(&target)
         {
@@ -187,7 +185,7 @@ impl Machine<'_> {
         }
     }
     pub(super) fn borrow_mut(&mut self, expr: &Expr) -> Run {
-        if self.program.rules.supports_v6() {
+        {
             if let Some(v) = self.sequence_place(expr) {
                 return Ok(v);
             }
@@ -200,7 +198,7 @@ impl Machine<'_> {
         }
         // Promote a local scalar layout on its first explicit mutable
         // borrow. Both the caller and the callee retain the same place.
-        if self.program.rules.supports_v6() {
+        {
             if let Expr::Path(p) = expr {
                 if let Some(slot) = p.path.get_ident().and_then(|i| self.local(&i.to_string())) {
                     if let Val::Plain(ty, data) = &self.s.locals[slot].1 {
@@ -221,7 +219,7 @@ impl Machine<'_> {
                 }
             }
         }
-        if self.program.rules.supports_v3() {
+        {
             if let Some((root, path)) = self.location_of(expr) {
                 return Ok(Val::Record(Place { root, path }));
             }
@@ -247,7 +245,7 @@ impl Machine<'_> {
             self.tick(at)?;
             let name = format!("{prefix}{field}");
             let term = format!("{key}.{name}");
-            if self.program.rules.supports_v8() && width.starts_with('[') {
+            if width.starts_with('[') {
                 if !self.scalar_record(target) || !prefix.is_empty() {
                     return unknown(at, "FIXED_RECORD_LAYOUT");
                 }
@@ -262,17 +260,15 @@ impl Machine<'_> {
             }
             let value = if let Some(n) = Num::named(width, &term) {
                 Val::Int(n)
-            } else if self.program.rules.supports_v2() && width == "bool" {
+            } else if width == "bool" {
                 Val::Bool(self.flag(&term)?)
-            } else if self.program.rules.supports_v2() {
+            } else {
                 let child = syn::parse_str(width)
                     .ok()
                     .and_then(|p| self.program.resolve(module, &p).ok())
                     .ok_or(Signal::Stop("UNKNOWN", "RECORD_FIELD", at))?;
                 self.layout(&child, key, &format!("{name}."), r, at)?;
                 continue;
-            } else {
-                return unknown(at, "RECORD_FIELD");
             };
             r.0.insert(name, (width.clone(), value));
         }
@@ -292,9 +288,7 @@ impl Machine<'_> {
                     names.reverse();
                     return Some((root, join(&base, &names.join("."))));
                 }
-                Expr::Field(n) if self.program.rules.supports_v2() && names.len() < 3 => {
-                    current = n
-                }
+                Expr::Field(n) if names.len() < 3 => current = n,
                 _ => return None,
             }
         }
@@ -317,7 +311,7 @@ impl Machine<'_> {
     }
     pub(super) fn guarded_slot(&mut self, expr: &syn::ExprIndex, sequence: usize) {
         self.s.guarded_read = None;
-        if !self.program.rules.supports_v8() || self.s.stack.len() != 1 {
+        if self.s.stack.len() != 1 {
             return;
         }
         let Some(ticket) = self.s.guards.iter().rposition(|g| g.live && !g.disposed) else {
@@ -365,7 +359,7 @@ impl Machine<'_> {
     }
 
     pub(super) fn write_field(&mut self, id: usize, name: String, value: Val, at: Span) -> Run {
-        if self.program.rules.supports_v8() {
+        {
             // Unguarded read/pop remains outside the model. In either
             // supported case the assignment creates a fresh scalar version.
             let consumed = self.consumes_read(id, &name, &value);
@@ -390,12 +384,10 @@ impl Machine<'_> {
         let next = match value {
             Val::Int(n) if width != "bool" => {
                 let typed = n.typed(width);
-                if self.program.rules.supports_v3() {
+                {
                     let key = join(&self.s.records[id].1, &name);
                     let fresh = self.s.domain.fresh(&key);
                     Val::Int(self.version(typed, &fresh, at)?)
-                } else {
-                    Val::Int(typed)
                 }
             }
             Val::Bool(b) if width == "bool" => Val::Bool(b),

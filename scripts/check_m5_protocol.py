@@ -16,7 +16,7 @@ from check_m3 import SAFE, relation, replace
 from e2e import ROOT, Trial
 from v04.mixed.lab import encode, snapshot
 
-RULE = "v0.6"
+RULE = "v0.8"
 RUN = "meter::run"
 CALLER = "meter::outer"
 SPEND = "meter::spend"
@@ -57,7 +57,7 @@ def onboarding(t, base):
     assert doctor["recommendation"]["symbol"] == "sample::plain"
     plan = invoke("init")
     assert plan["status"] == "PREVIEW" and "core-contracts" in plan["patch"]
-    old = invoke("init", rule="v0.5")
+    old = invoke("init", rule="v1.0")
     assert old["patch"] == plan["patch"] and old["plan_sha256"] != plan["plan_sha256"]
     assert before == files(app)
     blocked = invoke("init", "--apply", "--expect", old["plan_sha256"], rc=2)
@@ -187,7 +187,7 @@ def refused(raw, schema, args=("check",), rc=0):
 
 
 def receipt_guards(raw):
-    for changes in ({"rules": "v0.5"}, {"rules": None}, {"schema": "core.agent.v0"}):
+    for changes in ({"rules": "v1.0"}, {"rules": None}, {"schema": "core.agent.v0"}):
         wrong = dict(raw, **changes)
         if wrong["rules"] is None:
             del wrong["rules"]
@@ -313,7 +313,7 @@ def behavior(t):
 
 def previews(t):
     # The adapter is the ordinary public meter example. The replacement
-    # rechecks the complete edited workspace, including a v0.6-only root.
+    # rechecks the complete edited workspace, including a v0.8-only root.
     manifest = t.work / "Cargo.toml"
     manifest.write_bytes(manifest.read_bytes() + b"\n" + relation(GOOD, source="meter::legacy").encode())
     prefix = t.original.split("    if amount")[0]
