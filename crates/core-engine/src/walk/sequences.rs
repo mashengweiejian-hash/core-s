@@ -203,6 +203,22 @@ impl Machine<'_> {
         }
         let resolved = self.program.expand_type(&f.module, ty);
         let declared = resolved.as_ref().unwrap_or(ty);
+        if self.program.rules == Rules::V10 {
+            // Unsuffixed repeat literals can get their only width from
+            // the declared array type. Preserve it for indexed writes.
+            if let (Val::Fixed(items), Some((ty, len))) =
+                (&mut *v, crate::layout::fixed_array(declared))
+            {
+                if items.len() != len {
+                    return unknown(at, "FIXED_LENGTH");
+                }
+                for cell in items {
+                    cell.bind_scalar(&ty, at)?;
+                }
+                return Ok(());
+            }
+        }
+
         if let Val::Float(value) = v {
             let Some(typed) = self
                 .program

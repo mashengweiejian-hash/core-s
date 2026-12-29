@@ -494,3 +494,65 @@ fn fixed_borrow_is_closed_only_for_local_scalar_copies() {
         view_case(case, Rules::V08, 2, reason);
     }
 }
+
+#[test]
+fn fixed_store_preserves_width_siblings_and_evaluation_order() {
+    for case in [
+        "() {let mut a=[3u16,5,7]; a[1]=9; if a[0]!=3 || a[1]!=9 || a[2]!=7 {panic!()}}",
+        "() {let mut a=[false,true]; a[0]=true; if !a[0] || !a[1] {panic!()}}",
+        "() {let mut a=[0u8;3]; a[..2].copy_from_slice(&[4u8,5]); a[2]=a[1]; if a[0]!=4 || a[1]!=5 || a[2]!=5 {panic!()}}",
+        "() {let mut a=[0u8;2]; let mut i=1usize; a[{i+=1; i}]={i-=1; 7}; if i!=1 || a[1]!=7 {panic!()}}",
+    ] {
+        view_case(case, Rules::V10, 0, "");
+    }
+}
+
+#[test]
+fn symbolic_fixed_store_binds_the_slot_and_invalidates_old_facts() {
+    for case in [
+        "(i:usize) {if i<3 {let mut a=[0u8;3]; a[i]=9; if a[i]!=9 || (i!=0 && a[0]!=0) {panic!()}}}",
+        "(i:usize) {if i<128 {let mut a=[7u8;128]; a[i]=4; if a[i]!=4 {panic!()}}}",
+    ] {
+        view_case(case, Rules::V10, 0, "");
+    }
+    // Only one of the legal indices reaches the overflow.
+    view_case(
+        "(i:usize) {if i<3 {let mut a=[0u8;3]; a[i]=255; let _=a[2]+1;}}",
+        Rules::V10,
+        1,
+        "OVERFLOW",
+    );
+}
+
+#[test]
+fn fixed_store_rejects_reachable_faults_and_keeps_legacy_refusal() {
+    for case in [
+        "() {let mut a=[0u8;2]; a[2]=7;}",
+        "() {let mut a=[0u8;0]; a[0]=7;}",
+        "(i:usize) {if i<=3 {let mut a=[0u8;3]; a[i]=1;}}",
+        "(i:usize) {let mut a=[0u8;2]; a[i]=1;}",
+    ] {
+        view_case(case, Rules::V10, 1, "OUT_OF_BOUNDS");
+        view_case(case, Rules::V08, 2, "ARRAY_WRITE");
+    }
+    for case in [
+        "() {let mut a=[0u8;2]; a[0]=255; let _=a[0]+1;}",
+        "() {let mut a:[u8;2]=[0;2]; a[1]=255; let _=a[1]+1;}",
+        "(x:u8) {let mut a=[0u8;2]; a[1]=x; let _=a[1]+1;}",
+    ] {
+        view_case(case, Rules::V10, 1, "OVERFLOW");
+        view_case(case, Rules::V08, 2, "ARRAY_WRITE");
+    }
+    for case in [
+        "() {let mut a=[[0u8;2];2]; a[0]=[1u8;2];}",
+        "() {let mut a=[[0u8;2];2]; a[0][0]=1;}",
+    ] {
+        view_case(case, Rules::V10, 2, "ARRAY_WRITE");
+    }
+    view_case(
+        "() {let mut a=[0u8;2]; a[1]=4;}",
+        Rules::V08,
+        2,
+        "ARRAY_WRITE",
+    );
+}

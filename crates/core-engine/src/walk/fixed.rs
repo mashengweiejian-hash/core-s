@@ -106,6 +106,59 @@ impl Machine<'_> {
         Ok(Val::Fixed(items))
     }
 
+    pub(super) fn store_fixed(
+        &mut self,
+        slot: usize,
+        len: usize,
+        index: &Num,
+        mut rhs: Val,
+        at: Span,
+    ) -> Run {
+        // Split off both the one-past and greater cases before choosing
+        // any in-range slot, even if some other path can complete safely.
+        if self.compare(index, &Num::constant(len as i128), at)? != Less {
+            return self.panic_risk(at, "OUT_OF_BOUNDS");
+        }
+        let n = index.narrowed(&self.s);
+        let pos = if n.exact() {
+            n.low as usize
+        } else {
+            // One fork across the remaining bounded positions. Bind the
+            // index itself so a later read through the same term agrees.
+            if n.low < 0 || n.high >= len as i128 || n.low > n.high {
+                return unknown(at, "ARRAY_WRITE");
+            }
+            let k = n.low + self.choose((n.high - n.low + 1) as usize)? as i128;
+            let (x, y) = self.points(&n, &Num::constant(k), at)?;
+            self.s
+                .domain
+                .assume(x, y, Equal)
+                .map_err(|why| Signal::Stop("UNKNOWN", why, at))?;
+            self.s.trace.push(format!("write index = {k}"));
+            k as usize
+        };
+        let Val::Fixed(items) = &mut self.s.locals[slot].1 else {
+            return unknown(at, "ARRAY_WRITE");
+        };
+        if items.len() != len {
+            return unknown(at, "ARRAY_WRITE");
+        }
+        let Some(cell) = items.get_mut(pos) else {
+            return unknown(at, "ARRAY_WRITE");
+        };
+        if !cell.scalar_copy() || std::mem::discriminant(cell) != std::mem::discriminant(&rhs) {
+            return unknown(at, "ARRAY_WRITE");
+        }
+        if let (Val::Int(old), Val::Int(new)) = (&*cell, &mut rhs) {
+            *new = new
+                .clone()
+                .with_width_of(old, at)
+                .map_err(|_| Signal::Stop("UNKNOWN", "ARRAY_WRITE", at))?;
+        }
+        *cell = rhs;
+        Ok(Val::Unit)
+    }
+
     pub(super) fn fixed_read(&mut self, items: &[Val], index: &Num, at: Span) -> Run {
         if index.low < 0 {
             return unknown(at, "INDEX_TYPE");

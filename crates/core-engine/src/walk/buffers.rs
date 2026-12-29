@@ -214,6 +214,21 @@ impl Machine<'_> {
         }
     }
     pub(super) fn store_byte(&mut self, f: &Function, i: &ExprIndex, rhs: Val) -> Run {
+        if self.program.rules == Rules::V10 {
+            if let Some(slot) = self.slot(&i.expr) {
+                if let Val::Fixed(cells) = &self.s.locals[slot].1 {
+                    if !rhs.scalar_copy() || !cells.iter().all(Val::scalar_copy) {
+                        return unknown(i.span(), "ARRAY_WRITE");
+                    }
+                    let len = cells.len();
+                    // Assignment evaluates the RHS first. Evaluate the index
+                    // once, then update the live local, never a saved clone.
+                    let index = self.index_number(f, &i.index)?;
+                    return self.store_fixed(slot, len, &index, rhs, i.span());
+                }
+            }
+        }
+
         if !matches!(&*i.expr, Expr::Path(_)) || !matches!(rhs, Val::Int(_)) {
             return unknown(i.span(), "ARRAY_WRITE");
         }
