@@ -15,18 +15,18 @@
     "coverage",
     "omitted"
   ],
-  "json": "5fde4b9d154ae00d7ca9cd1294ba4e02fcaf959e944dc5295c43bbcaa2ff7b94",
-  "markdown": "eb649581186499a8cb49e484b0246dc0cbc492fe60ec1942f26144cf0ecae07c",
+  "json": "9b2a9c60547eaa8dca3acc921d815991747a4094579718ffffc987f5e64f2b5d",
+  "markdown": "87ac1b579223471efcd6f5db4c19b160872cbaa8c6a25708829d6003515f3246",
   "original": "f3976f3f13717604f9cc12715bae8af123c7bb19",
   "original_tool": "fc369ca30b2b26a44b6574cd55df4a6ca63f2b70b5889c5118df39a2d2f149c3",
-  "revision": "226a370be0d5a2a08023895d761bc67ed09ec5b8",
+  "revision": "2fe6c63f88a51f02177745ab9dd31d68698a0dcf",
   "roots": 156,
   "rows": 162,
   "source_lock": "8519d5ccdea036c4876e382cbfbabca98f722364a31504d68a9bf235c3483ec3",
-  "tool": "9263cc44e7f49ed1b725368efa5413cbf655799b93f65580cd6f5d40f65b7aba",
+  "tool": "954563d01d31dd67e4cf68a5426398e1f2b37a5c45871ff3634ff2c140f83f0b",
   "tools": {
     "Cargo.lock": "3e81afb9cced803394434d496ce296a0f5e834e2",
     "Cargo.toml": "10713cd0176acc0891d0c6d08f2c73800d548f7e",
-    "crates": "3edeb684a5a8fb1e6fde2525d172494c8620b66e"
+    "crates": "1edb6f9da53e143ff5e06f75bec42a74cf97d011"
   }
 }
