@@ -29,13 +29,28 @@ def variants(x,doc,grants,pair,expect):
     pricing.write_text(guard+src+'\nfn outer(){let _g=Guard;}\n', newline='\n')
     pair(x,'outer-drop',base)
     pricing.write_text(guard+src.replace('rates::basis(amount)','let _g=Guard; rates::basis(amount)'), newline='\n')
-    pair(x,'inner-drop',bad,expected='UNMODELED_TYPE_OR_DROP')
+    inner=pair(x,'inner-drop',base|{QUOTE:'violation'},expected='ALLOC')
+    issue,=[d for d in inner['diagnostics'] if d['severity']!='warning']
+    assert (issue['code'],issue['reason'],issue['severity'])==('ALLOC','EXPLICIT_HEAP_REQUEST','error')
+    assert issue['symbol']==QUOTE and not issue.get('available_operations')
+    assert issue['path'][:3]==[QUOTE,'invoice_import::pricing::Guard::<Drop>','::std::boxed::Box::new']
     pricing.write_text(src.replace('rates::basis(amount)','let ptr = rates::basis; ptr(amount)'), newline='\n')
     pair(x,'indirect',bad)
     pricing.write_text(src+'\nmacro_rules! generated {()=>{fn hidden(){}}} generated!();\n', newline='\n')
     assert not expect(x,'opaque-expansion',['check'],2,'UNKNOWN')['coverage']['complete']
     pricing.write_text(src+'\nfn outer() {fn inner(){}}\n', newline='\n')
-    assert not expect(x,'block-item',['check'],2,'UNKNOWN')['coverage']['complete']
+    skipped=pair(x,'block-unrelated',base)
+    extra=set(skipped['inventory']['skipped'])-set(doc['inventory']['skipped'])
+    assert extra=={'invoice_import::pricing::outer','invoice_import::pricing::<local:0>'}
+    assert not [d for d in skipped['diagnostics'] if d['severity']!='warning']
+    pricing.write_text(src.replace('rates::basis(amount)','fn inner(){} rates::basis(amount)'), newline='\n')
+    affected=pair(x,'block-in-root',bad,expected='BLOCK_ITEM')
+    issue,=[d for d in affected['diagnostics'] if d['severity']!='warning']
+    assert (issue['symbol'],issue['reason'])==(QUOTE,'BLOCK_ITEM')
+    pricing.write_text(src+'\nfn outer() {#[cfg(any())] fn inner(){}}\n', newline='\n')
+    opaque=expect(x,'block-opaque',['check'],2,'UNKNOWN')
+    assert opaque['coverage']=={'complete':False}
+    assert [d['reason'] for d in opaque['diagnostics'] if d['severity']!='warning']==['INCOMPLETE_INVENTORY']
     x.manifest.write_text(x.original.replace('min = 0\nmax','min = 1\nmax'), newline='\n')
     x.install(x.grants())
     pricing.write_text(src.replace('rates::basis(amount)','if amount == 0 { return 0; } rates::basis(amount)'), newline='\n')
@@ -73,7 +88,14 @@ fn skipped_{label}() {{}}
                 assert set(d['dependent_roots'])==ids and d['roots'][QUOTE]==r
                 if len(ids)==2:
                     assert 'invoice_import::pricing::middle' in d['recheck']
-        view=project(entry,frozenset([QUOTE,DEBIT]),frozenset(['pricing.rate.v1']))
+        scope=(frozenset([QUOTE,DEBIT]),frozenset(['pricing.rate.v1']))
+        view=project(entry,*scope)
+        for invalid in ({k:v for k,v in entry.items() if k!='rules'},entry|{'rules':'v1.0'},entry|{'extra':True}):
+            try:
+                project(invalid,*scope)
+            except ValueError:
+                continue
+            raise AssertionError('invalid projection input accepted')
         assert b'trusted_boundary' in view and b'"restricted":true' in view
         assert all(k not in view for k in [label.encode(),b'detail_',b'private.',b'skipped_',b'snapshot',b'warning'])
         private.append(view)

@@ -43,8 +43,8 @@ fn elapsed(t: Instant) -> u64 {
     t.elapsed().as_nanos() as u64
 }
 
-fn tool_key(o: &Options, p: &Project) -> Option<String> {
-    let identity = identity::tools()?;
+fn tool_key(o: &Options, p: &Project, memo: &mut Value) -> Option<String> {
+    let identity = identity::tools()?.bind(memo)?;
     let home = cargo_home(&p.root)?;
     // Cargo just resolved this graph under the writer lock. Bind the probe
     // to selection, all effective settings, feature resolution and manifests.
@@ -143,7 +143,7 @@ pub(crate) fn tool_stamp(root: &Path) -> Option<String> {
         ));
     }
     Some(digest(
-        serde_json::to_vec(&(stamps, identity::tools())).ok()?,
+        serde_json::to_vec(&(stamps, identity::tools().map(|set| set.stamp))).ok()?,
     ))
 }
 
@@ -235,7 +235,8 @@ impl Run {
         let start = Instant::now();
         self.exe = image_stamp();
         self.guard = if serving && enabled("tools") && o.bare().is_none() && o.tools().is_none() {
-            tool_key(o, p)
+            self.next["toolset"] = self.prior["toolset"].clone();
+            tool_key(o, p, &mut self.next["toolset"])
         } else {
             None
         };
@@ -253,8 +254,8 @@ impl Run {
 
     pub fn validate(&mut self, o: &Options, p: &Project) -> Result<()> {
         let start = Instant::now();
-        let ok =
-            self.exe == image_stamp() && (self.guard.is_none() || self.guard == tool_key(o, p));
+        let ok = self.exe == image_stamp()
+            && (self.guard.is_none() || self.guard == tool_key(o, p, &mut self.next["toolset"]));
         self.revalidate += elapsed(start);
         if ok {
             Ok(())

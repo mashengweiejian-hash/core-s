@@ -213,6 +213,20 @@ def workspace(base, app, env):
         TOTAL["chains"] += 1
 
 
+def direct_pair(base, app, env):
+    trace("direct-stable-without-compiler-override")
+    assert "RUSTC" not in env
+    with Client(base, env) as client:
+        ws = client.open(app, rules="v0.8")
+        first = check(app, env, client, ws)
+        client.invalidate(ws)
+        key = client.begin(ws)
+        result = client.wait(key)
+        same(ws.render(key, result), first, LABEL)
+        assert result["measure"]["calls"] == dict(tools=0, cli=0, metadata=2, check=1)
+        assert result["measure"]["reuse"]["tools"] == "hit"
+
+
 def tool_identity(base, app, env):
     trace("tool-same-size-and-mtime")
     # Only this temporary proxy changes. Both variants forward every operation
@@ -312,7 +326,9 @@ def environment(base, app, env):
     # with a changed environment, keeping the same on-disk proof cache.
     with Client(base, env) as c:
         original = check(app, env, c, c.open(app, rules="v0.8"))
-    for key, value in (("RUSTFLAGS", "--cfg m2_probe"), ("RUSTC", "rustc")):
+    for key, value in (("RUSTFLAGS", "--cfg m2_probe"), ("RUSTC", "rustc"),
+                       ("RUSTC", str(Path(env["CARGO"]).with_name("rustc.exe" if os.name == "nt" else "rustc"))),
+                       ("RUSTC_WORKSPACE_WRAPPER", str(base / "missing-wrapper"))):
         variant = dict(env, **{key: value})
         with Client(base, variant) as c:
             unbound(app, variant, c, c.open(app, rules="v0.8"), ["UNVERIFIED_COMPILER_CONFIG"])
@@ -387,6 +403,7 @@ def run(base, debug):
     assert compiler.parent == Path(env["CARGO"]).parent
     env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
     app = stage(base, "starter")
+    direct_pair(base, app, env)
     tool_identity(base, app, env)
     workspace(base, app, env)
     environment(base, app, env)
