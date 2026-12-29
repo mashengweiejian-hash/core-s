@@ -32,41 +32,161 @@ def linux():
             continue
 
 
-def darwin():
-    # libproc.h / sys/proc_info.h: PROC_UID_ONLY, PROC_PIDTBSDINFO.
+# Darwin LP64 sys/sysctl.h, sys/proc.h. A kinfo_proc is 648 bytes:
+# start timeval 0, state 36, pid 40, ruid 392, euid 420, ppid 560, pgid 564.
+_KINFO = struct.Struct("=qi24xb3xi348xI24xI136xii80x")
+_SELF = struct.Struct("=12xIII4xI88xQQ")  # PROC_PIDTBSDINFO, observer only
+
+
+class _Info(NamedTuple):
+    sec: int
+    usec: int
+    state: int
+    pid: int
+    ruid: int
+    euid: int
+    parent: int
+    group: int
+
+    @property
+    def birth(self):
+        if self.sec <= 0 or not 0 <= self.usec < 1_000_000:
+            raise RuntimeError("Missing child creation time")
+        return self.sec * 1_000_000 + self.usec
+
+
+def _observer():
+    # The observer cannot exit or recycle its own PID during this call.
+    # Cross-check the offsets and start time against a second native ABI.
     lib = C.CDLL("/usr/lib/libproc.dylib", use_errno=True)
-    size = 4096
-    while True:
-        ids = (C.c_int * size)()
-        C.set_errno(0)
-        length = lib.proc_listpids(4, os.getuid(), ids, C.sizeof(ids))
-        native_errno = C.get_errno()
-        if length <= 0 or length % C.sizeof(C.c_int):
-            raise RuntimeError("Cannot enumerate editor processes")
-        if length < C.sizeof(ids):
-            break
-        size *= 2
-    header = struct.Struct("=12xII100xQQ")
-    buf = C.create_string_buffer(header.size)
-    for pid in ids[:length // C.sizeof(C.c_int)]:
-        if pid <= 0:
+    buf = C.create_string_buffer(_SELF.size)
+    C.set_errno(0)
+    n = lib.proc_pidinfo(os.getpid(), 3, C.c_uint64(0), buf, len(buf))
+    native_errno = C.get_errno()
+    if n != _SELF.size:
+        if native_errno:
+            raise OSError(native_errno, os.strerror(native_errno))
+        raise RuntimeError("Process table self-check failed")
+    return _SELF.unpack(buf)
+
+
+def _decode(data, observer):
+    if not data or len(data) % _KINFO.size:
+        raise RuntimeError("Incomplete process table")
+    rows = {}
+    for fields in _KINFO.iter_unpack(data):
+        item = _Info(*fields)
+        if item.pid == 0:
             continue
-        actual = ppid = birth = None  # Never attribute an earlier row to a failed read.
-        C.set_errno(0)
-        n = lib.proc_pidinfo(pid, 3, C.c_uint64(0), buf, header.size)
+        if item.pid < 0 or item.pid in rows:
+            raise RuntimeError("Inconsistent editor process identity")
+        rows[item.pid] = item
+    own = rows.get(os.getpid())
+    if (not own or own.birth <= 0 or own.parent != os.getppid()
+            or own.ruid != os.getuid() or own.euid != os.geteuid() or own.group != os.getpgrp()
+            or (own.pid, own.parent, own.euid, own.ruid, own.sec, own.usec) != observer):
+        raise RuntimeError("Process table self-check failed")
+    return rows
+
+
+def _table(observer):
+    if C.sizeof(C.c_void_p) != 8:
+        raise RuntimeError("Requires native 64-bit Python")
+    query = C.CDLL(None, use_errno=True).sysctl
+    query.argtypes = [C.POINTER(C.c_int), C.c_uint, C.c_void_p, C.POINTER(C.c_size_t),
+                      C.c_void_p, C.c_size_t]
+    query.restype = C.c_int
+    mib = (C.c_int * 3)(1, 14, 0)  # CTL_KERN, KERN_PROC, KERN_PROC_ALL
+    size = 1024 * 1024
+    while size <= 128 * 1024 * 1024:
+        buf = C.create_string_buffer(size)
+        length = C.c_size_t(size)
+        if query(mib, len(mib), buf, C.byref(length), None, 0) == 0:
+            if length.value > size:
+                raise RuntimeError("Incomplete process table")
+            return _decode(memoryview(buf)[:length.value], observer)
         native_errno = C.get_errno()
-        if n != header.size:
-            if n <= 0 and native_errno in (errno.ESRCH, errno.ENOENT):
+        if native_errno != errno.ENOMEM:
+            raise OSError(native_errno, os.strerror(native_errno))
+        # Discard the entire short buffer, never combine partial snapshots.
+        size *= 2
+    raise RuntimeError("Process table exceeds limit")
+
+
+def darwin(tracker=None):
+    observer = _observer()
+    before = _table(observer)
+    me = os.getpid()
+    users = {os.getuid(), os.geteuid()}
+    root = tracker.pid if tracker else None
+    known = dict(tracker.known) if tracker else {}
+    tracked = set(known) | {me}
+    if root is not None:
+        tracked.add(root)
+    sessions = tracker.sessions if tracker else set()
+    lookups = {}
+    same_group = set()
+    for pid, item in before.items():
+        if (users.isdisjoint((item.ruid, item.euid)) and pid not in tracked
+                and item.parent not in tracked and item.group not in sessions):
+            continue
+        try:
+            lookups[pid] = os.getsid(pid)
+        except OSError as exc:
+            if pid == me:
+                raise
+            if exc.errno in (errno.ESRCH, errno.ENOENT):
+                lookups[pid] = None
+            elif (exc.errno == errno.EPERM and pid not in tracked and item.parent not in tracked
+                  and item.group == before[me].group and item.group > 0 and item.group not in sessions):
+                # Members of the observer's own process group necessarily
+                # share its session. Never infer membership from UID alone.
+                same_group.add(pid)
+                lookups[pid] = os.getsid(0)
+            else:
+                raise
+    if lookups.get(me) != os.getsid(0):
+        raise RuntimeError("Process table self-check failed")
+
+    # getsid is a separate syscall. Bind it to the same birth on both sides.
+    after = _table(observer)
+
+    def require_gone(pid):
+        # A missing tracked PID must really have left the process table.
+        try:
+            os.getsid(pid)
+        except OSError as exc:
+            if exc.errno in (errno.ESRCH, errno.ENOENT) and pid not in after:
+                return
+            raise
+        raise RuntimeError("Cannot identify editor process")
+
+    if tracker:
+        for pid in tracker.live - before.keys():
+            require_gone(pid)
+    for pid, sid in lookups.items():
+        item = before[pid]
+        other = after.get(pid)
+        if pid in known and known[pid] != item.birth:
+            raise RuntimeError("Inconsistent editor process identity")
+        if other is None:
+            if pid in tracked or item.parent in tracked or sid in sessions:
+                require_gone(pid)
+            continue  # Exited during the sample.
+        if (item.sec, item.usec) != (other.sec, other.usec):
+            if pid in tracked or item.parent in tracked or other.parent in tracked or sid in sessions:
+                raise RuntimeError("Inconsistent editor process identity")
+            continue  # Unrelated PID reused. Never splice the two lifetimes.
+        if pid in same_group and (other.group != item.group or other.parent in tracked):
+            raise RuntimeError("Cannot identify editor process")
+        if sid is None:
+            if other.state == 5:  # SZOMB, no longer executing
                 continue
             raise RuntimeError("Cannot identify editor process")
-        actual, ppid, sec, usec = header.unpack(buf)
-        birth = sec * 1_000_000 + usec
-        if actual != pid:
+        if (sid < 0 or item.parent < 0
+                or (pid == root and (item.parent != me or other.parent != me or sid != pid))):
             raise RuntimeError("Inconsistent editor process identity")
-        try:
-            yield pid, Row(birth, ppid, os.getsid(pid))
-        except ProcessLookupError:
-            continue
+        yield pid, Row(item.birth, item.parent, sid)
 
 
 def windows():
@@ -104,9 +224,9 @@ def windows():
     raise RuntimeError("Incomplete process table")
 
 
-def snapshot():
+def snapshot(tracker=None):
     get = {"linux": linux, "darwin": darwin, "win32": windows}[sys.platform]
-    rows = dict(get())
+    rows = dict(get(tracker) if sys.platform == "darwin" else get())
     # Check the ABI on the observer, including parent and creation fields.
     own = rows.get(os.getpid())
     if not own or own.birth <= 0 or own.parent != os.getppid():
@@ -142,8 +262,6 @@ def monitor_error(exc):
             for key in ("pid", "n", "birth", "actual", "ppid", "length", "status", "native_errno"):
                 if type(local.get(key)) is int:
                     fields[key] = local[key]
-            if name == "darwin" and "header" in local:
-                fields["expected"] = local["header"].size
             if name == "_sample" and "row" in local:
                 fields["birth"] = local["row"].birth
             if name == "snapshot" and local.get("own") is not None:
@@ -169,12 +287,13 @@ class Tracker:
         self.reused = set()
         self.parents = {}
         self.sessions = set()
+        self.live = set()
         self.samples = 0
         self.peak = 0
         self.adopted = set()
 
     def __enter__(self):
-        rows = snapshot()
+        rows = snapshot(self)
         root = rows.get(self.pid)
         if not root or root.birth <= 0 or root.parent != os.getpid():
             raise RuntimeError("Editor not directly observed at launch")
@@ -197,7 +316,7 @@ class Tracker:
     def _monitor(self):
         try:
             while not self.stop.wait(0.075):
-                self._sample(snapshot())
+                self._sample(snapshot(self))
         except Exception as exc:
             self.failed = True
             # The first fault ends sampling. Flush it even if the host is still waiting.
@@ -251,6 +370,8 @@ class Tracker:
                 del by_pid[pid]
         self.parents.update(live)
         self.known.update(live)
+        if sys.platform == "darwin":
+            self.live = {pid for pid, _ in live}
         self.peak = max(self.peak, len(live))
         return live
 
@@ -263,7 +384,7 @@ class Tracker:
         deadline = time.monotonic() + 12
         clean = 0
         while time.monotonic() < deadline:
-            live = self._sample(snapshot())
+            live = self._sample(snapshot(self))
             clean = 0 if live else clean + 1
             if clean >= 3:
                 if not ids.issubset({pid for pid, _ in self.known}):
