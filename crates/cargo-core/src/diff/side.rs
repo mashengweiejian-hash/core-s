@@ -172,12 +172,8 @@ fn seal(
         .iter()
         .filter(|d| d["severity"] != "warning")
         .map(|d| {
-            let mut item = json!({"symbol":d["symbol"],"code":d["code"],"reason":d["reason"]});
             // Keep the witness on its original revision in local JSON only.
-            if containers {
-                item["path"] = d["path"].clone();
-            }
-            item
+            json!({"symbol":d["symbol"],"code":d["code"],"reason":d["reason"],"path":d["path"]})
         })
         .collect();
     if diagnostics.iter().any(|d| d["code"] == "UNKNOWN") {

@@ -77,14 +77,13 @@ impl Index {
                                 r.issue("RESOURCE_COPY", "Copy/Clone implementation", &id, at, &[]);
                                 continue;
                             }
-                            "Drop" | "std::ops::Drop" | "core::ops::Drop" => {
+                            "Drop" | "std::ops::Drop" | "core::ops::Drop"
                                 if !self.drops.contains_key(&id)
-                                    && id.split("::").next() == module.split("::").next()
-                                {
-                                    if let Some(body) = layout::drop_function(module, file, i) {
-                                        self.drops.insert(id, body);
-                                        continue;
-                                    }
+                                    && id.split("::").next() == module.split("::").next() =>
+                            {
+                                if let Some(body) = layout::drop_function(module, file, i) {
+                                    self.drops.insert(id, body);
+                                    continue;
                                 }
                             }
                             _ => {}

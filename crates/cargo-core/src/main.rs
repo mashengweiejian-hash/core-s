@@ -91,17 +91,15 @@ impl Session {
                 &prior["database"],
                 (o.rules, o.bare()),
                 if o.agent_v3 {
-                    {
-                        let rows = s.binding["governance"]["entries"].clone();
-                        Some(if o.command == "check" {
-                            core_engine::Advice::Mixed(
-                                rows,
-                                Box::new(core_engine::Advice::Discover(p.replacements.clone())),
-                            )
-                        } else {
-                            core_engine::Advice::Inventory(rows)
-                        })
-                    }
+                    let rows = s.binding["governance"]["entries"].clone();
+                    Some(if o.command == "check" {
+                        core_engine::Advice::Mixed(
+                            rows,
+                            Box::new(core_engine::Advice::Discover(p.replacements.clone())),
+                        )
+                    } else {
+                        core_engine::Advice::Inventory(rows)
+                    })
                 } else {
                     o.agent_v2
                         .then(|| core_engine::Advice::Discover(p.replacements.clone()))
@@ -291,8 +289,7 @@ fn main() -> ExitCode {
     // Parse failures have no rule identity, regardless of the default rule.
     if !parsed {
         body.as_object_mut().unwrap().remove("snapshot");
-    }
-    if parsed {
+    } else {
         body["rules"] = json!(o.rules.name());
     }
     if o.bare().is_some() && !job.stale {
