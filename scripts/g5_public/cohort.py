@@ -210,7 +210,9 @@ def score(projects):
                       if any(v[k] != val for k, val in v["historical"].items()))
     require(changes == {("UNSUPPORTED_EXPRESSION", "READONLY_CURSOR"): 2,
                         ("ARRAY_ELEMENT", "FIXED_LENGTH"): 2,
-                        ("UNSUPPORTED_SLICE", "MATRIX_LAYOUT"): 1}, "U migration inventory")
+                        ("UNSUPPORTED_SLICE", "MATRIX_LAYOUT"): 1,
+                        ("UNSUPPORTED_SLICE", "UNRESOLVED_CALL"): 1,
+                        ("UNSUPPORTED_SLICE", "VECTOR_CAPACITY"): 1}, "U migration inventory")
     pkg = {v["id"]: v["code"] for v in projects[PKG]["roots"].values()}
     require(pkg == {"P1": "UNKNOWN", "P2": "UNKNOWN",
                     "P3": "UNKNOWN" if HOST == "win32" else "PANIC", "P4": "UNKNOWN"},
@@ -218,7 +220,12 @@ def score(projects):
     counts.update(v["evidence"] for v in projects[PKG]["roots"].values())
     f, unknown = (7, 56) if HOST == "win32" else (8, 55)
     require(counts == dict(verified=34, violation=f, unknown=unknown), "public verdict totals")
+    migrations = {key: dict(before=v["historical"], after={k: v[k] for k in ("first", "at")})
+                  for _, key, v in extension if v["evidence"] == "unknown"
+                  and any(v[k] != val for k, val in v["historical"].items())}
+    require(len(migrations) == 7, "unaccounted U change")
     return dict(projects=len(projects), migrated_unknowns={b: n for (a, b), n in changes.items()},
+                migrations=migrations,
                 R=sum(counts.values()), V=counts["verified"],
                 F=counts["violation"], U=counts["unknown"], T=0, pkg=pkg,
                 extension=dict(R=len(rows), U05=u, S=new, strict=strict, A=a, net=new-a,

@@ -95,10 +95,19 @@ class Peer:
         except (OSError, ValueError, queue.Full):
             self.bad_stream = True
 
+    def send(self, data):
+        # A child can close the read end before poll() reports its exit.
+        # Write control frames directly so a failed STOP leaves no bytes
+        # for a buffered close to send again during mandatory job cleanup.
+        while data:
+            count = os.write(self.proc.stdin.fileno(), data)
+            if not count:
+                raise BrokenPipeError
+            data = data[count:]
+
     def arm(self, identity):
         self.key = (identity + " " + secrets.token_hex(16)).encode()
-        self.proc.stdin.write(b"GO " + self.key + b"\n")
-        self.proc.stdin.flush()
+        self.send(b"GO " + self.key + b"\n")
 
     def poll(self):
         if getattr(self, "bad_stream", False):
@@ -138,8 +147,7 @@ class Peer:
     def cancel(self):
         if self.proc.poll() is None:
             try:
-                self.proc.stdin.write(b"STOP\n")
-                self.proc.stdin.flush()
+                self.send(b"STOP\n")
             except (BrokenPipeError, OSError):
                 pass
 

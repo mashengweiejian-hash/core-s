@@ -175,7 +175,8 @@ def expected_for_rule(frozen, stage, marked):
             "UNSUPPORTED_EXPRESSION", "ARRAY_ELEMENT", "UNSUPPORTED_SLICE"}:
         return expected
     path, line, col = frozen[at].rsplit(":", 2)
-    src = marked[Path(path)].replace(pkg.ATTR, b"").splitlines()[int(line) - 1]
+    lines = marked[Path(path)].replace(pkg.ATTR, b"").splitlines()
+    src = lines[int(line) - 1]
     start = int(col) - 1
     # The v0.8 while-let consumer checks the cursor on the full loop.
     if (frozen[reason] == "UNSUPPORTED_EXPRESSION" and start >= 6
@@ -189,6 +190,17 @@ def expected_for_rule(frozen, stage, marked):
     elif frozen[reason] == "UNSUPPORTED_SLICE" and re.match(
             rb"\[\[u\d+; [A-Za-z_]\w*\]; [A-Za-z_]\w*\]", src[start:]):
         expected[reason] = "MATRIX_LAYOUT"
+    elif frozen[reason] == "UNSUPPORTED_SLICE" and src[start:].startswith(b"&[bool]"):
+        # The released rule admits the boolean input. Identify the first
+        # unsupported operation by its spelling in the pinned original body.
+        operations = ((rb"std::collections::\w+::new\(\)", "UNRESOLVED_CALL"),
+                      (rb"vec!\[false; \w+\]", "VECTOR_CAPACITY"))
+        end = lines.index(b"}", int(line))
+        sites = [(n, m.start()+1, cause) for n, row in enumerate(lines[int(line):end], int(line)+1)
+                 for pattern, cause in operations if (m := re.search(pattern, row))]
+        require(len(sites) == 1, "ambiguous operation after slice input")
+        n, column, expected[reason] = sites[0]
+        expected[at] = f"{path}:{n}:{column}"
     return expected
 
 

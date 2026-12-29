@@ -179,7 +179,11 @@ def adapter(mode, root, host):
     if mode == "missing-receipt":
         return
     if mode == "protocol":
+        # Force cancellation with a live, admitted worker whose command
+        # pipe is already closed. Its grandchild must still be drained.
+        os.close(0)
         print("sensitive-value", flush=True)
+        time.sleep(.5)
         return
     if mode == "stream":
         os.close(1)
