@@ -592,9 +592,12 @@ impl Machine<'_> {
                                     "u32" | "i32" | "f32" | "char" => 4,
                                     "u64" | "i64" | "f64" => 8,
                                     "usize" | "isize" => match self.program.target.as_deref() {
-                                        Some("aarch64-unknown-none" | "x86_64-unknown-none") => 8,
+                                        Some(target) => {
+                                            self.program.rules.bare_pointer_bytes(target).ok_or(
+                                                Signal::Stop("UNKNOWN", "UNKNOWN_LAYOUT", c.span()),
+                                            )?
+                                        }
                                         None => std::mem::size_of::<usize>() as i128,
-                                        _ => return unknown(c.span(), "UNKNOWN_LAYOUT"),
                                     },
                                     _ => return unknown(c.span(), "UNKNOWN_LAYOUT"),
                                 };

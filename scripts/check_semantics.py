@@ -51,11 +51,36 @@ def published(folder):
     return exe
 
 
+def diagnostics(rows):
+    # Independent rustc jobs interleave. Preserve every warning and its
+    # order within the emitting package, and the exact L1 diagnostic order.
+    ordered, warnings = [], {}
+    for a in rows:
+        item = (a.get("symbol"), a["code"], a["reason"], a.get("span"), a.get("path"),
+                a.get("severity"), a.get("level"), a.get("secondary"))
+        if a.get("severity") == "warning" and a["reason"] == "COMPILER" and a.get("symbol"):
+            warnings.setdefault(a["symbol"], []).append(item)
+        else:
+            ordered.append(item)
+    return ordered, warnings
+
+
+def check_comparator():
+    a = dict(code="dead_code", symbol="left", reason="COMPILER", severity="warning")
+    b = dict(a, symbol="right")
+    c = dict(a, span={"start": 1})
+    assert diagnostics([a, b, c]) == diagnostics([b, a, c])
+    for changed in ([b, c, a], [a, b], [a, b, c, c], [a, b, dict(c, span=None)]):
+        assert diagnostics([a, b, c]) != diagnostics(changed)
+    f = dict(a, reason="OUT_OF_BOUNDS", severity="error")
+    g = dict(f, symbol="right")
+    assert diagnostics([f, g]) != diagnostics([g, f])
+
+
 def facts(p, d):
     return (p.returncode, d.get("rules"), d["status"], d.get("coverage"),
             {k: (r["grade"], r["evidence"]) for k, r in d.get("roots", {}).items()},
-            [(a.get("symbol"), a["code"], a["reason"], a.get("span"), a.get("path"))
-             for a in d.get("diagnostics", [])])
+            *diagnostics(d.get("diagnostics", [])))
 
 
 class Gate:
@@ -92,16 +117,18 @@ class Gate:
         if self.old:
             now = facts(*read(t.cli, "v0.8"))
             prior = facts(*read(self.old, "v0.8"))
-            fields = ("exit", "rules", "status", "coverage", "roots", "diagnostics")
+            fields = ("exit", "rules", "status", "coverage", "roots", "diagnostics", "warnings_by_package")
             # Retain order and multiplicity, including all paths and byte spans.
             if now != prior:
                 changed = [k for k, x, y in zip(fields, now, prior) if x != y]
                 def reasons(result):
-                    return [(a[0], a[1], a[2]) for a in result[-1]][:6]
+                    return ([(a[0], a[1], a[2]) for a in result[-2]][:6],
+                            {k: len(v) for k, v in result[-1].items()})
                 raise AssertionError(("frozen drift", label, changed, reasons(now), reasons(prior)))
             evidence = json.dumps(prior, sort_keys=True, separators=(",", ":")).encode()
             self.emit("frozen", label=label, source=sha(t.src), manifest=sha(t.manifest),
-                      fields=fields, status=prior[2], digest=hashlib.sha256(evidence).hexdigest())
+                      fields=fields, status=prior[2], warnings={k: len(v) for k, v in prior[-1].items()},
+                      digest=hashlib.sha256(evidence).hexdigest())
             self.total["compared"] += 1
         if error:
             assert not d.get("roots") and d["status"] not in ("PASS", "CONDITIONAL")
@@ -189,8 +216,9 @@ def values(fault, size):
          "[2u8;2][x as usize]", "== -1i128", "== 1i128")
     root("cast", "minimum", "x:i128", "if x!=i128::MIN {return 0;} [3u8;1][x as usize]",
          "i128::MIN", "i128::MAX")
-    root("cast", "byte_width", "n:usize",
-         "if core::mem::size_of::<usize>()!=8 {return [1u8;1][n];} 0", "!=8", "!=4")
+    for word in ("usize", "isize"):
+        root("cast", "byte_width_"+word, "n:usize",
+             "if core::mem::size_of::<"+word+">()!=8 {return [1u8;1][n];} 0", "!=8", "!=4")
     root("cast", "low", "x:u16", "if x!=257 {return 0;} [1u8;2][x as u8 as usize]", "257", "511")
     root("cast", "negative", "x:i8", "if x!=0 {return 0;} [1u8;2][x as i64 as usize]", "x!=0", "x!= -1")
     root("cast", "wrap", "x:u16", "if x<255 || x>257 {return 0;} let y=x as u8;"
@@ -404,6 +432,7 @@ def guards(g, t, profile, owner):
 
 def main():
     assert __debug__ and sys.argv[1] in (*TARGETS, "all")
+    check_comparator()
     with tempfile.TemporaryDirectory() as folder:
         old = published(Path(folder)) if "--published" in sys.argv else None
         for mode, target in TARGETS.items():

@@ -62,6 +62,12 @@ impl Rules {
     pub fn supports_v8(self) -> bool {
         matches!(self, Self::V08 | Self::V10)
     }
+    // Every admitted bare target is little-endian with 64-bit pointers.
+    // Never infer another target's layout from the host running the checker.
+    pub(super) fn bare_pointer_bytes(self, target: &str) -> Option<i128> {
+        self.bare_target(target).then_some(8)
+    }
+
     pub fn bare_target(self, name: &str) -> bool {
         (self.supports_v8() && matches!(name, "aarch64-unknown-none" | "x86_64-unknown-none"))
             || (self == Self::V10 && name == "aarch64-unknown-none-softfloat")
@@ -71,6 +77,26 @@ impl Rules {
 #[cfg(test)]
 mod tests {
     use super::Rules;
+    #[test]
+    fn bare_pointer_width_follows_the_selected_rule() {
+        for name in [
+            "aarch64-unknown-none",
+            "x86_64-unknown-none",
+            "aarch64-unknown-none-softfloat",
+        ] {
+            assert_eq!(Rules::V10.bare_pointer_bytes(name), Some(8));
+            assert_eq!(
+                Rules::V08.bare_pointer_bytes(name),
+                if name.ends_with("-softfloat") {
+                    None
+                } else {
+                    Some(8)
+                }
+            );
+            assert_eq!(Rules::V06.bare_pointer_bytes(name), None);
+        }
+        assert_eq!(Rules::V10.bare_pointer_bytes("thumbv7em-none-eabi"), None);
+    }
     #[test]
     fn stable_default_and_explicit_versions() {
         assert_eq!(Rules::default(), Rules::V08);
