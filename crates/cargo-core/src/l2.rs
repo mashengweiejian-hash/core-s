@@ -207,6 +207,8 @@ fn inner(o: &Options, p: &Project, s: &Snapshot, db: &Value) -> Result<Outcome> 
         // Keep v0.6 replay commands bound to their explicit rule and schema,
         // even when the default matches.
         let selection = match (o.rules, o.agent_v3) {
+            (core_engine::Rules::V10, true) => " --rules v1.0 --schema core.agent.v3",
+            (core_engine::Rules::V10, false) => " --rules v1.0",
             (core_engine::Rules::V08, true) => " --rules v0.8 --schema core.agent.v3",
             (core_engine::Rules::V08, false) => " --rules v0.8",
             (core_engine::Rules::V06, true) => " --rules v0.6 --schema core.agent.v3",

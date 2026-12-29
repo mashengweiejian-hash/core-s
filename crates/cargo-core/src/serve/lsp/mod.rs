@@ -123,14 +123,15 @@ impl Editor {
                         "target",
                         "evidence",
                         "display_target",
+                        "library",
                     ],
                 ) && self.receipts
                     && super::receipts(&v["result"])
                     && v["result"]["uri"] == folder.uri
                     && v["result"]["trusted"] == true
-                    && v["result"]
-                        .get("target")
-                        .is_none_or(|t| t.as_str().is_some_and(crate::bare::supported)))
+                    && v["result"].get("target").is_none_or(|t| {
+                        super::valid_target(v["result"]["rules"].as_str().unwrap_or(""), t)
+                    }))
                 || (fields(&v["result"], &["uri", "trusted", "rules", "target"])
                     && v["result"]["uri"] == folder.uri
                     && v["result"]["trusted"] == true
@@ -144,6 +145,7 @@ impl Editor {
                 v["result"]["rules"].as_str(),
                 v["result"]["target"].as_str(),
                 super::receipts(&v["result"]),
+                v["result"].get("library"),
             )
         } else {
             folder.restrict(&mut self.peer)
@@ -177,7 +179,7 @@ impl Editor {
         self.peer.reply(id,Ok(json!({"capabilities":{
             "positionEncoding":encoding,"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":true}},
             "hoverProvider":true,"workspace":{"workspaceFolders":{"supported":true,"changeNotifications":true}},
-            "experimental":{"core":{"revision":true,"receipts":"core.agent.v3","rules":["v0.6","v0.8"],"targets":["aarch64-unknown-none","x86_64-unknown-none"],"trust":"core/requestTrust","status":"core/status","witness":"core/witness","impact":"core/impact"}}
+            "experimental":{"core":{"revision":true,"receipts":"core.agent.v3","rules":["v0.6","v0.8","v1.0"],"targets":["aarch64-unknown-none","x86_64-unknown-none","aarch64-unknown-none-softfloat"],"library":true,"trust":"core/requestTrust","status":"core/status","witness":"core/witness","impact":"core/impact"}}
         },"serverInfo":{"name":"Core S","version":env!("CARGO_PKG_VERSION")}})))
     }
 

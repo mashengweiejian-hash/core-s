@@ -14,26 +14,29 @@ pub fn supported(t: &str) -> bool {
 
 impl Options {
     pub fn bare(&self) -> Option<&str> {
-        self.target.as_deref().filter(|_| self.rules == Rules::V08)
+        self.target.as_deref().filter(|_| self.rules.supports_v8())
     }
 }
 
 // Check *before* Cargo sees a target-spec, wrapper or an implicit target.
 // Only the dev profile with checked arithmetic is currently modelled.
 pub fn preflight(o: &Options) -> Result<()> {
-    if o.rules != Rules::V08 {
+    if !o.rules.supports_v8() {
         return Ok(());
     }
-    if o.bare().is_some_and(|t| !supported(t)) {
+    if o.bare().is_some_and(|t| !o.rules.bare_target(t)) {
         return Err(Blocked("UNSUPPORTED_TARGET"));
     }
     crate::governance::preflight()?;
     let cwd = env::current_dir().map_err(|_| Blocked("CWD"))?;
-    for dir in cwd.ancestors() {
-        for name in ["rust-toolchain", "rust-toolchain.toml"] {
-            if !matches!(dir.join(name).symlink_metadata(), Err(e) if e.kind()==std::io::ErrorKind::NotFound)
-            {
-                return Err(Blocked("TOOLCHAIN_OVERRIDE"));
+    o.verify_tools()?;
+    if o.rules != Rules::V10 {
+        for dir in cwd.ancestors() {
+            for name in ["rust-toolchain", "rust-toolchain.toml"] {
+                if !matches!(dir.join(name).symlink_metadata(), Err(e) if e.kind()==std::io::ErrorKind::NotFound)
+                {
+                    return Err(Blocked("TOOLCHAIN_OVERRIDE"));
+                }
             }
         }
     }
@@ -101,7 +104,7 @@ pub fn platform(
     let arch = t.split_once('-').ok_or_else(invalid)?.0;
     let facts: BTreeSet<_> = cfg.lines().collect();
     let unique = |k: &str| facts.iter().filter(|s| s.starts_with(k)).count() == 1;
-    if !supported(t)
+    if !Rules::V10.bare_target(t)
         || !version.lines().any(|s| {
             s.strip_prefix("release: ").is_some_and(|v| {
                 !v.contains('-')
@@ -183,6 +186,7 @@ pub fn platform(
 
 #[derive(Default)]
 pub struct Graph {
+    pub scope: Value,
     pub providers: BTreeMap<String, (String, PathBuf)>,
     // Package ID -> (target name, source, Cargo target kind). These are
     // identity checks, independent of the output directory naming scheme.

@@ -30,10 +30,26 @@ function configured() {
     return workspace.getConfiguration('coreS').inspect('executable')?.globalValue;
 }
 
+// No workspace-provided build selection, including in a trusted folder.
+function libraryChoice() {
+    const cfg = workspace.getConfiguration('coreS');
+    const rules = cfg.inspect('rules')?.globalValue ?? 'v0.8';
+    const pkg = cfg.inspect('libraryPackage')?.globalValue ?? '';
+    const features = cfg.inspect('features')?.globalValue ?? '';
+    if (rules === 'v0.8') return pkg || features ? null : undefined;
+    const name = s => typeof s === 'string' && /^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(s);
+    if (rules !== 'v1.0' || !name(pkg) || typeof features !== 'string' ||
+        (features && !features.split(',').every(name))) return null;
+    return { package: pkg, lib: true, ...(features ? { features } : {}) };
+}
+
 function targetChoice() {
     const cfg = workspace.getConfiguration('coreS');
     const t = cfg.inspect('bareTarget')?.globalValue ?? '';
+    const lib = libraryChoice();
+    if (lib === null || (lib && !t)) return null;
     if (t === '') return '';
+    if (lib && t === 'aarch64-unknown-none-softfloat') return cfg.inspect('displayBoundaries')?.globalValue === true ? t : null;
     return ['aarch64-unknown-none', 'x86_64-unknown-none'].includes(t) &&
         cfg.inspect('displayBoundaries')?.globalValue === true ? t : null;
 }
@@ -41,11 +57,15 @@ function targetChoice() {
 function bound(f, p, status) {
     if (!f.target) return p.rules === 'v0.8' && !p.target && !p.coverage && status !== 'CONDITIONAL';
     const c = p.coverage;
-    if (f.target !== targetChoice() || p.rules !== 'v0.8' || p.target !== f.target ||
+    if (f.library && (p.library?.package !== f.library.package || p.library.lib !== true ||
+        p.library.features !== f.library.features || c?.scope?.selected?.package !== f.library.package ||
+        c.scope.workspace_complete !== false || !Array.isArray(c.scope.uncovered) ||
+        JSON.stringify(f.library) !== JSON.stringify(libraryChoice()))) return false;
+    if (f.target !== targetChoice() || p.rules !== (f.library ? 'v1.0' : 'v0.8') || p.target !== f.target ||
         p.display_target !== f.target || p.platform?.triple !== f.target ||
         !c?.complete || !['V', 'T', 'U', 'F'].every(k => Number.isSafeInteger(c[k]) && c[k] >= 0) ||
         c.R !== c.V + c.T + c.U + c.F || p.workspace_status !== status) return false;
-    return status === (c.F ? 'REJECT' : c.U ? 'UNKNOWN' : c.T ? 'CONDITIONAL' : 'PASS');
+    return status === (f.library && !c.R ? 'UNKNOWN' : c.F ? 'REJECT' : c.U ? 'UNKNOWN' : c.T ? 'CONDITIONAL' : 'PASS');
 }
 
 function activate(context) {
@@ -85,8 +105,14 @@ function activate(context) {
         if (s.coverage) {
             const c = s.coverage;
             bar.text += ' · ' + s.target;
-            bar.tooltip = 'Saved library · L1 v0.8 · ' + s.target + ' · PROVED ' + c.V + '/' + c.R +
+            const selected = c.scope?.selected;
+            const scope = selected ? 'v1.0 · ' + selected.package + ' (lib only)' : 'v0.8';
+            bar.tooltip = 'Saved library · L1 ' + scope + ' · ' + s.target + ' · PROVED ' + c.V + '/' + c.R +
                 ' · TRUSTED ' + c.T + ' · UNKNOWN ' + c.U + ' · REJECT ' + c.F;
+            if (selected) {
+                bar.text += ' · ' + selected.package + ' (lib)';
+                bar.tooltip += ' · Uncovered: ' + c.scope.uncovered.map(x => x.target.package + '/' + x.target.name).join(', ');
+            }
         }
         bar.show();
     }
@@ -283,8 +309,9 @@ function activate(context) {
         const folders = workspace.workspaceFolders || [];
         if (!folders.length || folders.some(r => r.uri.scheme !== 'file') || vscode.env.remoteName) return;
         const target = targetChoice();
+        const library = libraryChoice();
         for (const r of folders) roots.set(url(r.uri), { uri: url(r.uri), name: r.name, path: r.uri.fsPath,
-            target, docs: new Map(), shown: new Set(), revision: 0, generation: 0, status: 'RESTRICTED' });
+            target, library, docs: new Map(), shown: new Set(), revision: 0, generation: 0, status: 'RESTRICTED' });
         render();
         if (!trusted() || revoked || target === null) return;
         if (!configured()) return drop('UNAVAILABLE');
@@ -298,7 +325,7 @@ function activate(context) {
             if (ticket !== lifecycle || conn !== client || !trusted() || revoked) return;
             if (method === 'core/status') status(params);
             else publish(params);
-        }, failed, target);
+        }, failed, target, library);
         client = conn;
         try { await conn.start(allowed); }
         catch (e) { failed(e.message === 'INCOMPATIBLE' ? e.message : 'UNAVAILABLE'); }
@@ -309,6 +336,7 @@ function activate(context) {
     watch(workspace.onDidChangeWorkspaceFolders(restart));
     watch(workspace.onDidChangeConfiguration(e => {
         if (e.affectsConfiguration('coreS.executable') ||
+            ['coreS.rules', 'coreS.libraryPackage', 'coreS.features'].some(key => e.affectsConfiguration(key)) ||
             e.affectsConfiguration('coreS.bareTarget') || e.affectsConfiguration('coreS.displayBoundaries') ||
             e.affectsConfiguration('security.workspace.trust.enabled')) return restart();
     }));

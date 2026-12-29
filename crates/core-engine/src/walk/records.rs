@@ -81,7 +81,7 @@ impl Machine<'_> {
                         if spelling == ty && (ty == "bool" || Num::named(ty, "leaf").is_some()) => {
                     }
                     Field::Fixed(t, n)
-                        if self.program.rules == Rules::V08
+                        if self.program.rules.supports_v8()
                             && syn::parse_str::<Type>(spelling)
                                 .ok()
                                 .and_then(|a| crate::layout::fixed_array(&a))
@@ -244,7 +244,7 @@ impl Machine<'_> {
             self.tick(at)?;
             let name = format!("{prefix}{field}");
             let term = format!("{key}.{name}");
-            if self.program.rules == Rules::V08 && width.starts_with('[') {
+            if self.program.rules.supports_v8() && width.starts_with('[') {
                 if !self.scalar_record(target) || !prefix.is_empty() {
                     return unknown(at, "FIXED_RECORD_LAYOUT");
                 }
@@ -314,7 +314,7 @@ impl Machine<'_> {
     }
     pub(super) fn guarded_slot(&mut self, expr: &syn::ExprIndex, sequence: usize) {
         self.s.guarded_read = None;
-        if self.program.rules != Rules::V08 || self.s.stack.len() != 1 {
+        if !self.program.rules.supports_v8() || self.s.stack.len() != 1 {
             return;
         }
         let Some(ticket) = self.s.guards.iter().rposition(|g| g.live && !g.disposed) else {
@@ -362,7 +362,7 @@ impl Machine<'_> {
     }
 
     pub(super) fn write_field(&mut self, id: usize, name: String, value: Val, at: Span) -> Run {
-        if self.program.rules == Rules::V08 {
+        if self.program.rules.supports_v8() {
             // Unguarded read/pop remains outside the model. In either
             // supported case the assignment creates a fresh scalar version.
             let consumed = self.consumes_read(id, &name, &value);

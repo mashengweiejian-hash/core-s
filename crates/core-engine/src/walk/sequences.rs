@@ -217,7 +217,7 @@ impl Machine<'_> {
     pub(super) fn sequence_place(&self, e: &Expr) -> Option<Val> {
         let v = match e {
             Expr::Field(field) => {
-                if self.program.rules == Rules::V08 {
+                if self.program.rules.supports_v8() {
                     if let Some(slot) = self.record_sequence(field) {
                         return Some(slot);
                     }

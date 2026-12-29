@@ -86,7 +86,7 @@ impl Index {
             return Err("NO_STD_PATH");
         }
         if self.rules.supports_v3() && !deps.contains_key(&parts[0]) {
-            if self.rules == super::Rules::V08 {
+            if self.rules.supports_v8() {
                 match parts.join("::").trim_start_matches("::") {
                     "core::cmp::min" => return Ok("::core::cmp::min".into()),
                     "core::mem::size_of" => return Ok("::core::mem::size_of".into()),

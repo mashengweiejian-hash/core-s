@@ -28,7 +28,7 @@ impl Bindings<'_> {
     // Only close the edge for a resolved primitive operation. In particular,
     // a user-defined Ord::cmp can call other code. Still visit each argument.
     fn primitive_call(&self, path: &syn::ExprPath, c: &syn::ExprCall) -> bool {
-        if self.index.rules != Rules::V08 || path.qself.is_some() || !self.plain_scope {
+        if !self.index.rules.supports_v8() || path.qself.is_some() || !self.plain_scope {
             return false;
         }
         let mut path = path.path.clone();
@@ -268,7 +268,7 @@ impl Index {
         } else {
             types
         };
-        let types = if self.rules == Rules::V08 {
+        let types = if self.rules.supports_v8() {
             digest(json!([types, self.target, self.alloc, "fixed-layout-v1+guard-v1"]).to_string())
         } else {
             types

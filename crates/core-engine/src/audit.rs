@@ -238,7 +238,7 @@ fn opaque_tokens(tokens: proc_macro2::TokenStream) -> bool {
 pub(super) fn inspect(item: &syn::Item, rules: crate::Rules) -> Inspect {
     let static_binding = rules.supports_v6();
     let mut v = Inspect {
-        allow_literal_asm: rules == crate::Rules::V08 && matches!(item, syn::Item::Fn(_)),
+        allow_literal_asm: rules.supports_v8() && matches!(item, syn::Item::Fn(_)),
         ..Inspect::default()
     };
     match item {

@@ -223,7 +223,7 @@ impl Machine<'_> {
         }
     }
     fn pattern(&mut self, f: &Function, p: &Pat, v: &Val) -> Run<bool> {
-        if self.program.rules == Rules::V08
+        if self.program.rules.supports_v8()
             && matches!(v, Val::Sum("None", _))
             && matches!(p,Pat::TupleStruct(t) if t.path.is_ident("Some") && self.program.resolve(&f.module,&t.path).as_deref()==Ok("::Option::Some"))
         {

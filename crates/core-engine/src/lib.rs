@@ -198,11 +198,7 @@ pub fn check_for_build(
     report: &mut Report,
 ) -> Analysis {
     if let Some(t) = target {
-        if rules != Rules::V08
-            || !matches!(t, "aarch64-unknown-none" | "x86_64-unknown-none")
-            || usize::BITS != 64
-            || !cfg!(target_endian = "little")
-        {
+        if !rules.bare_target(t) || usize::BITS != 64 || !cfg!(target_endian = "little") {
             report.block("UNSUPPORTED_TARGET_LAYOUT");
             return Analysis::default();
         }
@@ -274,7 +270,7 @@ pub fn check_for_build(
     if index.mixed.is_some() || rules.supports_v5() {
         index.check_inventory(report);
     }
-    if report.roots == 0 && !diff {
+    if report.roots == 0 && !diff && !(rules == Rules::V10 && index.mixed.is_some()) {
         report.block("NO_ROOTS");
     }
     // Do not traverse a partial or ambiguous symbol index.

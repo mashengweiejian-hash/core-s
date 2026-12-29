@@ -124,6 +124,13 @@ pub fn finish(job: Session, o: &Options) -> ExitCode {
             body["status"] = json!("CONDITIONAL");
         }
         body["coverage"] = cov;
+        if o.lib {
+            body["coverage"]["scope"] = job.platform["scope"].clone();
+            if body["coverage"]["R"] == 0 && code == 0 {
+                code = 2;
+                body["status"] = json!("UNKNOWN");
+            }
+        }
         body["inventory"] = inv;
         body["roots"] = json!(roots);
         if o.stats {
@@ -152,7 +159,7 @@ pub fn finish(job: Session, o: &Options) -> ExitCode {
                 body["l2"] = result.data;
             } else {
                 body["l2"] = json!({"status":"NOT_RUN","reason":"L1_REQUIRED"});
-                if o.bare().is_some() || o.rules.name() == "v0.8" {
+                if o.bare().is_some() || o.rules.supports_v8() {
                     body["l2"]["executed"] = json!(false);
                 }
             }

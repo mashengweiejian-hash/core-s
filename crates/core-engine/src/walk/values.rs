@@ -119,7 +119,7 @@ impl Machine<'_> {
         self.tick(e.span())?;
         match e {
             Expr::Path(p) => self.read(f, p),
-            Expr::Array(_) | Expr::Repeat(_) if self.program.rules == Rules::V08 => {
+            Expr::Array(_) | Expr::Repeat(_) if self.program.rules.supports_v8() => {
                 self.fixed_literal(f, e)
             }
             Expr::Repeat(r) if self.program.rules.supports_v5() => self.byte_repeat(f, r),
@@ -168,7 +168,7 @@ impl Machine<'_> {
                 self.bounded_loop(f, &l.body, None)
             }
             Expr::While(l) if self.program.rules.supports_v6() && l.label.is_none() => {
-                if self.program.rules == Rules::V08 && matches!(&*l.cond, Expr::Let(_)) {
+                if self.program.rules.supports_v8() && matches!(&*l.cond, Expr::Let(_)) {
                     return self.while_some(f, l);
                 }
                 self.bounded_loop(f, &l.body, Some(&l.cond))

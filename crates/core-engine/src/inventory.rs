@@ -168,7 +168,7 @@ impl Index {
                 "verified"
             };
             row["evidence"] = json!(state);
-            if self.rules == Rules::V08 {
+            if self.rules.supports_v8() {
                 row["grade"] = json!(match state {
                     "verified" => "PROVED (V)",
                     "trusted_boundary" => "TRUSTED (T)",

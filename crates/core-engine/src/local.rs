@@ -248,7 +248,7 @@ impl<'a> Visit<'a> for Uses<'_> {
                 let name = raw.trim_start_matches("r#");
                 name == "std"
                     || (name == "Box"
-                        && !(self.index.rules == Rules::V08
+                        && !(self.index.rules.supports_v8()
                             && self.index.alloc.contains_key(self.module)
                             && self.index.scopes[self.module].aliases.contains_key("Box")))
             })

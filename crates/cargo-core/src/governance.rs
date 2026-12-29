@@ -298,7 +298,7 @@ impl Policy {
                 let id = text(row, "id")?;
                 let key = text(row, "binding")?;
                 let target = text(row, "target")?;
-                let resource = row["kind"] == "guard" && o.rules == core_engine::Rules::V08;
+                let resource = row["kind"] == "guard" && o.rules.supports_v8();
                 if !ids.insert(id) || (!resource && !host.is_empty() && host != target) {
                     return Err(Blocked("CONFLICTING_BOUNDARY"));
                 }
@@ -310,7 +310,7 @@ impl Policy {
                     .and_then(|&(from, to)| deps.get(to).map(|d| (from, d)));
                 if resource {
                     if row["per_target"] == true {
-                        if !crate::bare::supported(target) {
+                        if !o.rules.bare_target(target) {
                             return Err(Blocked("BOUNDARY_TARGET"));
                         }
                         if o.bare() != Some(target) {

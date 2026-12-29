@@ -2,9 +2,37 @@
 //! and publication. Only disposable workers hold a cache lease or run Cargo.
 fn receipts(p: &Value) -> bool {
     // Boundary evidence still needs explicit rule and display authorization.
-    p["rules"] == "v0.8"
+    matches!(p["rules"].as_str(), Some("v0.8" | "v1.0"))
         && p["evidence"] == "core.agent.v3"
         && p["display_target"] == p["target"].as_str().unwrap_or("host")
+}
+
+fn valid_target(rule: &str, target: &Value) -> bool {
+    core_engine::Rules::parse(rule)
+        .is_some_and(|r| target.as_str().is_some_and(|t| r.bare_target(t)))
+}
+
+// A single explicit library selection. Replacing it requires a fresh grant.
+fn library(v: &Value) -> Option<(String, Vec<String>)> {
+    fn name(s: &str) -> bool {
+        !s.is_empty()
+            && !s.starts_with('-')
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+    }
+    if !fields(v, &["package", "lib", "features"]) || v["lib"] != true {
+        return None;
+    }
+    let pkg = v["package"].as_str().filter(|s| name(s))?;
+    let mut args = Vec::new();
+    if let Some(features) = v.get("features") {
+        let flags = features.as_str()?;
+        if !flags.split(',').all(name) {
+            return None;
+        }
+        args.extend(["--features".to_string(), flags.to_owned()]);
+    }
+    Some((pkg.into(), args))
 }
 
 pub(crate) mod inputs;
@@ -305,6 +333,7 @@ impl<W: Write> Service<W> {
                 "target",
                 "evidence",
                 "display_target",
+                "library",
             ],
         ) {
             return Err(INVALID);
@@ -323,9 +352,12 @@ impl<W: Write> Service<W> {
             Some(r) => r.as_str().ok_or(INVALID)?,
         };
         core_engine::Rules::parse(rule).ok_or(INVALID)?;
-        if p.get("target").is_some()
-            && (rule != "v0.8" || !p["target"].as_str().is_some_and(crate::bare::supported))
-        {
+        if p.get("library").is_some_and(|v| {
+            rule != "v1.0" || !receipts(p) || p.get("target").is_none() || library(v).is_none()
+        }) {
+            return Err(INVALID);
+        }
+        if p.get("target").is_some() && !valid_target(rule, &p["target"]) {
             return Err(INVALID);
         }
         let root = Path::new(p["root"].as_str().ok_or(INVALID)?);
@@ -344,6 +376,9 @@ impl<W: Write> Service<W> {
         let key = format!("{}-w{}", self.epoch, self.next);
         let mut scope = json!({"epoch":self.epoch,"workspace":key,"root":root,"policy":"local","trusted":true,
             "rules":rule,"build":"workspace","generation":0,"documents":{}});
+        if let Some(v) = p.get("library") {
+            scope["library"] = v.clone();
+        }
         if let Some(t) = p.get("target") {
             scope["target"] = t.clone();
         }
@@ -427,8 +462,7 @@ impl<W: Write> Service<W> {
             "invalidate" => {
                 if !fields(p, &["scope", "saved", "documents", "target"])
                     || (p.get("target").is_some()
-                        && (ws.scope["rules"] != "v0.8"
-                            || !p["target"].as_str().is_some_and(crate::bare::supported)))
+                        && !valid_target(ws.scope["rules"].as_str().unwrap_or(""), &p["target"]))
                 {
                     return Err(INVALID);
                 }

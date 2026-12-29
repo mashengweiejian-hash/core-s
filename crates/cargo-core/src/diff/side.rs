@@ -125,7 +125,10 @@ fn seal(
             json!({"scope":scope,"package_id":pkg,"features":u.features}),
         );
     }
-    let containers = matches!(s.binding["tools"]["rules"].as_str(), Some("v0.6" | "v0.8"));
+    let containers = matches!(
+        s.binding["tools"]["rules"].as_str(),
+        Some("v0.6" | "v0.8" | "v1.0")
+    );
     for (id, r) in db["symbols"].as_object().ok_or(Fault("MISSING_SYMBOLS"))? {
         // A qualified impl is indexed as <unit::Type as unit::Trait>::method.
         let owner = if containers {
@@ -144,13 +147,14 @@ fn seal(
             .into_iter()
             .flatten()
             .map(|b| {
-                let digest = if s.binding["tools"]["rules"] == "v0.8"
-                    && b["guard"]["assumption"].is_string()
-                {
-                    &b["guard"]["assumption"]
-                } else {
-                    &b["digest"]
-                };
+                let digest =
+                    if matches!(s.binding["tools"]["rules"].as_str(), Some("v0.8" | "v1.0"))
+                        && b["guard"]["assumption"].is_string()
+                    {
+                        &b["guard"]["assumption"]
+                    } else {
+                        &b["digest"]
+                    };
                 json!({"id":b["id"],"version":b["version"],"digest":digest})
             })
             .collect::<Vec<_>>());
@@ -159,7 +163,8 @@ fn seal(
         }
         if !r["declared"].is_null()
             && (r["evidence"] == "unknown"
-                || (r["evidence"] == "trusted_boundary" && s.binding["tools"]["rules"] != "v0.8"))
+                || (r["evidence"] == "trusted_boundary"
+                    && !matches!(s.binding["tools"]["rules"].as_str(), Some("v0.8" | "v1.0"))))
         {
             gaps.insert("INCOMPLETE_EVIDENCE".into());
         }
@@ -197,8 +202,11 @@ fn seal(
         serde_json::from_value(db["inactive"].clone()).map_err(|_| Fault("INVENTORY_FORMAT"))?;
     let mut meta = json!({"commit":commit,"snapshot":s.id,"lock":s.binding["lock"],"tools":s.binding["tools"],"config":s.binding["config"],
         "coverage":coverage,"units":packages,"diagnostics":diagnostics,"graph_complete":!gaps.contains("INCOMPLETE_GRAPH")});
-    if s.binding["tools"]["rules"] == "v0.8" {
+    if matches!(s.binding["tools"]["rules"].as_str(), Some("v0.8" | "v1.0")) {
         meta["roots"] = crate::evidence::projection(db);
+    }
+    if !p.roles.scope.is_null() {
+        meta["coverage"]["scope"] = p.roles.scope.clone();
     }
     if s.binding["tools"].get("platform").is_some() {
         meta["graph"] = s.binding["graph"].clone();
@@ -213,7 +221,7 @@ fn seal(
 }
 
 impl Copy {
-    fn enter<T>(&self, work: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+    fn enter<T>(&self, selected: &Options, work: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
         // The CLI is single-threaded. Use the exact native spelling returned by
         // the OS (not the canonical Windows extended path) for Cargo IDs.
         let cwd = env::current_dir().map_err(|_| Fault("CWD"))?;
@@ -235,9 +243,10 @@ impl Copy {
             }
             let dir = path.parent().ok_or(Blocked("MISSING_MANIFEST"))?;
             for ancestor in dir.ancestors().take_while(|p| p.starts_with(&repo)) {
-                if ["rust-toolchain", "rust-toolchain.toml"]
-                    .iter()
-                    .any(|s| ancestor.join(s).exists())
+                if selected.rules != core_engine::Rules::V10
+                    && ["rust-toolchain", "rust-toolchain.toml"]
+                        .iter()
+                        .any(|s| ancestor.join(s).exists())
                 {
                     return Err(Blocked("TOOLCHAIN_OVERRIDE"));
                 }
@@ -272,7 +281,7 @@ impl Copy {
         Ok((o, m, p, snap))
     }
     pub fn analyze(&self, options: &Options) -> Result<Side> {
-        self.enter(|repo| {
+        self.enter(options, |repo| {
             let (o, m, p, s) = self.inspect(repo, options)?;
             let mut report = Report::default();
             match build::check(&p, &o, &s.id, &mut report) {
@@ -299,7 +308,7 @@ impl Copy {
         })
     }
     pub fn validate(&self, o: &Options, side: &Side) -> Result<()> {
-        self.enter(|repo| {
+        self.enter(o, |repo| {
             let (_, _, _, s) = self.inspect(repo, o)?;
             same_snapshot(&side.meta, &s.id)
         })

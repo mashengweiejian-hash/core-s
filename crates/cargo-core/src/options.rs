@@ -19,6 +19,8 @@ pub struct Options {
     pub snapshot: Option<String>,
     pub manifest: Option<String>,
     pub package: Option<String>,
+    pub lib: bool,
+    pub stable: std::sync::OnceLock<crate::stable::Verified>,
     pub target: Option<String>,
     pub features: Vec<String>,
     pub release: bool,
@@ -93,6 +95,9 @@ impl Options {
                         | "--profile"
                         | "--release"
                         | "--workspace"
+                        | "-p"
+                        | "--package"
+                        | "--lib"
                         | "--schema"
                 )
             {
@@ -136,6 +141,7 @@ impl Options {
                 }
                 "--advisory" if o.command == "check" && !o.advisory => o.advisory = true,
                 "--json" if !json => json = true,
+                "--lib" if !workspace && !o.lib => o.lib = true,
                 "--workspace" if !workspace && o.package.is_none() => workspace = true,
                 "-p" | "--package" if !workspace && o.package.is_none() => {
                     o.package = Some(value()?)
@@ -196,6 +202,16 @@ impl Options {
                 _ => return Err(Fault("BAD_ARGUMENT")),
             }
         }
+        if o.rules == core_engine::Rules::V10 {
+            if o.lib != o.package.is_some() || o.lib && (o.target.is_none() || o.agent_v2) {
+                return Err(Fault("PACKAGE_SELECTION"));
+            }
+            if o.lib {
+                o.agent_v3 = true;
+            }
+        } else if o.lib || o.command == "diff" && o.package.is_some() {
+            return Err(Fault("BAD_ARGUMENT"));
+        }
         if o.public_scope && (!o.rules.supports_v6() || o.command == "diff" || o.onboarding()) {
             return Err(Fault("BAD_ARGUMENT"));
         }
@@ -246,6 +262,9 @@ impl Options {
     pub fn selection(&self) -> serde_json::Value {
         let mut value = json!({"rules":self.rules.name(),"package":self.package,"target":self.target,"features":self.features,
             "profile":if self.release{"release"}else{"dev"}});
+        if self.lib {
+            value["lib"] = json!(true);
+        }
         if self.agent_v3 {
             value["schema"] = json!("core.agent.v3");
         }

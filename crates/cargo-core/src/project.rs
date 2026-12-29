@@ -36,9 +36,114 @@ pub fn features(v: &Value) -> Result<BTreeSet<String>> {
         .collect()
 }
 
+// Retain the selected unit's *resolved* closure before inspecting SDK roles.
+// The full, unfiltered graph still participates in the snapshot.
+fn library_view(m: &Value, package: &str) -> Result<(Value, Value, BTreeSet<PathBuf>)> {
+    let members = array(&m["workspace_members"])?;
+    let packages = array(&m["packages"])?;
+    let nodes = array(&m["resolve"]["nodes"])?;
+    let fail = || Blocked("PACKAGE_SELECTION");
+    let mut candidates = packages
+        .iter()
+        .filter(|p| p["name"] == package && members.contains(&p["id"]));
+    let chosen = candidates.next().ok_or_else(fail)?;
+    if candidates.next().is_some() {
+        return Err(fail());
+    }
+    let mut pending = vec![text(&chosen["id"])?];
+    let mut keep = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if !keep.insert(id.to_owned()) {
+            continue;
+        }
+        let node = nodes.iter().find(|n| n["id"] == id).ok_or_else(fail)?;
+        for edge in array(&node["deps"])? {
+            pending.push(text(&edge["pkg"])?);
+        }
+    }
+    let mut omitted = Vec::new();
+    let mut manifests = BTreeSet::new();
+    let mut selected = None;
+    let mut deps = Vec::new();
+    for p in packages.iter().filter(|p| members.contains(&p["id"])) {
+        let manifest = PathBuf::from(text(&p["manifest_path"])?);
+        if !crate::paths::inside(&manifest, Path::new(text(&m["workspace_root"])?))
+            || !core_engine::source_path(&manifest)
+        {
+            return Err(fail());
+        }
+        manifests.insert(manifest);
+        let active = keep.contains(text(&p["id"])?);
+        let mut libs = 0;
+        for t in array(&p["targets"])? {
+            let entry = serde_json::json!({"package":p["name"],"name":t["name"],"kind":t["kind"]});
+            if t["kind"] == serde_json::json!(["lib"]) && active {
+                libs += 1;
+                if p["id"] == chosen["id"] {
+                    selected = Some(entry);
+                } else {
+                    deps.push(entry);
+                }
+            } else if t["kind"][0] == "custom-build" && active {
+                return Err(Blocked("UNAPPROVED_BUILD"));
+            } else {
+                omitted
+                    .push(serde_json::json!({"target":entry,"reason":"OUTSIDE_SELECTED_LIBRARY"}));
+            }
+        }
+        if active && libs != 1 {
+            return Err(fail());
+        }
+    }
+    let mut view = m.clone();
+    let retain = |v: &Value| v.as_str().is_some_and(|id| keep.contains(id));
+    view["workspace_members"]
+        .as_array_mut()
+        .ok_or_else(fail)?
+        .retain(retain);
+    view["packages"]
+        .as_array_mut()
+        .ok_or_else(fail)?
+        .retain(|p| retain(&p["id"]));
+    view["resolve"]["nodes"]
+        .as_array_mut()
+        .ok_or_else(fail)?
+        .retain(|n| retain(&n["id"]));
+    for p in view["packages"].as_array_mut().ok_or_else(fail)? {
+        if members.contains(&p["id"]) {
+            p["targets"]
+                .as_array_mut()
+                .ok_or_else(fail)?
+                .retain(|t| t["kind"][0] != "bin");
+        }
+    }
+    let node = nodes
+        .iter()
+        .find(|n| n["id"] == chosen["id"])
+        .ok_or_else(fail)?;
+    let scope = serde_json::json!({"selected":selected.ok_or_else(fail)?,"dependencies":deps,
+        "features":node["features"],"uncovered":omitted,"workspace_complete":false});
+    Ok((view, scope, manifests))
+}
+
 impl Project {
     pub fn load(m: &Value, o: &Options) -> Result<Self> {
+        let original = m;
+        let view = if o.lib {
+            Some(library_view(
+                m,
+                o.package.as_deref().ok_or(Blocked("PACKAGE_SELECTION"))?,
+            )?)
+        } else {
+            None
+        };
+        let m = view.as_ref().map_or(m, |v| &v.0);
         let root = PathBuf::from(text(&m["workspace_root"])?);
+        if o.lib
+            && !crate::paths::same_dir(&root, &std::env::current_dir().map_err(|_| Blocked("CWD"))?)
+        {
+            return Err(Blocked("WORKSPACE_ROOT"));
+        }
         let members = array(&m["workspace_members"])?;
         let mut roles = crate::bare::Graph::default();
         if o.bare().is_some() {
@@ -70,6 +175,10 @@ impl Project {
             .transpose()?;
         let mut units = BTreeMap::new();
         let mut pinned_files = BTreeSet::new();
+        if let Some((_, scope, manifests)) = &view {
+            roles.scope = scope.clone();
+            pinned_files.extend(manifests.iter().cloned());
+        }
         let mut extra = BTreeSet::new();
         let mut adapters = BTreeMap::new();
         let mut cli = BTreeSet::new();
@@ -153,7 +262,7 @@ impl Project {
             let name = text(&t["name"])?.to_owned();
             let src = crate::paths::anchor(Path::new(text(&t["src_path"])?), &root);
             if !names.insert(name.clone())
-                || (o.rules == core_engine::Rules::V08 && name == "alloc")
+                || (o.rules.supports_v8() && name == "alloc")
                 || matches!(name.as_str(), "core" | "std" | "core_contracts")
                 || !src.starts_with(&root)
                 || !core_engine::source_path(&src)
@@ -272,7 +381,7 @@ impl Project {
                         .clone()
                 };
                 if matches!(alias, "std" | "core" | "core_contracts")
-                    || (o.rules == core_engine::Rules::V08 && alias == "alloc")
+                    || (o.rules.supports_v8() && alias == "alloc")
                     || units
                         .get_mut(id)
                         .unwrap()
@@ -313,6 +422,7 @@ impl Project {
             }
             units.retain(|_, u| keep.contains(&u.name));
         }
+        let m = original;
         Ok(Self {
             roles,
             policy,
@@ -337,5 +447,18 @@ impl Project {
                 .to_string(),
             ),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn duplicate_workspace_package_is_not_a_selection() {
+        let graph = serde_json::json!({"workspace_members":["a","b"],"resolve":{"nodes":[]},
+            "packages":[{"name":"lib","id":"a"},{"name":"lib","id":"b"}]});
+        assert!(matches!(
+            super::library_view(&graph, "lib"),
+            Err(super::Blocked("PACKAGE_SELECTION"))
+        ));
     }
 }

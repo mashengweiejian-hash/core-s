@@ -265,7 +265,7 @@ impl Index {
                     if !field.attrs.iter().all(audit::passive) || !names.insert(name.clone()) {
                         return None;
                     }
-                    if self.rules == Rules::V08
+                    if self.rules.supports_v8()
                         && matches!(fields, Fields::Named(_))
                         && matches!(decl, Declaration::Struct(_))
                     {
@@ -375,7 +375,7 @@ impl Index {
                 absolute = true;
             }
         }
-        if self.rules == Rules::V08 && self.alloc.get(module) == parts.first() {
+        if self.rules.supports_v8() && self.alloc.get(module) == parts.first() {
             return match parts.get(1..)?.join("::").as_str() {
                 "vec::Vec" => Some("Vec"),
                 "boxed::Box" => Some("Box"),

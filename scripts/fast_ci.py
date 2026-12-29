@@ -52,7 +52,9 @@ def select(files, packages):
     broad = not files
     for path in files or []:
         parts = path.split("/")
-        if path.startswith(("docs/v0.5/capabilities.", "docs/v0.6/capabilities.")):
+        if path == "scripts/check_library.py":
+            jobs.add("bare")
+        elif path.startswith(("docs/v0.5/capabilities.", "docs/v0.6/capabilities.")):
             jobs.add("contracts")
         elif path.startswith(("scripts/rc_guard/", "docs/v0.7/research/")):
             jobs.add("guard")
@@ -136,6 +138,7 @@ def check_selection(packages):
     # Fail closed if the expected reverse edges or fixture-only path disappear.
     for changed_path, want, dependents in [
         ("docs/build.md", set(), set()),
+        ("scripts/check_library.py", {"bare"}, set()),
         ("docs/v0.7/pr-gate.yml", {"pr"}, set()),
         ("scripts/check_readonly.py", {"readonly"}, set()),
         ("scripts/g5_public/cohort.py", {"public97"}, set()),
@@ -256,7 +259,10 @@ def run(task):
                     or os.environ.get("RUNNER_OS") not in ("Linux", "Windows")):
                 raise RuntimeError("bare targets require an isolated hosted runner")
             if task not in ("g2host", "g3host"):
-                call("rustup", "target", "add", "aarch64-unknown-none", "x86_64-unknown-none")
+                targets = ["aarch64-unknown-none", "x86_64-unknown-none"]
+                if task == "bare":
+                    targets.append("aarch64-unknown-none-softfloat")
+                call("rustup", "target", "add", *targets)
             call("cargo", "fetch", "--locked")
             call("cargo", "fetch", "--locked", "--manifest-path", "examples/starter/Cargo.toml")
         os.environ["CARGO_NET_OFFLINE"] = "true"
@@ -270,7 +276,8 @@ def run(task):
             return call(sys.executable, "-Bu", "scripts/check_guards.py", task[2:])
         if task.startswith("g2"):
             return call(sys.executable, "-Bu", "scripts/check_layout.py", task[2:])
-        return call(sys.executable, "-Bu", "scripts/check_bare.py")
+        call(sys.executable, "-Bu", "scripts/check_bare.py")
+        return call(sys.executable, "-Bu", "scripts/check_library.py")
     if task in G5:
         receipts = ROOT / "target/g5"
         receipts.mkdir(parents=True, exist_ok=True)

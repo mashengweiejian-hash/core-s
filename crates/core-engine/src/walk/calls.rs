@@ -46,7 +46,7 @@ impl Machine<'_> {
                 Type::Reference(r) => (r.elem.as_ref(), true),
                 other => (other, false),
             };
-            if self.program.rules == Rules::V08 {
+            if self.program.rules.supports_v8() {
                 if let Type::Reference(r) = ty {
                     match base {
                         Type::Array(a)
@@ -99,7 +99,7 @@ impl Machine<'_> {
                 if let Ok(id) = self.program.resolve(&f.module, &p.path) {
                     if matches!(self.managed(&id), Some((_, None))) {
                         if (matches!(ty, Type::Reference(r) if r.mutability.is_some())
-                            || (self.program.rules == Rules::V08
+                            || (self.program.rules.supports_v8()
                                 && borrowed
                                 && self.program.local.layouts[&id]
                                     .fields
@@ -483,7 +483,7 @@ impl Machine<'_> {
         {
             return unknown(c.span(), "SHADOWED_CALL");
         }
-        if self.program.rules == Rules::V08 && p.qself.is_none() {
+        if self.program.rules.supports_v8() && p.qself.is_none() {
             if let Some(row) = self.program.guard_edge(&f.module, &p.path) {
                 return self.guard_call(f, c, row);
             }
@@ -493,7 +493,7 @@ impl Machine<'_> {
             .then(|| self.live_call(f, c))
             .flatten();
         let mut args = self.operands(f, None, c.args.iter())?;
-        if self.program.rules == Rules::V08
+        if self.program.rules.supports_v8()
             && args.len() == 1
             && args[0].guard_id().is_some()
             && p.qself.is_none()
@@ -514,7 +514,7 @@ impl Machine<'_> {
             }
             return result;
         }
-        if self.program.rules == Rules::V08 {
+        if self.program.rules.supports_v8() {
             let mut path = p.path.clone();
             let end = path.segments.last_mut().unwrap();
             let parameters = std::mem::replace(&mut end.arguments, PathArguments::None);

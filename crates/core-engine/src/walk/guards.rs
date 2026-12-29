@@ -33,7 +33,7 @@ impl Index {
     }
 
     pub(crate) fn guard_edge(&self, module: &str, path: &syn::Path) -> Option<&Value> {
-        if self.rules != Rules::V08
+        if !self.rules.supports_v8()
             || path.segments.len() != 2
             || path.segments.iter().any(|s| !s.arguments.is_none())
         {

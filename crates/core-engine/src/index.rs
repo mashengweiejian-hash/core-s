@@ -20,7 +20,38 @@ fn active(meta: &syn::Meta, features: &BTreeSet<String>) -> Option<bool> {
     None
 }
 
-// Only cfg values guaranteed by the two checked target descriptions.
+// Recognize just the closed conditional contract form. Do not expand arbitrary macros.
+fn contracts(attrs: &mut Vec<syn::Attribute>, features: &BTreeSet<String>) -> Option<()> {
+    let mut out = Vec::new();
+    let mut seen = false;
+    for mut attr in attrs.drain(..) {
+        if attr.path().is_ident("cfg_attr") {
+            let args = attr
+                .parse_args_with(
+                    syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+                )
+                .ok()?;
+            if args.len() != 2 || !args[0].path().is_ident("feature") {
+                return None;
+            }
+            attr.meta = args[1].clone();
+            if !core_spec::is_contract(&attr) || attr.meta.require_list().is_err() {
+                return None;
+            }
+            if !active(&args[0], features)? {
+                continue;
+            }
+        }
+        if core_spec::is_contract(&attr) && std::mem::replace(&mut seen, true) {
+            return None;
+        }
+        out.push(attr);
+    }
+    *attrs = out;
+    Some(())
+}
+
+// Only cfg values guaranteed by the checked target descriptions.
 fn platform(meta: &syn::Meta, target: &str) -> Option<bool> {
     if meta.path().is_ident("not") {
         let inner = meta.require_list().ok()?.parse_args::<syn::Meta>().ok()?;
@@ -92,7 +123,7 @@ impl Index {
         if self.target.is_some() && !self.is_core_only(module) {
             return r.block("TARGET_REQUIRES_NO_STD");
         }
-        if self.rules == Rules::V08 && !module.contains("::") {
+        if self.rules.supports_v8() && !module.contains("::") {
             for item in &ast.items {
                 if let Item::ExternCrate(ext) = item {
                     let name = ext
@@ -137,10 +168,18 @@ impl Index {
         let krate = module.split("::").next().unwrap();
         let mut scope = Scope::default();
         let local = self.rules.supports_v5();
-        for item in items {
+        for mut item in items {
             let at = location(file, item.span());
             let block =
                 |r: &mut Report, why: &str| r.issue("UNKNOWN", why, module, at.clone(), &[]);
+            if self.rules == Rules::V10 {
+                if let Item::Fn(f) = &mut item {
+                    if contracts(&mut f.attrs, &self.units[krate].features).is_none() {
+                        block(r, "INVALID_CONDITIONAL_CONTRACT");
+                        continue;
+                    }
+                }
+            }
             let (attrs, id) = match &item {
                 Item::ExternCrate(_) if self.alloc.contains_key(module) => continue,
                 Item::Fn(f) => (&f.attrs, Some(&f.sig.ident)),
@@ -265,13 +304,13 @@ impl Index {
                 }
             }
             let reserved = |name: &str| {
-                if self.rules == Rules::V08
+                if self.rules.supports_v8()
                     && Self::guard_reserved(self.mixed.as_ref(), krate, name)
                 {
                     return true;
                 }
                 scalar(name)
-                    || (self.rules == Rules::V08
+                    || (self.rules.supports_v8()
                         && (name == "alloc" || self.alloc.get(krate).is_some_and(|a| a == name)))
                     || (local
                         && matches!(
@@ -403,7 +442,7 @@ impl Index {
                             && alias == "str"
                             && matches!(parts.join("::").as_str(), "std::str" | "core::str")
                             && !self.units[krate].deps.contains_key(&parts[0]);
-                        let exact_box = self.rules == Rules::V08
+                        let exact_box = self.rules.supports_v8()
                             && !reexport
                             && alias == "Box"
                             && self.alloc.get(module).is_some_and(|a| {
@@ -540,7 +579,7 @@ impl Index {
                             .fields
                             .iter()
                             .map(|f| {
-                                if self.rules == Rules::V08
+                                if self.rules.supports_v8()
                                     && crate::layout::fixed_array(&f.ty).is_some()
                                 {
                                     return Some((

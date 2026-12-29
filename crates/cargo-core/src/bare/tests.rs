@@ -154,3 +154,23 @@ fn wrong_profile_role_architecture_and_duplicate_artifacts_fail_closed() {
         Err(Blocked("MISSING_HOST_ARTIFACT"))
     ));
 }
+
+#[test]
+fn arm_components_are_not_interchangeable() {
+    let root = Scratch::new("abi");
+    let soft = "aarch64-unknown-none-softfloat";
+    for (triple, abi, other) in [(ARM, "", soft), (soft, "softfloat", ARM)] {
+        let base = root.0.join("lib/rustlib");
+        let rel = format!("lib/rustlib/{triple}/lib/libcore-feed.rlib");
+        let mut pins = Pins::new();
+        pins.insert(root.0.join(&rel), digest("core"));
+        fs::create_dir_all(&base).unwrap();
+        let manifest = base.join(format!("manifest-rust-std-{triple}"));
+        let facts = format!("{CFG}\ntarget_abi=\"{abi}\"");
+        let sysroot = root.0.to_str().unwrap();
+        fs::write(&manifest, format!("file:{}", rel.replace(triple, other))).unwrap();
+        assert!(crate::stable::component(triple, sysroot, &facts, &mut pins).is_err());
+        fs::write(&manifest, format!("file:{rel}")).unwrap();
+        assert!(crate::stable::component(triple, sysroot, &facts, &mut pins).is_ok());
+    }
+}

@@ -9,6 +9,7 @@ pub enum Rules {
     V06,
     #[default]
     V08,
+    V10,
 }
 
 impl Rules {
@@ -21,6 +22,7 @@ impl Rules {
             "v0.5" => Some(Self::V05),
             "v0.6" => Some(Self::V06),
             "v0.8" => Some(Self::V08),
+            "v1.0" => Some(Self::V10),
             _ => None,
         }
     }
@@ -33,6 +35,7 @@ impl Rules {
             Self::V05 => "v0.5",
             Self::V06 => "v0.6",
             Self::V08 => "v0.8",
+            Self::V10 => "v1.0",
         }
     }
     // Resource advice and entry bindings are available from v0.2 onward.
@@ -54,7 +57,14 @@ impl Rules {
     }
 
     pub fn supports_v6(self) -> bool {
-        matches!(self, Self::V06 | Self::V08)
+        self == Self::V06 || self.supports_v8()
+    }
+    pub fn supports_v8(self) -> bool {
+        matches!(self, Self::V08 | Self::V10)
+    }
+    pub fn bare_target(self, name: &str) -> bool {
+        (self.supports_v8() && matches!(name, "aarch64-unknown-none" | "x86_64-unknown-none"))
+            || (self == Self::V10 && name == "aarch64-unknown-none-softfloat")
     }
 }
 
@@ -72,11 +82,16 @@ mod tests {
             Rules::V05,
             Rules::V06,
             Rules::V08,
+            Rules::V10,
         ] {
             assert_eq!(Rules::parse(version.name()), Some(version));
         }
         assert_eq!(Rules::parse("latest"), None);
         assert_eq!(Rules::parse("v0.7"), None);
+        assert_eq!(Rules::parse("v0.9"), None);
+        assert!(Rules::V10.supports_v6());
+        assert!(!Rules::default().bare_target("aarch64-unknown-none-softfloat"));
+        assert!(Rules::V10.bare_target("aarch64-unknown-none-softfloat"));
         assert_ne!(Rules::V05.name(), Rules::V06.name());
         for rules in [Rules::V05, Rules::V06, Rules::V08] {
             assert!(

@@ -375,7 +375,7 @@ impl Machine<'_> {
     pub(super) fn iterator_call(&mut self, f: &Function, m: &ExprMethodCall) -> Run {
         let op = m.method.to_string();
         let at = m.span();
-        if self.program.rules == Rules::V08 && op == "any" && m.args.len() == 1 {
+        if self.program.rules.supports_v8() && op == "any" && m.args.len() == 1 {
             if let Expr::MethodCall(rev) = &*m.receiver {
                 if rev.method == "rev" {
                     return self.reverse_any(f, rev, &m.args[0], at);

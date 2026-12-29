@@ -14,7 +14,11 @@ use std::{
 
 use crate::native::Channel;
 fn cargo(args: &[&str], o: &Options, channel: Option<&Channel>) -> Result<Output> {
-    let mut cmd = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    let mut cmd = if let Some(tools) = o.tools() {
+        Command::new(&tools.cargo)
+    } else {
+        Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+    };
     if o.command == "diff" {
         cmd.env(
             "CARGO_TARGET_DIR",
@@ -28,7 +32,33 @@ fn cargo(args: &[&str], o: &Options, channel: Option<&Channel>) -> Result<Output
     if let Some(wrapper) = channel {
         wrapper.configure(&mut cmd);
     }
-    cmd.args(&o.features);
+    if let Some(tools) = o.tools() {
+        cmd.env("RUSTC", &tools.compiler);
+        #[cfg(windows)]
+        if channel.is_some() {
+            cmd.env("CORE_S_WRAPPER_DRIVER", &tools.compiler);
+        }
+    }
+    if o.lib && args[0] == "metadata" {
+        let package = o.package.as_deref().ok_or(Blocked("PACKAGE_SELECTION"))?;
+        let mut args = o.features.iter();
+        while let Some(a) = args.next() {
+            cmd.arg(a);
+            if a == "--features" {
+                let flags = args.next().ok_or(Blocked("BAD_FEATURE"))?;
+                cmd.arg(
+                    flags
+                        .split([',', ' '])
+                        .filter(|f| !f.is_empty())
+                        .map(|f| format!("{package}/{f}"))
+                        .collect::<Vec<_>>()
+                        .join(","),
+                );
+            }
+        }
+    } else {
+        cmd.args(&o.features);
+    }
     if args[0] == "check" {
         if let Some(t) = &o.preview_target {
             cmd.arg("--target-dir").arg(t);

@@ -67,7 +67,7 @@ function remove(dir) {
     try { fs.rmdirSync(dir); } catch { /* no workspace cleanup */ }
 }
 
-function compatible(reply, target) {
+function compatible(reply, target, library) {
     const info = reply?.serverInfo;
     const caps = reply?.capabilities;
     const sync = caps?.textDocumentSync;
@@ -80,11 +80,12 @@ function compatible(reply, target) {
         core?.revision === true && core.trust === 'core/requestTrust' && core.status === 'core/status' &&
         core.witness === 'core/witness' && core.impact === 'core/impact' &&
         (!target || (core.receipts === 'core.agent.v3' && Array.isArray(core.rules) &&
-            core.rules.includes('v0.8') && Array.isArray(core.targets) && core.targets.includes(target)));
+            core.rules.includes(library ? 'v1.0' : 'v0.8') && (!library || core.library === true) && Array.isArray(core.targets) && core.targets.includes(target)));
 }
 
 class Client {
-    constructor(executable, roots, onMessage, onExit, target) {
+    constructor(executable, roots, onMessage, onExit, target, library) {
+        this.library = library;
         this.target = target;
         this.executable = executable;
         this.roots = roots.map(({ uri, name }) => ({ uri, name }));
@@ -127,7 +128,7 @@ class Client {
                     textDocument: { publishDiagnostics: { versionSupport: true } }
                 }
             });
-            if (this.phase !== 'starting' || !compatible(result, this.target)) throw new Error();
+            if (this.phase !== 'starting' || !compatible(result, this.target, this.library)) throw new Error();
             this.send({ method: 'initialized', params: {} });
             this.phase = 'active';
         } catch {
@@ -206,7 +207,7 @@ class Client {
             const uri = params.uri;
             const trusted = this.unasked.delete(uri) && this.trust(uri) === true;
             const grant = trusted && this.target ? {
-                rules: 'v0.8', target: this.target, display_target: this.target, evidence: 'core.agent.v3'
+                rules: this.library ? 'v1.0' : 'v0.8', ...(this.library ? { library: this.library } : {}), target: this.target, display_target: this.target, evidence: 'core.agent.v3'
             } : {};
             this.send({ id, result: { uri, trusted, ...grant } });
             return;

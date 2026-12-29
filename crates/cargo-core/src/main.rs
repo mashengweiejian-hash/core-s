@@ -15,6 +15,7 @@ mod project;
 mod reuse;
 mod serve;
 mod snapshot;
+mod stable;
 mod store;
 mod timed;
 mod trust;
@@ -54,6 +55,9 @@ impl Session {
         if o.bare().is_some() {
             self.platform = s.binding["tools"]["platform"].clone();
             self.platform["graph"] = json!(p.graph);
+            if o.lib {
+                self.platform["scope"] = p.roles.scope.clone();
+            }
             self.platform["host_sdk"] = json!(p
                 .roles
                 .host
@@ -119,7 +123,7 @@ impl Session {
         if o.bare().is_none()
             && (!o.agent_v3
                 || (o.command == "check"
-                    && !(o.rules.name() == "v0.8"
+                    && !(o.rules.supports_v8()
                         && s.binding["governance"]["entries"]
                             .as_object()
                             .is_some_and(|m| !m.is_empty()))))
@@ -131,7 +135,7 @@ impl Session {
             serve::barrier("snapshot", None);
         }
         let end = self.run.metadata(o).map_err(|_| Error::Blocked("STALE"))?;
-        let tools = if o.bare().is_some() {
+        let tools = if o.bare().is_some() || o.tools().is_some() {
             snapshot::Toolchain::detect(o).map_err(|_| Error::Blocked("STALE"))?
         } else {
             tools
@@ -149,7 +153,7 @@ impl Session {
         let a = &mut self.analysis;
         let success = (!o.agent_v3 || a.database["inventory"]["coverage"]["U"] == 0)
             && (!o.agent_v3
-                || o.rules.name() != "v0.8"
+                || !o.rules.supports_v8()
                 || a.database["inventory"]["coverage"]["T"] == 0)
             && !a.database.is_null()
             && r.roots > 0
@@ -235,7 +239,7 @@ fn main() -> ExitCode {
     }
     if argv.len() == 1 && matches!(argv[0].as_str(), "--version" | "-V") {
         println!(
-            "cargo-core {} (rules v0.8 default, v0.1, v0.2, v0.3, v0.4, v0.5 and v0.6 opt-in)",
+            "cargo-core {} (rules v0.8 default, v0.1, v0.2, v0.3, v0.4, v0.5, v0.6 and v1.0 opt-in)",
             env!("CARGO_PKG_VERSION")
         );
         return ExitCode::SUCCESS;
@@ -248,6 +252,15 @@ fn main() -> ExitCode {
     let parsed = options.is_ok();
     let o = match options {
         Ok(o) if o.command == "diff" => return diff::run(o),
+        Err(Error::Fault("BAD_RULES")) if argv.first().is_some_and(|a| a == "diff") => {
+            if argv.iter().any(|s| s == "--json") {
+                println!(
+                    "{}",
+                    json!({"schema":"core.diff.v1","incomplete":["BAD_RULES"],"records":[],"graph_complete":false})
+                );
+            }
+            return ExitCode::from(3);
+        }
         Err(_) if argv.first().is_some_and(|a| a == "diff") => return diff::invalid(argv),
         Ok(o) if o.onboarding() => return onboarding::run(&o),
         Ok(o) => {

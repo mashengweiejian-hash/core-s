@@ -69,7 +69,10 @@ impl Folder {
 
     fn bind(&self, peer: &Peer, body: &mut Value) {
         if let Some(ws) = self.key.as_ref().and_then(|k| peer.session.spaces.get(k)) {
-            if ws.scope["rules"] == "v0.8" {
+            if let Some(library) = ws.scope.get("library") {
+                body["library"] = library.clone();
+            }
+            if matches!(ws.scope["rules"].as_str(), Some("v0.8" | "v1.0")) {
                 body["rules"] = ws.scope["rules"].clone();
             }
             if super::super::receipts(&ws.scope) && !body["snapshot"].is_null() {
@@ -149,10 +152,14 @@ impl Folder {
         rules: Option<&str>,
         target: Option<&str>,
         receipts: bool,
+        library: Option<&Value>,
     ) -> io::Result<()> {
         self.challenge = None;
-        if allowed(&self.root) {
+        if allowed(&self.root, rules == Some("v1.0")) {
             let mut params = json!({"root":self.root,"trusted":true});
+            if let Some(v) = library {
+                params["library"] = v.clone();
+            }
             if let Some(rule) = rules {
                 params["rules"] = json!(rule);
             }
@@ -310,7 +317,12 @@ impl Folder {
             return Ok(());
         }
         self.due = None;
-        if !allowed(&self.root) {
+        let v10 = self
+            .key
+            .as_ref()
+            .and_then(|key| peer.session.spaces.get(key))
+            .is_some_and(|ws| ws.scope["rules"] == "v1.0");
+        if !allowed(&self.root, v10) {
             return self.restrict(peer);
         }
         if !self.matches_disk() {

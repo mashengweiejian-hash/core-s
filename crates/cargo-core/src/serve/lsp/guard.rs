@@ -8,7 +8,7 @@ fn absent(p: &Path) -> bool {
     matches!(p.symlink_metadata(),Err(e) if e.kind()==io::ErrorKind::NotFound)
 }
 
-pub(in crate::serve) fn allowed(root: &Path) -> bool {
+pub(in crate::serve) fn allowed(root: &Path, declared: bool) -> bool {
     if !location::safe(root) || !inputs::root_ok(root) {
         return false;
     }
@@ -20,7 +20,7 @@ pub(in crate::serve) fn allowed(root: &Path) -> bool {
             "rust-toolchain.toml",
         ]
         .iter()
-        .any(|name| !absent(&base.join(name)))
+        .any(|name| !(declared && *name == "rust-toolchain.toml") && !absent(&base.join(name)))
         {
             return false;
         }

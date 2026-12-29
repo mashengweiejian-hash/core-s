@@ -19,20 +19,31 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
     let editor = args.get(2).is_some_and(|a| a == "--editor");
     let pos = 2 + usize::from(editor);
     let receipts = args.get(pos).is_some_and(|v| v == "--receipts");
-    if receipts && args.get(1).map(String::as_str) != Some("v0.8") {
+    let Some(rules) = args.get(1).and_then(|v| Rules::parse(v)) else {
+        return ExitCode::from(3);
+    };
+    if receipts && !rules.supports_v8() {
         return ExitCode::from(3);
     }
     let pos = pos + usize::from(receipts);
     let target = args.get(pos).cloned();
-    if args.len() != pos + usize::from(target.is_some())
-        || target.as_deref().is_some_and(|t| {
-            args.get(1).map(String::as_str) != Some("v0.8") || !crate::bare::supported(t)
-        })
-    {
+    if args.len() > pos + 2 || target.as_deref().is_some_and(|t| !rules.bare_target(t)) {
         return ExitCode::from(3);
     }
-    let Some(rules) = Rules::parse(&args[1]) else {
-        return ExitCode::from(3);
+    let (package, features) = if let Some(data) = args.get(pos + 1) {
+        if rules != Rules::V10 || !receipts {
+            return ExitCode::from(3);
+        }
+        let Some((pkg, features)) = serde_json::from_str::<Value>(data)
+            .ok()
+            .as_ref()
+            .and_then(super::library)
+        else {
+            return ExitCode::from(3);
+        };
+        (Some(pkg), features)
+    } else {
+        (None, Vec::new())
     };
     let o = Options {
         command: "check".into(),
@@ -40,6 +51,9 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
         agent_v3: receipts,
         display_boundaries: receipts,
         disabled: receipts,
+        lib: package.is_some(),
+        package,
+        features,
         rules,
         target,
         ..Options::default()
@@ -49,7 +63,7 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
         ..Session::default()
     };
     if editor {
-        if !env::current_dir().is_ok_and(|root| super::lsp::allowed(&root)) {
+        if !env::current_dir().is_ok_and(|root| super::lsp::allowed(&root, rules == Rules::V10)) {
             return ExitCode::from(2);
         }
         job.report.diagnostic_index = Some(Value::Null);
@@ -80,6 +94,13 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
         report["schema"] = json!("core.agent.v3");
         if complete {
             report["coverage"] = job.analysis.database["inventory"]["coverage"].clone();
+            if o.lib {
+                report["coverage"]["scope"] = report["platform"]["scope"].clone();
+                if report["coverage"]["R"] == 0 && strict == 0 {
+                    strict = 2;
+                    report["status"] = json!("UNKNOWN");
+                }
+            }
             report["roots"] = crate::evidence::projection(&job.analysis.database);
             if code == 0 && report["coverage"]["U"] != 0 {
                 strict = 2;
@@ -119,7 +140,7 @@ pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
         .current_dir(root)
         .env("CARGO_TARGET_DIR", root.join("target"));
     if scope["editor"] == true {
-        if !super::lsp::allowed(root) {
+        if !super::lsp::allowed(root, scope["rules"] == "v1.0") {
             return Err(STALE);
         }
         cmd.arg("--editor").env("CARGO_NET_OFFLINE", "true");
@@ -129,6 +150,9 @@ pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
     }
     if let Some(t) = scope.get("target") {
         cmd.arg(t.as_str().ok_or(FAILED)?);
+    }
+    if let Some(v) = scope.get("library") {
+        cmd.arg(v.to_string());
     }
     let start = std::time::Instant::now();
     let output = process::capture(&mut cmd, stop, prior).map_err(|_| FAILED)?;
@@ -154,9 +178,12 @@ pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
         || !report["snapshot"]
             .as_str()
             .is_some_and(|s| s.starts_with("s_") && s.len() == 66)
-        || (matches!(scope["rules"].as_str(), Some("v0.6" | "v0.8"))
+        || (matches!(scope["rules"].as_str(), Some("v0.6" | "v0.8" | "v1.0"))
             && report["rules"] != scope["rules"])
         || scope["target"] != report["platform"]["triple"]
+        || scope
+            .get("library")
+            .is_some_and(|v| v["package"] != report["platform"]["scope"]["selected"]["package"])
         || code > 2
         || (code == 0 && !doc["database"]["symbols"].is_object())
     {
