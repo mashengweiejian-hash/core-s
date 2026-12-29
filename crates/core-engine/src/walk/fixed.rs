@@ -41,7 +41,87 @@ fn type_copy(v: &mut Val, width: &Num, at: Span) -> Run<()> {
     Ok(())
 }
 
+// Only direct bindings to one live local or one declared aggregate field.
+// A borrowed place carries no copy of the cells and cannot be returned.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Place {
+    Local(usize),
+    Field(usize, usize),
+}
+
 impl Machine<'_> {
+    pub(super) fn fixed_place(&self, e: &Expr) -> Option<Place> {
+        match e {
+            Expr::Paren(p) => self.fixed_place(&p.expr),
+            Expr::Reference(r) if r.mutability.is_some() => self.fixed_place(&r.expr),
+            Expr::Unary(u) if matches!(u.op, syn::UnOp::Deref(_)) => {
+                if let Expr::Reference(r) = &*u.expr {
+                    r.mutability?;
+                    return self.fixed_place(&r.expr);
+                }
+                match self.s.locals[self.slot(&u.expr)?].1 {
+                    Val::FixedLoan(p) => Some(p),
+                    _ => None,
+                }
+            }
+            Expr::Field(field) => {
+                let id = self.data_place(&field.base)?;
+                let name = aggregates::member(&field.member);
+                let index = self.s.data[id]
+                    .fields
+                    .iter()
+                    .position(|(key, v)| *key == name && matches!(v, Val::Fixed(_)))?;
+                Some(Place::Field(id, index))
+            }
+            _ => {
+                let slot = self.slot(e)?;
+                match &self.s.locals[slot].1 {
+                    Val::Fixed(cells) if cells.iter().all(Val::scalar_copy) => {
+                        Some(Place::Local(slot))
+                    }
+                    Val::FixedLoan(p) => Some(*p),
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    pub(super) fn cells_mut(&mut self, place: Place, at: Span) -> Run<&mut [Val]> {
+        let target = match place {
+            Place::Local(i) => self.s.locals.get_mut(i),
+            Place::Field(i, j) => self.s.data.get_mut(i).and_then(|d| d.fields.get_mut(j)),
+        };
+        match target {
+            Some((_, Val::Fixed(cells))) if cells.iter().all(Val::scalar_copy) => Ok(cells),
+            _ => unknown(at, "ARRAY_WRITE"),
+        }
+    }
+
+    // Only a direct &mut binding or argument may create this loan. An
+    // arbitrary expression selecting a referent must not manufacture one.
+    pub(super) fn binding_value(&mut self, f: &Function, e: &Expr, used: bool) -> Run {
+        if self.program.rules == Rules::V10 {
+            if let Expr::Reference(r) = e {
+                if r.mutability.is_some() {
+                    if let Some(p) = self.fixed_place(&r.expr) {
+                        self.tick(e.span())?;
+                        self.cells_mut(p, e.span())?;
+                        return Ok(Val::FixedLoan(p));
+                    }
+                }
+            }
+        }
+        self.eval_value(f, e, used)
+    }
+
+    pub(super) fn fixed_index(&mut self, f: &Function, i: &syn::ExprIndex, p: Place) -> Run<Num> {
+        let index = self.index_number(f, &i.index)?;
+        if self.fixed_place(&i.expr) != Some(p) {
+            return unknown(i.span(), "ARRAY_WRITE");
+        }
+        Ok(index)
+    }
+
     pub(super) fn matrix_input(&mut self, a: &syn::TypeArray, key: &str) -> Run {
         let (Some(rows), Some((ty, cols))) = (array_len(&a.len), fixed_array(&a.elem)) else {
             return unknown(a.span(), "MATRIX_LAYOUT");
@@ -68,11 +148,20 @@ impl Machine<'_> {
         let at = e.span();
         let mut items = match e {
             Expr::Repeat(r) => {
-                let Some(len) = array_len(&r.len) else {
+                let len = if self.program.rules == Rules::V10 {
+                    self.program.dimension(&f.module, &r.len, 0)
+                } else {
+                    array_len(&r.len)
+                };
+                let Some(len) = len else {
                     return unknown(at, "FIXED_LENGTH");
                 };
                 // A non-const operand runs exactly once, even at length zero.
                 let value = self.eval(f, &r.expr)?;
+                if self.program.rules == Rules::V10 && len <= CELLS && matches!(value, Val::Bool(_))
+                {
+                    return Ok(Val::Fixed(vec![value; len]));
+                }
                 if !shape(&value).is_some_and(|(_, cols)| fits(len, cols)) {
                     return unknown(at, "FIXED_SHAPE");
                 }
@@ -108,7 +197,7 @@ impl Machine<'_> {
 
     pub(super) fn store_fixed(
         &mut self,
-        slot: usize,
+        place: Place,
         len: usize,
         index: &Num,
         mut rhs: Val,
@@ -137,25 +226,47 @@ impl Machine<'_> {
             self.s.trace.push(format!("write index = {k}"));
             k as usize
         };
-        let Val::Fixed(items) = &mut self.s.locals[slot].1 else {
-            return unknown(at, "ARRAY_WRITE");
-        };
-        if items.len() != len {
-            return unknown(at, "ARRAY_WRITE");
-        }
-        let Some(cell) = items.get_mut(pos) else {
-            return unknown(at, "ARRAY_WRITE");
-        };
-        if !cell.scalar_copy() || std::mem::discriminant(cell) != std::mem::discriminant(&rhs) {
+        let items = self.cells_mut(place, at)?;
+        if items.len() != len
+            || pos >= len
+            || !rhs.scalar_copy()
+            || std::mem::discriminant(&items[pos]) != std::mem::discriminant(&rhs)
+        {
             return unknown(at, "ARRAY_WRITE");
         }
-        if let (Val::Int(old), Val::Int(new)) = (&*cell, &mut rhs) {
-            *new = new
-                .clone()
-                .with_width_of(old, at)
-                .map_err(|_| Signal::Stop("UNKNOWN", "ARRAY_WRITE", at))?;
+        if let (Val::Int(old), Val::Int(new)) = (&items[pos], &mut rhs) {
+            // A repeat literal may get its first width from this store.
+            // All its cells share one type, including the untouched ones.
+            if new.low > new.high {
+                return unknown(at, "ARRAY_WRITE");
+            }
+            let width = if old.range_width().is_some() {
+                Some(old)
+            } else if new.range_width().is_some() {
+                Some(&*new)
+            } else {
+                None
+            }
+            .or_else(|| items.iter().find_map(scalar_width))
+            .cloned();
+            if let Some(width) = width {
+                let invalid = |_| Signal::Stop("UNKNOWN", "ARRAY_WRITE", at);
+                *new = new.clone().with_width_of(&width, at).map_err(invalid)?;
+                if items
+                    .iter()
+                    .any(|v| matches!(v, Val::Int(n) if n.range_width().is_none()))
+                {
+                    for item in items.iter_mut() {
+                        type_copy(item, &width, at).map_err(invalid)?;
+                    }
+                }
+            } else if !new.exact() || !new.fits(Some((0, 127))) {
+                // No width witness yet. Only a literal representable in
+                // every primitive integer type can remain pending.
+                return unknown(at, "ARRAY_WRITE");
+            }
         }
-        *cell = rhs;
+        items[pos] = rhs;
         Ok(Val::Unit)
     }
 
@@ -167,10 +278,13 @@ impl Machine<'_> {
         if self.compare(&n, &Num::constant(items.len() as i128), at)? != Less {
             return self.panic_risk(at, "OUT_OF_BOUNDS");
         }
-        if items
-            .iter()
-            .any(|v| matches!(v,Val::Int(x) if x.range_width().is_none()))
-        {
+        // Unsuffixed exact constants in the intersection of the integer
+        // ranges need no assumed width for reads or comparisons. Keep the
+        // bounds pending, so untyped arithmetic still fails closed.
+        if items.iter().any(|v| {
+            matches!(v,Val::Int(x) if x.range_width().is_none()
+                && (self.program.rules != Rules::V10 || !x.exact() || !x.fits(Some((0,127)))))
+        }) {
             return unknown(at, "FIXED_ELEMENT_WIDTH");
         }
         let pos = n.narrowed(&self.s);

@@ -18,6 +18,7 @@ impl Machine<'_> {
                 let v = &mut self.s.locals[i].1;
                 return match v {
                     Val::Own(_) => Ok(std::mem::replace(v, Val::Moved)),
+                    Val::FixedLoan(_) => unknown(p.span(), "COMPLEX_ALIAS"),
                     Val::Tainted => unknown(p.span(), "DEPENDENT_UNKNOWN"),
                     Val::Moved => unknown(p.span(), "MOVED"),
                     Val::Uninit => unknown(p.span(), "UNINITIALIZED"),
@@ -395,6 +396,13 @@ impl Machine<'_> {
                 }
                 if matches!(&*i.index, Expr::Range(_)) {
                     return self.subview(f, i);
+                }
+                if self.program.rules == Rules::V10 {
+                    if let Some(place) = self.fixed_place(&i.expr) {
+                        let index = self.fixed_index(f, i, place)?;
+                        let items = self.cells_mut(place, i.span())?.to_vec();
+                        return self.fixed_read(&items, &index, i.span());
+                    }
                 }
                 let seq = self.eval(f, &i.expr)?;
                 if seq.sequence_id().is_some() {

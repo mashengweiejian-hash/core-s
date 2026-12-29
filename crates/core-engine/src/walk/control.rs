@@ -110,7 +110,7 @@ impl Machine<'_> {
                     }
                     return Ok(None);
                 }
-                let v = self.eval_value(f, &init.expr, !matches!(pat, Pat::Wild(_)))?;
+                let v = self.binding_value(f, &init.expr, !matches!(pat, Pat::Wild(_)))?;
                 if let Some((_, alt)) = &init.diverge {
                     if !matches!(v, Val::Sum(..)) {
                         return unknown(l.span(), "LET_ELSE");

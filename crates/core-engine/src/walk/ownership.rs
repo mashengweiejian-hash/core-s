@@ -331,7 +331,7 @@ impl Machine<'_> {
         let mut values: Vec<_> = receiver.into_iter().collect();
 
         for expr in exprs {
-            match self.eval(f, expr) {
+            match self.binding_value(f, expr, true) {
                 Ok(v) => values.push(v),
                 Err(e) => {
                     if e.exits_scope() {

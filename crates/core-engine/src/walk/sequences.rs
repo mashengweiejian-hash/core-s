@@ -72,7 +72,7 @@ impl Sequence {
     }
 }
 impl Val {
-    fn bind_scalar(&mut self, ty: &str, at: Span) -> Run<()> {
+    pub(super) fn bind_scalar(&mut self, ty: &str, at: Span) -> Run<()> {
         match self {
             Val::Int(n) => {
                 let Some(width) = Num::named(ty, "") else {
@@ -99,6 +99,7 @@ impl Val {
     pub(super) fn has_projection(&self) -> bool {
         match self {
             Self::Cursor(_)
+            | Self::FixedLoan(_)
             | Self::Sequence(_, false)
             | Self::View(..)
             | Self::Item(..)
@@ -204,6 +205,22 @@ impl Machine<'_> {
         let resolved = self.program.expand_type(&f.module, ty);
         let declared = resolved.as_ref().unwrap_or(ty);
         if self.program.rules == Rules::V10 {
+            if let Val::FixedLoan(p) = v {
+                let Type::Reference(r) = declared else {
+                    return unknown(at, "COMPLEX_ALIAS");
+                };
+                let Some((ty, len)) = crate::layout::fixed_array(&r.elem) else {
+                    return unknown(at, "COMPLEX_ALIAS");
+                };
+                let items = self.cells_mut(*p, at)?;
+                if r.mutability.is_none() || items.len() != len {
+                    return unknown(at, "COMPLEX_ALIAS");
+                }
+                for cell in items {
+                    cell.bind_scalar(&ty, at)?;
+                }
+                return Ok(());
+            }
             // Unsuffixed repeat literals can get their only width from
             // the declared array type. Preserve it for indexed writes.
             if let (Val::Fixed(items), Some((ty, len))) =

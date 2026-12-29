@@ -69,6 +69,7 @@ enum Val {
     Plain(String, BTreeMap<String, Val>),
     Bytes(usize),
     Fixed(Vec<Val>),
+    FixedLoan(fixed::Place),
     Tuple(Vec<Val>),
     Wide(Box<words::Wide>),
     Text(Option<String>),

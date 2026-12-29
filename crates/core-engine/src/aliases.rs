@@ -40,7 +40,7 @@ impl Index {
         }
     }
 
-    fn dimension(&self, module: &str, e: &Expr, depth: u8) -> Option<usize> {
+    pub(super) fn dimension(&self, module: &str, e: &Expr, depth: u8) -> Option<usize> {
         if depth >= 32 {
             return None;
         }

@@ -556,3 +556,94 @@ fn fixed_store_rejects_reachable_faults_and_keeps_legacy_refusal() {
         "ARRAY_WRITE",
     );
 }
+
+#[test]
+fn inferred_cells_share_a_checked_width_without_losing_sibling_values() {
+    for case in [
+        "(x:u8){let mut a=[0;3]; a[1]=x; if a[0]!=0 || a[1]!=x || a[2]!=0 {panic!()}}",
+        "(x:i16){let mut a=[0;N]; a[2]=x; if a[2]!=x || a[0]!=0 {panic!()}} const N:usize=3;",
+        "(x:u16){let mut a=[1,2,3]; a[0]=4; a[1]=x; if a[0]!=4 || a[2]!=3 {panic!()}}",
+        "(i:usize,x:u32){if i<3 {let mut a=[0;3]; a[i]=x; if a[i]!=x || (i!=2 && a[2]!=0){panic!()}}}",
+        "(){let mut a=[0;3]; a[1]=3; if a[1]!=3 || a[0]!=0 {panic!()}}",
+        "(){let mut a=[false;2]; a[0]=true; if !a[0] || a[1] {panic!()}}",
+    ] {
+        view_case(case,Rules::V10,0,"");
+    }
+    for case in [
+        "(x:u8){let mut a=[0;2]; a[0]=x; let _=a[0]+1;}",
+        "(i:usize){if i<2 {let mut a=[0;2]; a[i]=255u8; let _=a[1]+1;}}",
+        "(){let mut a=[0;2]; a[1]=1u8; a[0]=255; let _=a[0]+1;}",
+    ] {
+        view_case(case, Rules::V10, 1, "OVERFLOW");
+        view_case(case, Rules::V08, 2, "ARRAY_WRITE");
+    }
+    // Lint settings can allow truncating literals. A width witness must
+    // also validate the original cells, not just the newly written one.
+    view_case(
+        "(x:u8){let mut a=[256;2]; a[0]=x;}",
+        Rules::V10,
+        2,
+        "ARRAY_WRITE",
+    );
+    view_case(
+        "(){let mut a=[0;2]; a[0]=3; let _=a[0]+2;}",
+        Rules::V10,
+        2,
+        "UNTYPED_ARITHMETIC",
+    );
+}
+
+#[test]
+fn fixed_places_update_one_owner_including_direct_mutable_loans() {
+    for case in [
+        "(x:u8){let mut a=[0;3]; let b=&mut a; b[1]=x; if b[1]!=x || a[2]!=0 || a[1]!=x {panic!()}}",
+        "(x:u8){let mut a=[0;3]; (&mut a)[1]=x; if a[1]!=x {panic!()}}",
+        "(x:u8){let mut a=[0;3]; let b:&mut [u8;3]=&mut a; (*b)[1]=x; if a[1]!=x {panic!()}}",
+        "(a:&mut [u8;3],x:u8){a[1]=x; if a[1]!=x {panic!()}}",
+        "(a:&mut A,x:u8){a.b[1]=x; if a.b[1]!=x {panic!()}} pub struct A {b:[u8;3]}",
+        "(mut a:A,x:u8){a.b[1]=x; if a.b[1]!=x {panic!()}} pub struct A {b:[u8;3]}",
+        "(x:u8){let mut a=A{b:[0;3]}; let saved=a.b; a.b[1]=x; if saved[1]!=0 || a.b[1]!=x {panic!()}} struct A {b:[u8;3]}",
+        "(x:u8){let mut a=[0;3]; put(&mut a,x); if a[1]!=x {panic!()}} fn put(v:&mut [u8;3],x:u8){v[1]=x;}",
+        "(){let mut a=[2u8;2]; let mut b=a; let p=&mut b; p[0]=3; if a[0]!=2 || b[0]!=3 {panic!()}}",
+    ] {
+        view_case(case,Rules::V10,0,"");
+    }
+    for case in [
+        "(x:u8){let mut a=[0;2]; let p=&mut a; p[0]=x; let _=a[0]+1;}",
+        "(){let mut s=A{data:[0;3]}; let p=&mut s.data; p[2]=255; let _=s.data[2]+1;} struct A {data:[u8;3]}",
+        "(x:u8){let mut a=[0;2]; put(&mut a,x); let _=a[0]+1;} fn put(v:&mut [u8;2],x:u8){v[0]=x;}",
+    ] {
+        view_case(case,Rules::V10,1,"OVERFLOW");
+    }
+}
+
+#[test]
+fn fixed_places_keep_reachable_bounds_and_reject_unresolved_aliases() {
+    for case in [
+        "(x:u8){let mut a=[0;2]; a[2]=x;}",
+        "(i:usize,x:u8){if i<=2 {let mut a=[0;2]; a[i]=x;}}",
+    ] {
+        view_case(case, Rules::V10, 1, "OUT_OF_BOUNDS");
+        view_case(case, Rules::V08, 2, "ARRAY_WRITE");
+    }
+    for case in [
+        "(i:usize){let mut a=[0;2]; let p=&mut a; if i<=2 {p[i]=1u8;}}",
+        "(i:usize){let mut s=A{b:[0;2]}; if i<=2 {s.b[i]=2;}} struct A {b:[u8;2]}",
+        "(a:&mut [u8;2],i:usize){if i<=2 {a[i]=1;}}",
+    ] {
+        view_case(case, Rules::V10, 1, "OUT_OF_BOUNDS");
+    }
+    view_case("(pick:bool){let mut a=[1u8;2]; let mut b=[2u8;2]; let p=if pick {&mut a} else {&mut b}; p[0]=0;}",Rules::V10,2,"COMPLEX_ALIAS");
+    view_case(
+        "(){let mut a=[[0u8;2];2]; (&mut a)[0]=[1u8;2];}",
+        Rules::V10,
+        2,
+        "ARRAY_WRITE",
+    );
+    view_case(
+        "(x:u8){let mut a=[0;2]; a[1]=x;}",
+        Rules::V08,
+        2,
+        "ARRAY_WRITE",
+    );
+}

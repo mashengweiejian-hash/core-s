@@ -130,6 +130,19 @@ impl Machine<'_> {
                 Field::Scalar(t) => Num::named(t, &label).map_or(Val::Inert, Val::Int),
                 Field::Static => Val::Inert,
                 Field::Unit => Val::Unit,
+                Field::Fixed(t, n)
+                    if self.program.rules == Rules::V10 && *n <= 256 && self.scalar_record(ty) =>
+                {
+                    let mut cells = Vec::with_capacity(*n);
+                    for i in 0..*n {
+                        self.tick(at)?;
+                        let Some(v) = Num::named(t, &format!("{label}[{i}]")) else {
+                            return unknown(at, "FIXED_ELEMENT");
+                        };
+                        cells.push(Val::Int(v));
+                    }
+                    Val::Fixed(cells)
+                }
                 Field::Fixed(..) => return unknown(at, "FIXED_PLACE_REQUIRED"),
                 Field::Storage => Val::Vector,
                 Field::Sum => Val::Inert,
@@ -173,7 +186,18 @@ impl Machine<'_> {
         }
     }
 
-    fn typed_field(&mut self, kind: &Field, value: Val, at: Span) -> Run {
+    fn typed_field(&mut self, kind: &Field, mut value: Val, at: Span) -> Run {
+        if self.program.rules == Rules::V10 {
+            if let (Field::Fixed(ty, n), Val::Fixed(cells)) = (kind, &mut value) {
+                if cells.len() != *n || *n > 256 {
+                    return unknown(at, "FIXED_LENGTH");
+                }
+                for cell in cells {
+                    cell.bind_scalar(ty, at)?;
+                }
+                return Ok(value);
+            }
+        }
         match (kind, &value) {
             (Field::Vec(_) | Field::String, Val::Sequence(id, true)) => {
                 self.type_sequence(*id, kind, at)?
