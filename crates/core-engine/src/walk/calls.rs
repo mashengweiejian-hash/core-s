@@ -467,6 +467,14 @@ impl Machine<'_> {
         if let Some(ticket) = out.guard_id() {
             self.guard_return(ticket, id, root, end)?;
         }
+        if self.program.rules == Rules::V10 && matches!(out, Val::Fixed(_)) {
+            if let syn::ReturnType::Type(_, ty) = &sig.output {
+                let resolved = self.program.expand_type(&f.module, ty);
+                if matches!(resolved.as_ref().unwrap_or(ty), Type::Reference(_)) {
+                    return unknown(end, "BORROW_ESCAPE");
+                }
+            }
+        }
         if matches!(out, Val::Ref(_) | Val::Record(_) | Val::Loan(_)) || out.has_projection() {
             return unknown(end, "BORROW_ESCAPE");
         }

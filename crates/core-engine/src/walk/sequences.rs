@@ -72,6 +72,21 @@ impl Sequence {
     }
 }
 impl Val {
+    fn bind_scalar(&mut self, ty: &str, at: Span) -> Run<()> {
+        match self {
+            Val::Int(n) => {
+                let Some(width) = Num::named(ty, "") else {
+                    return unknown(at, "ELEMENT_LAYOUT");
+                };
+                *n = n.clone().with_width_of(&width, at)?;
+                Ok(())
+            }
+            Val::Bool(_) if ty == "bool" => Ok(()),
+            Val::Char(..) if ty == "char" => Ok(()),
+            _ => unknown(at, "ELEMENT_VALUE"),
+        }
+    }
+
     pub(super) fn sequence_id(&self) -> Option<usize> {
         match self {
             Self::Sequence(id, _)
@@ -129,14 +144,17 @@ impl Machine<'_> {
     pub(super) fn commit_copy(
         &mut self,
         id: usize,
-        first: usize,
+        first: &Num,
         items: Vec<Val>,
         at: Span,
     ) -> Run<()> {
         let mut writes = Vec::new();
-        for (offset, item) in items.iter().enumerate() {
-            let cell = self.element_value(id, item, at)?;
-            writes.push((size((first + offset) as i128), cell));
+        let Some(Field::Scalar(ty)) = self.s.sequences[id].element().cloned() else {
+            return unknown(at, "ELEMENT_COPY");
+        };
+        for (offset, mut item) in items.into_iter().enumerate() {
+            item.bind_scalar(&ty, at)?;
+            writes.push((self.offset(first, offset as i128, at)?, item));
         }
         if !writes.is_empty() {
             let s = &mut self.s.sequences[id];
@@ -200,6 +218,24 @@ impl Machine<'_> {
         // slice gets a revision-bound view, never a copy of the backing store.
         if let Type::Reference(r) = declared {
             if let Type::Slice(slice) = r.elem.as_ref() {
+                // A shared slice of a closed Copy array keeps its exact
+                // cells and length, including after forwarding to a helper.
+                if self.program.rules == Rules::V10 {
+                    if let Val::Fixed(items) = v {
+                        let Some(Field::Scalar(ty)) =
+                            self.program.field_kind(&f.module, &slice.elem)
+                        else {
+                            return unknown(at, "CONTAINER_TYPE");
+                        };
+                        if r.mutability.is_some() {
+                            return unknown(at, "MUTABLE_BORROW");
+                        }
+                        for cell in items {
+                            cell.bind_scalar(&ty, at)?;
+                        }
+                        return Ok(());
+                    }
+                }
                 if r.mutability.is_none() && matches!(v, Val::Sequence(_, false) | Val::View(..)) {
                     let id = self.current(v, at)?;
                     let seq = &self.s.sequences[id];

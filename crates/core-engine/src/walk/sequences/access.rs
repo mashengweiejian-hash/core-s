@@ -279,6 +279,11 @@ impl Machine<'_> {
             return unknown(at, "ELEMENT_COPY");
         }
         let n = match &arg {
+            Val::Fixed(items)
+                if self.program.rules == Rules::V10 && items.iter().all(Val::scalar_copy) =>
+            {
+                size(items.len() as i128)
+            }
             Val::Slice(key, _) => Num::len(key),
             Val::Bytes(n) => size(*n as i128),
             Val::Sequence(_, false) | Val::View(..) => {
@@ -297,6 +302,16 @@ impl Machine<'_> {
         };
         if self.compare(&len, &n, at)? != Equal {
             return self.panic_risk(at, "LENGTH_MISMATCH");
+        }
+        if let Val::Fixed(items) = arg {
+            // Preserve both copied values and untouched cells. A window
+            // writes relative to its origin, never the start of its owner.
+            let start = match v {
+                Val::Window(_, _, range) => range.0.narrowed(&self.s),
+                _ => size(0),
+            };
+            self.commit_copy(id, &start, items, at)?;
+            return Ok(Val::Unit);
         }
         let s = &mut self.s.sequences[id];
         s.revision += 1;

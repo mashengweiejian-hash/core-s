@@ -400,3 +400,97 @@ fn tuple_variant_has_no_callee_but_its_arguments_do() {
         true
     );
 }
+
+fn view_case(body: &str, rules: Rules, exit: u8, reason: &str) {
+    let src = format!("#![no_std]\n#[core_contracts::contract(no_panic)] pub fn run{body}");
+    let (got, report, _) = evaluate(&src, rules);
+    assert_eq!(got, exit, "{body}: {report}");
+    if exit != 0 {
+        let d = &report["diagnostics"][0];
+        assert_eq!(
+            d["code"],
+            if exit == 1 { "PANIC" } else { "UNKNOWN" },
+            "{report}"
+        );
+        assert_eq!(d["reason"], reason, "{body}: {report}");
+    }
+}
+
+#[test]
+fn shared_fixed_views_keep_exact_cells_and_lengths() {
+    for case in [
+        "(n:usize) {let a=[2u8,3,4]; if n<=3 {let s=&a[n..]; if s.len()!=3-n {panic!()}}}",
+        "() {let a=[7u16,8,9]; let s=&a[1..]; if s[0]!=8 || !s[2..].is_empty(){panic!()}}",
+        "() {let a=[1u8,2,3]; take(&a[1..]);} fn take(s:&[u8]){if s.len()!=2 || s[1]!=3 {panic!()}}",
+        "() {take(&[4,5]);} fn take(s:&[u16]) {next(s);} fn next(s:&[u16]) {let _=s[1]+1;}",
+        "(d:&mut [u8]) {if d.len()==2 {let a=[4u8,5]; d.copy_from_slice(&a); if d[1]!=5 {panic!()}}}",
+        "(d:&mut [u8]) {if d.len()>=3 {d[0]=9; let a=[0u8,4,5]; d[1..3].copy_from_slice(&a[1..]); if d[0]!=9 || d[1]!=4 || d[2]!=5 {panic!()}}}",
+        "(s:&[u8]) {if s.len()>=3 {let mut a=[0u8;2]; a.copy_from_slice(&s[1..3]); if a[1]!=s[2] {panic!()}}}",
+    ] {
+        view_case(case, Rules::V10, 0, "");
+    }
+}
+
+#[test]
+fn fixed_view_faults_survive_copies_and_calls() {
+    for (case, reason) in [
+        ("() {let a=[0u8;3]; let _=&a[1..4];}", "OUT_OF_BOUNDS"),
+        ("() {let a=[0u8;3]; let _=&a[2..1];}", "OUT_OF_BOUNDS"),
+        (
+            "(d:&mut [u8]) {if d.len()==2 {let a=[0u8;3]; d.copy_from_slice(&a[2..4]);}}",
+            "OUT_OF_BOUNDS",
+        ),
+        (
+            "(d:&mut [u8]) {if d.len()==2 {let a=[0u8;3]; d.copy_from_slice(&a);}}",
+            "LENGTH_MISMATCH",
+        ),
+        ("(n:usize){let a=[0u8;3]; let _=&a[n..n+2];}", "OVERFLOW"),
+        (
+            "(n:usize,s:&[u8]) {let mut a=[0u8;2]; a.copy_from_slice(&s[n..n+2]);}",
+            "OVERFLOW",
+        ),
+        (
+            "(d:&mut [u8]) {if d.len()==1 {d.copy_from_slice(&[255u8]); let _=d[0]+1;}}",
+            "OVERFLOW",
+        ),
+        (
+            "(x:u8) {let a=[0u8,x]; take(&a[1..]);} fn take(s:&[u8]) {let _=s[0]+1;}",
+            "OVERFLOW",
+        ),
+        (
+            "() {let a=[1u8,2]; take(&a[..1]);} fn take(s:&[u8]) {let _=s[1];}",
+            "OUT_OF_BOUNDS",
+        ),
+    ] {
+        view_case(case, Rules::V10, 1, reason);
+    }
+}
+
+#[test]
+fn fixed_borrow_is_closed_only_for_local_scalar_copies() {
+    view_case(
+        "() {let a=[[2u8;2];2]; let _=&a[..];}",
+        Rules::V10,
+        2,
+        "SLICE_RECEIVER",
+    );
+    view_case(
+        "(a:&[u8;3])->&[u8] {&a[..2]}",
+        Rules::V10,
+        2,
+        "BORROW_ESCAPE",
+    );
+    for (case, reason) in [
+        ("() {let a=[0u8;3]; let _=&a[1..];}", "SLICE_RECEIVER"),
+        (
+            "(d:&mut [u8]) {let a=[7u8;3]; d.copy_from_slice(&a[..2]);}",
+            "SLICE_RECEIVER",
+        ),
+        (
+            "() {let mut a=[0u8;2]; a.copy_from_slice(&[1u8,2]);}",
+            "FIXED_METHOD",
+        ),
+    ] {
+        view_case(case, Rules::V08, 2, reason);
+    }
+}

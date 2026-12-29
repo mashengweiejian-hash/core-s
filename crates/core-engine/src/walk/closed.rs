@@ -96,7 +96,12 @@ impl Machine<'_> {
         }
         unknown(at, "UNRESOLVED_BOUND")
     }
-    fn endpoints(&mut self, f: &Function, range: &syn::ExprRange, n: usize) -> Run<(Num, Num)> {
+    pub(super) fn endpoints(
+        &mut self,
+        f: &Function,
+        range: &syn::ExprRange,
+        n: Num,
+    ) -> Run<(Num, Num)> {
         if !matches!(range.limits, syn::RangeLimits::HalfOpen(_)) {
             return unknown(range.span(), "RANGE_KIND");
         }
@@ -108,16 +113,22 @@ impl Machine<'_> {
         let end = if let Some(x) = &range.end {
             self.index_number(f, x)?
         } else {
-            Num::constant(n as i128)
+            n
         };
         Ok((first, end))
     }
-    fn checked_range(&mut self, limits: (Num, Num), n: usize, at: Span) -> Run<(usize, usize)> {
+    pub(super) fn checked_range(
+        &mut self,
+        limits: (Num, Num),
+        n: usize,
+        at: Span,
+        reversed: &'static str,
+    ) -> Run<(usize, usize)> {
         let a = self.endpoint(&limits.0, n, at)?;
         let b = self.endpoint(&limits.1, n, at)?;
         if a > b {
             self.s.trace.push(format!("reversed {a}..{b}"));
-            return self.panic_risk(at, "REVERSED_RANGE");
+            return self.panic_risk(at, reversed);
         }
         Ok((a, b - a))
     }
@@ -130,8 +141,8 @@ impl Machine<'_> {
                     return unknown(i.span(), "SLICE_RANGE");
                 };
                 let mut base = self.region(f, &i.expr)?;
-                let limits = self.endpoints(f, range, base.len)?;
-                let (a, len) = self.checked_range(limits, base.len, i.span())?;
+                let limits = self.endpoints(f, range, Num::constant(base.len as i128))?;
+                let (a, len) = self.checked_range(limits, base.len, i.span(), "OUT_OF_BOUNDS")?;
                 base.first += a;
                 base.len = len;
                 return Ok(base);
@@ -152,6 +163,9 @@ impl Machine<'_> {
         }
         if let Some(slot) = self.slot(e) {
             if let Val::Fixed(v) = &self.s.locals[slot].1 {
+                if !v.iter().all(Val::scalar_copy) {
+                    return unknown(e.span(), "ARRAY_ELEMENT");
+                }
                 return Ok(Region {
                     store: Store::Local(slot),
                     first: 0,
@@ -219,7 +233,7 @@ impl Machine<'_> {
                 }
             }
             Store::Sequence(i, rev) if self.s.sequences[i].revision == rev => {
-                self.commit_copy(i, r.first, items, at)?
+                self.commit_copy(i, &Num::constant(r.first as i128), items, at)?
             }
             _ => return unknown(at, "ARRAY_STATE"),
         }
@@ -248,17 +262,34 @@ impl Machine<'_> {
                 Ok(Val::Bool(false))
             }
             ("copy_from_slice", 1) => {
-                let src = self.region(f, &m.args[0])?;
-                let snapshot = self.read_region(&src, at)?;
+                let arg = &m.args[0];
+                let snapshot = if self.closed_base(arg) {
+                    let src = self.region(f, arg)?;
+                    self.read_region(&src, at)?
+                } else {
+                    // Evaluate open inputs before testing their length. An
+                    // endpoint can itself panic, even when the start is symbolic.
+                    match self.eval(f, arg)? {
+                        Val::Fixed(items) if items.iter().all(Val::scalar_copy) => items,
+                        Val::Slice(key, kind) => {
+                            let len = Num::len(&key);
+                            if self.compare(&len, &Num::constant(dst.len as i128), at)? != Equal {
+                                return self.panic_risk(at, "LENGTH_MISMATCH");
+                            }
+                            self.slice_cells(&key, &kind, 0, dst.len, at)?
+                        }
+                        _ => return unknown(at, "SLICE_RECEIVER"),
+                    }
+                };
                 self.write_region(dst, snapshot, at)
             }
             ("copy_within", 2) => {
                 let Expr::Range(range) = &m.args[0] else {
                     return unknown(at, "SLICE_RANGE");
                 };
-                let limits = self.endpoints(f, range, dst.len)?;
+                let limits = self.endpoints(f, range, Num::constant(dst.len as i128))?;
                 let index = self.index_number(f, &m.args[1])?;
-                let (a, len) = self.checked_range(limits, dst.len, at)?;
+                let (a, len) = self.checked_range(limits, dst.len, at, "REVERSED_RANGE")?;
                 let dest = self.endpoint(&index, dst.len, at)?;
                 if len > dst.len - dest {
                     self.s

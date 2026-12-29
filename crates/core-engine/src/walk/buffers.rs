@@ -1,5 +1,5 @@
-//! Integer arrays and fixed byte views. We retain lengths, never values
-//! across a write. Variable-width or overloaded operations are not summarized.
+//! Fixed scalar views preserve closed cells under v1. Legacy byte
+//! views carry lengths only. Overloaded operations are not summarized.
 use super::*;
 use syn::{ExprIndex, ExprMethodCall, RangeLimits};
 
@@ -51,6 +51,11 @@ impl Machine<'_> {
                 self.s.temps.push(Val::Data(i));
                 Ok(Val::Loan(i))
             }
+            Val::Fixed(items)
+                if self.program.rules == Rules::V10 && items.iter().all(Val::scalar_copy) =>
+            {
+                Ok(Val::Fixed(items))
+            }
             bytes @ (Val::Bytes(_)
             | Val::Text(_)
             | Val::Slice(..)
@@ -61,6 +66,33 @@ impl Machine<'_> {
             _ => unknown(e.span(), "UNSUPPORTED_REFERENCE"),
         }
     }
+    // Only materialize exact immutable scalar coordinates. Keep the
+    // original element identity for later comparisons and arithmetic.
+    pub(super) fn slice_cells(
+        &self,
+        key: &str,
+        kind: &Kind,
+        first: usize,
+        len: usize,
+        at: Span,
+    ) -> Run<Vec<Val>> {
+        if len > 256
+            || !matches!(kind, Kind::Array | Kind::Bytes | Kind::Integer(_))
+            || Num::named(kind.ty(), "").is_none()
+        {
+            return unknown(at, "SLICE_RECEIVER");
+        }
+        Ok((first..first + len)
+            .map(|i| {
+                Val::Int(Num::element(
+                    kind.ty(),
+                    key,
+                    &Num::constant(i as i128),
+                    &self.s,
+                ))
+            })
+            .collect())
+    }
     pub(super) fn subview(&mut self, f: &Function, i: &ExprIndex) -> Run {
         let Expr::Range(r) = &*i.index else {
             return unknown(i.span(), "INDEX_TYPE");
@@ -69,6 +101,48 @@ impl Machine<'_> {
             return unknown(i.span(), "RANGE_KIND");
         }
         let seq = self.eval(f, &i.expr)?;
+        if self.program.rules == Rules::V10 {
+            match &seq {
+                Val::Fixed(items) => {
+                    let limits = self.endpoints(f, r, Num::constant(items.len() as i128))?;
+                    let (first, len) =
+                        self.checked_range(limits, items.len(), i.span(), "OUT_OF_BOUNDS")?;
+                    if !items.iter().all(Val::scalar_copy)
+                        || self
+                            .slot(&i.expr)
+                            .is_some_and(|k| self.s.locals[k].1 != seq)
+                    {
+                        return unknown(i.span(), "SLICE_RECEIVER");
+                    }
+                    return Ok(Val::Fixed(items[first..first + len].to_vec()));
+                }
+                Val::Slice(key, kind) if !matches!(kind, Kind::Window(_)) => {
+                    let len = Num::len(key);
+                    if r.start.is_none() && r.end.is_none() {
+                        return Ok(seq);
+                    }
+                    let (a, b) = self.endpoints(f, r, len.clone())?;
+                    if self.compare(&a, &b, i.span())?.is_gt()
+                        || self.compare(&b, &len, i.span())?.is_gt()
+                    {
+                        return self.panic_risk(i.span(), "OUT_OF_BOUNDS");
+                    }
+                    let (a, b) = (a.narrowed(&self.s), b.narrowed(&self.s));
+                    if !a.exact() || !b.exact() {
+                        return unknown(i.span(), "DYNAMIC_RANGE");
+                    }
+                    let cells = self.slice_cells(
+                        key,
+                        kind,
+                        a.low as usize,
+                        (b.low - a.low) as usize,
+                        i.span(),
+                    )?;
+                    return Ok(Val::Fixed(cells));
+                }
+                _ => (),
+            }
+        }
         if seq.sequence_id().is_some() {
             return self.sequence_index(f, &seq, i);
         }
