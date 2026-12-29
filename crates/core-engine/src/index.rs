@@ -76,10 +76,6 @@ fn platform(meta: &syn::Meta, target: &str) -> Option<bool> {
     None
 }
 
-fn plain(a: &syn::Attribute) -> bool {
-    a.path().is_ident("doc")
-        && matches!(&a.meta,syn::Meta::NameValue(m) if matches!(&m.value,syn::Expr::Lit(_)))
-}
 impl Index {
     pub(super) fn file(&mut self, root: &Path, module: &str, src: &Path, r: &mut Report) {
         let Ok(relative) = src.strip_prefix(root) else {
@@ -363,9 +359,7 @@ impl Index {
                         parts.push(String::new());
                     }
                     let mut leaves = Vec::new();
-                    if let Err(span) =
-                        imports::flatten(&u.tree, parts, self.rules, false, &mut leaves)
-                    {
+                    if let Err(span) = imports::flatten(&u.tree, parts, false, &mut leaves) {
                         r.issue(
                             "UNKNOWN",
                             "UNSUPPORTED_IMPORT",
@@ -561,20 +555,6 @@ impl Index {
                 }
                 Item::Enum(e) => {
                     self.nominal_enum(module, &e);
-                    continue;
-                    if !e.generics.params.is_empty() {
-                        block(r, "GENERIC_ENUM");
-                    }
-                    self.enums.insert(
-                        format!("{module}::{}", e.ident),
-                        e.variants.iter().map(|v| v.ident.to_string()).collect(),
-                    );
-                    if e.variants
-                        .iter()
-                        .any(|v| v.discriminant.is_some() || !v.fields.is_empty())
-                    {
-                        block(r, "ENUM_OUTSIDE_SUBSET");
-                    }
                 }
                 Item::Trait(t) => {
                     self.layout

@@ -150,7 +150,7 @@ def workspace(base, app, env):
         test("manifest-feature", modified(manifest, manifest.read_bytes() +
                                          b'\n[features]\ndefault = ["guard"]\nguard = []\n'))
         test("lock", modified(lock, lock.read_bytes() + b"\n# edited\n"))
-        test("ancestor-config", modified(admin / "config.toml", b"[net]\noffline = true\n"))
+        test("ancestor-config", modified(admin / "config.toml", b"[net]\noffline = true\n"), reasons=["UNVERIFIED_COMPILER_CONFIG"])
         test("dependency-path", modified(manifest, manifest.read_bytes().replace(
              b"../../crates/", b"../../alt-sdk/")))
         # A new member with no lock entry must never compile against the old graph.
@@ -205,7 +205,7 @@ def workspace(base, app, env):
         c.close(ws)
         older = c.open(app, rules="v1.0")
         b = check(app, env, c, older)
-        assert b["snapshot"] != a["snapshot"] and "rules" not in b
+        assert b["snapshot"] != a["snapshot"] and b["rules"] == "v1.0"
         c.close(older)
         current = c.open(app, rules="v0.8")
         same(a, check(app, env, c, current), LABEL)
@@ -242,7 +242,7 @@ fn main() {
 }
 '''.replace("MARKER", marker), encoding="ascii")
             exe = tools / "fixture.exe"
-            compiler = subprocess.run([env["RUSTC"], "--edition=2021", source, "-o", exe],
+            compiler = subprocess.run([str(Path(env["CARGO"]).with_name("rustc.exe" if os.name == "nt" else "rustc")), "--edition=2021", source, "-o", exe],
                                       cwd=tools, env=env, capture_output=True, timeout=90)
             assert compiler.returncode == 0, "temporary tool build"
             versions.append(exe.read_bytes())
@@ -300,7 +300,7 @@ fn main() {
         ws = c.open(app, rules="v0.8")
         filename = app.parent / "rust-toolchain.toml"
         data = ('[toolchain]\nchannel = ' + json.dumps(selected) + '\n').encode()
-        chain(app, pinned, c, ws, LABEL, modified(filename, data), same_id=True)
+        chain(app, pinned, c, ws, LABEL, modified(filename, data), reasons=["TOOLCHAIN_OVERRIDE"])
     if os.name != "nt":
         trace("loaded-cli-replacement")
         replace_image(base, app, env, rules="v0.8")
@@ -308,17 +308,19 @@ fn main() {
 
 def environment(base, app, env):
     trace("environment-flags-and-cfg")
-    views = []
     # Client process environments are immutable. Reopen the identical root
     # with a changed environment, keeping the same on-disk proof cache.
-    for variant in (env, dict(env, RUSTFLAGS="--cfg m2_probe"), env):
+    with Client(base, env) as c:
+        original = check(app, env, c, c.open(app, rules="v0.8"))
+    for key, value in (("RUSTFLAGS", "--cfg m2_probe"), ("RUSTC", "rustc")):
+        variant = dict(env, **{key: value})
         with Client(base, variant) as c:
-            views.append(check(app, variant, c, c.open(app, rules="v0.8")))
-    same(views[0], views[2], LABEL)
-    assert views[0]["snapshot"] != views[1]["snapshot"]
+            unbound(app, variant, c, c.open(app, rules="v0.8"), ["UNVERIFIED_COMPILER_CONFIG"])
+    with Client(base, env) as c:
+        same(original, check(app, env, c, c.open(app, rules="v0.8")), LABEL)
     TOTAL["chains"] += 1
 
-    version = subprocess.run([env["RUSTC"], "-vV"], cwd=base, env=env, capture_output=True, timeout=30)
+    version = subprocess.run([str(Path(env["CARGO"]).with_name("rustc.exe" if os.name == "nt" else "rustc")), "-vV"], cwd=base, env=env, capture_output=True, timeout=30)
     assert version.returncode == 0
     host, = [line.split()[1] for line in version.stdout.decode().splitlines() if line.startswith("host:")]
     for name, variant in (
@@ -330,7 +332,7 @@ def environment(base, app, env):
         with Client(base, variant) as c:
             unbound(app, variant, c, c.open(app, rules="v0.8"), ["UNVERIFIED_COMPILER_CONFIG", "CARGO_METADATA_OR_LOCK"])
         with Client(base, env) as c:
-            same(check(app, env, c, c.open(app, rules="v0.8")), views[0], LABEL)
+            same(check(app, env, c, c.open(app, rules="v0.8")), original, LABEL)
         TOTAL["chains"] += 1
 
 
@@ -380,6 +382,10 @@ def run(base, debug):
     for name in ("CARGO_TARGET_DIR", "CORE_SESSION_TEST_BARRIER", "RUSTC_WRAPPER",
                  "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"):
         env.pop(name, None)
+    # Verify the installed pair but do not inject a compiler override.
+    compiler = Path(env.pop("RUSTC"))
+    assert compiler.parent == Path(env["CARGO"]).parent
+    env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
     app = stage(base, "starter")
     tool_identity(base, app, env)
     workspace(base, app, env)

@@ -268,6 +268,13 @@ def run(task):
             call(sys.executable, "-B", "scripts/vscode/package.py", "--out", target / "g4os")
             return call(sys.executable, "-Bu", "scripts/check_os.py", target / "g4os")
         if task == "g3migration":
+            from m2_measure import preflight, fixture, RULE
+            assert RULE == "v0.8"
+            pins = preflight()
+            for name, case in pins["cases"].items():
+                fixture(name, case)
+            print("G3-RECORD", json.dumps(dict(case="cost_inputs", rules=RULE, arms=2,
+                                               fixtures=sorted(pins["cases"]), timed_pairs=0)), flush=True)
             return call(sys.executable, "-Bu", "scripts/check_migration.py")
         if task.startswith("g3"):
             return call(sys.executable, "-Bu", "scripts/check_guards.py", task[2:])

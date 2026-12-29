@@ -487,8 +487,8 @@ def trusted(s):
     receipt = "invoice_import::report::receipt"
     paths = {**routes(QUOTE), receipt: [receipt, QUOTE]}
     witnesses(row, paths, paths)
-    assert "INCOMPLETE_EVIDENCE" in doc["incomplete"]
-    assert not doc["graph_complete"] and "INCOMPLETE_GRAPH" in doc["incomplete"]
+    # An approved T is complete conditional evidence. Its external graph remains opaque.
+    assert not doc["graph_complete"] and doc["incomplete"] == ["INCOMPLETE_GRAPH"]
     # No complete projection is possible for an unchanged conditional root.
     same = s.diff(second, second, 2, cwd=lab.app)
     witnesses(pair(same, QUOTE, QUOTE), paths, paths)
@@ -511,7 +511,7 @@ def unavailable(s, first):
     view(missing, [None, blocked], set())
     for flag in ("--snapshot", "--apply", "--advisory"):
         error = json.loads(s.invoke(["diff", "--base", first, "--rules", RULES, "--json", flag], 3))
-        assert error["status"] == "ERROR" and error["rules"] == RULES and error["exit_code"] == 3
+        assert error["status"] == "ERROR" and "rules" not in error and error["incomplete"] == ["DIFF_ARGUMENT"] and error["exit_code"] == 3
 
 
 def prior(s):

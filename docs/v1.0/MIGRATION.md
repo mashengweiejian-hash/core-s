@@ -18,7 +18,7 @@
 ## 可逆迁移
 
 1. 记录原工具、SDK、锁、策略、目标、特性、声明、源码和原收据的摘要。将旧数据保持只读。先校验官方 `SHA256SUMS` 为 `3dc41580eeb4c42c45ceb1b83d9fb61c2a7de2b356f4c400158fe2b1bf113285`，再按宿主核对压缩包、解包二进制和源码包 SDK。不要通过未核实 PATH 选择同号工具。
-2. 在独立副本用官方原包离线执行 `cargo core replay <ce_id> --rules v0.6 --json`。核验记录字节、规则、快照、最小序列与身份。单字节修改须 INVALID_RECORD，重新寻址后换绑定须 REPLAY_BINDING_CHANGED。缺原始输入即停止。历史全集不再进入候选。
+2. 在独立副本用官方原包离线执行 `cargo core replay <ce_id> --rules v0.6 --json`。核验记录字节、规则、快照、最小序列与身份。修改身份摘要中的一个字节须 INVALID_RECORD，重新寻址后换绑定须 REPLAY_BINDING_CHANGED。缺原始输入即停止。历史全集不再进入候选。
 3. 候选同一旧请求必须 BAD_RULES、退出 3、无规则和缓存写入。复制公开输入到两个干净目录，分别用原包与候选执行 `cargo core check --rules v0.8 --cold --json`。按状态、覆盖、逐根证据、诊断路径与见证对齐。二进制与绝对目录属于快照身份，切勿复制快照充当对账。
 4. 第三目录用候选 `cargo core check --rules v1.0 --cold --json` 独立取证。变更规则、目标、包、feature、声明、策略、SDK、源码或工具后立即撤证。query、impact 不得返回旧 result。旧反例不可跨绑定回放。
 5. 回滚时终止新会话，恢复核验过的官方工具与原 SDK，在第四个全新目录按第 3 步冷检。恢复原覆盖和诊断后再重新授权。禁止新旧共享可写缓存，复核原记录摘要。

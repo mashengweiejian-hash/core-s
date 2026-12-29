@@ -205,7 +205,7 @@ impl Machine<'_> {
                     Err(_) => unknown(i.span(), "INTEGER_WIDTH"),
                 },
                 Lit::Char(c) => Ok(Val::Char(Some(c.value()), c.value().len_utf8())),
-                Lit::Char(_) | Lit::Float(_) => Ok(Val::Unit),
+                Lit::Float(_) => Ok(Val::Unit),
                 _ => unknown(l.span(), "LITERAL"),
             },
             Expr::Struct(s) => self.construct(f, s),

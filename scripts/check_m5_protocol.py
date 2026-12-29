@@ -12,9 +12,21 @@ import tempfile
 from unittest.mock import patch
 
 from check_diff import BROKER, files
-from check_m3 import SAFE, relation, replace
 from e2e import ROOT, Trial
 from v04.mixed.lab import encode, snapshot
+
+SAFE = "#[core_contracts::contract(no_alloc,no_panic)]\n"
+
+
+def relation(*names, source="meter::old", propagate=False):
+    return "\n".join(f'[[workspace.metadata.core.replacements]]\nfrom="{source}"\nto="{name}"\n'
+                     f'propagate={str(propagate).lower()}\n' for name in names)
+
+
+def replace(symbol="meter::safe", path="crate::safe", args=("x",), prop=False, state="UNVERIFIED"):
+    return dict(symbol=symbol, call_path=path, arguments=list(args), propagate=prop,
+                kind="replace", guarantees=["no_alloc", "no_panic"], behavior=state)
+
 
 RULE = "v0.8"
 RUN = "meter::run"

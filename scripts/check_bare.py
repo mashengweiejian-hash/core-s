@@ -15,7 +15,7 @@ from v04.mixed.lab import Lab, ROOT
 
 ARM, X86 = TARGETS = ("aarch64-unknown-none", "x86_64-unknown-none")
 V8 = "v0.8"
-HOST_RULES = ["v1.0"]
+ACTIVE_RULES = ("v1.0", V8)
 ATTR = "#[core_contracts::contract(no_alloc, no_panic)]\n"
 NO = "#![no_std]\n"
 ALLOC = "extern crate alloc;\n"
@@ -95,7 +95,7 @@ class Trial:
     def versions(self):
         self.source(self.src.read_text().replace("#[core_contracts::entry(use_units)]\n", ""))
         stamps = {}
-        for rule in [*HOST_RULES, V8]:
+        for rule in ACTIVE_RULES:
             d = self.request(None, "check", "--stats", rule=rule)
             assert d["status"] == "PASS" and not d["cache"]["reused"]
             stamps[rule] = d["snapshot"]
@@ -103,7 +103,7 @@ class Trial:
         assert self.request(rule=None)["snapshot"] == stamps[V8]
         d = self.request(rule="v0.7", rc=3)
         assert "rules" not in d and d["diagnostics"][0]["reason"] == "BAD_RULES"
-        for rule in [*HOST_RULES, V8]:
+        for rule in ACTIVE_RULES:
             d = self.request(None, "check", "--not-a-real-option", rule=rule, rc=3)
             assert "rules" not in d and d["diagnostics"][0]["reason"] == "BAD_ARGUMENT"
         for a, b in permutations(stamps, 2):
@@ -189,8 +189,7 @@ class Trial:
             d = self.request(t, *args, rc=2, **kw)
             assert d["status"] == "UNKNOWN" and not d.get("result"), label
             reasons[label] = [r["reason"] for r in d["diagnostics"] if r["severity"] != "warning"][0]
-        for old in HOST_RULES:
-            blocked(old, rule=old)
+        blocked("softfloat", t="aarch64-unknown-none-softfloat")
         blocked("json", t="custom.json")
         blocked("other", t="wasm32-unknown-unknown")
         blocked("env", env=dict(self.env, CARGO_BUILD_TARGET=X86))

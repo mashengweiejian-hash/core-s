@@ -313,9 +313,14 @@ def public_v3(j, rules, rc):
     counts=dict(verified=0,trusted_boundary=0,unknown=0,violation=0)
     for name,r in sorted(roots.items()):
         fields(r,'boundaries calls contexts declared evidence exits footprint id inferred interface opaque relay '
-                 'signature span unresolved visibility entry reviewable')
+                 'signature span unresolved visibility entry reviewable grade reasons')
         fields(r['declared'],'no_alloc no_panic must_consume pending_l2')
         require(name==r['id'] and r['evidence'] in counts)
+        require(r['grade'] == {'verified':'PROVED (V)', 'violation':'REJECT (F)',
+                               'unknown':'UNKNOWN (U)', 'trusted_boundary':'TRUSTED (T)'}[r['evidence']])
+        require(type(r['reasons']) is list)
+        for detail in r['reasons']:
+            fields(detail,'code reason path')
         ids=set()
         for b in r['boundaries']:
             fields(b,'id digest version reason requires sites')
@@ -375,7 +380,7 @@ def public_v3(j, rules, rc):
         fields(j['l1'],'snapshot status')
         fields(z,'status mode reason entry attempts evidence counterexample seed snapshot observed_exits symbol scope '
                  'ce_id reference_checked ids clause_hits domain bounds command origin_snapshot original_root sequence '
-                 'trace failure reproduced different_failure')
+                 'trace failure reproduced different_failure executed')
         require(z['status']==state or z['status']=='NOT_RUN' and state==workspace and rc!=0)
         if z['status'] in ('BOUNDED_PASS','COUNTEREXAMPLE'):
             require(workspace in ('PASS','CONDITIONAL') and public[z['symbol']]['evidence']=='verified')
@@ -468,8 +473,7 @@ def receipt(p, args, schema, requested_rules=None):
     cmd, state = args[0], j['status']
     modern = schema == 'core.agent.v3'
     require(j['command'] == cmd and j['schema'] == schema)
-    # Explicit v0.8 must echo its identity on every supported schema.
-    # Earlier invocations must never accept a rules field, even on failure.
+    # Both active selections must echo the negotiated identity.
     if requested_rules is not None:
         require(requested_rules in ('v0.8','v1.0') and j.pop('rules') == requested_rules)
     require(not {'rules', 'selection', 'target', 'seed', 'mode', 'symbol', 'ce_id'} & j.keys())

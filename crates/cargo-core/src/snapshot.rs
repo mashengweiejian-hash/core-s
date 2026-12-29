@@ -46,7 +46,6 @@ fn collect(dir: &Path, target: &Path, files: &mut BTreeSet<PathBuf>) -> Result<(
 
 pub struct Toolchain {
     libs: crate::bare::Pins,
-    rules: core_engine::Rules,
     local: Option<String>,
     binding: Value,
 }
@@ -147,7 +146,6 @@ impl Toolchain {
             binding["platform"] = probe["platform"].clone();
         }
         Ok(Self {
-            rules: o.rules,
             local: o.tools().map(|t| t.local.clone()),
             binding,
             libs,

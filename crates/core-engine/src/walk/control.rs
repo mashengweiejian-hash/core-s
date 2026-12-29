@@ -255,67 +255,8 @@ impl Machine<'_> {
         if self.movable(v) {
             return unknown(p.span(), "OWNED_PATTERN");
         }
-        {
-            let alternatives = self.program.alternatives(f, p)?;
-            return self.select(&alternatives, v, p.span());
-        }
-        match (p, v) {
-            (Pat::Wild(_), _) => Ok(true),
-            (Pat::Lit(l), Val::Bool(b)) => {
-                if let syn::Lit::Bool(value) = &l.lit {
-                    Ok(*b == value.value)
-                } else {
-                    unknown(p.span(), "MATCH_LITERAL")
-                }
-            }
-            (Pat::Lit(l), Val::Int(n)) => {
-                if let syn::Lit::Int(value) = &l.lit {
-                    let Ok(k) = value.base10_parse::<i128>() else {
-                        return unknown(p.span(), "LARGE_INTEGER");
-                    };
-                    let ord = self.compare(n, &Num::constant(k), p.span())?;
-                    Ok(ord == std::cmp::Ordering::Equal)
-                } else {
-                    unknown(p.span(), "MATCH_LITERAL")
-                }
-            }
-            (Pat::Path(p), Val::Tag(id, name)) => {
-                let path = self
-                    .program
-                    .resolve(&f.module, &p.path)
-                    .map_err(|s| Signal::Stop("UNKNOWN", s, p.span()))?;
-                Ok(path == format!("{id}::{name}"))
-            }
-            (Pat::Ident(p), Val::Sum(tag, _)) if p.ident == "None" => Ok(*tag == "None"),
-            (Pat::TupleStruct(p), Val::Sum(tag, payload)) if p.elems.len() == 1 => {
-                let Some(variant) = p.path.get_ident() else {
-                    return unknown(p.span(), "MATCH_VARIANT");
-                };
-                if variant != tag {
-                    return Ok(false);
-                }
-                match &p.elems[0] {
-                    Pat::Wild(_) => (),
-                    Pat::Tuple(t) if t.elems.is_empty() && matches!(**payload, Val::Unit) => (),
-                    Pat::Ident(i) if i.by_ref.is_none() && i.subpat.is_none() => {
-                        let path = syn::Path::from(i.ident.clone());
-                        if let Ok(id) = self.program.resolve(&f.module, &path) {
-                            if let Some((_, k)) = self.program.constants.get(&id) {
-                                let Val::Int(n) = &**payload else {
-                                    return unknown(p.span(), "CONST_PATTERN");
-                                };
-                                return Ok(self.compare(n, &Num::constant(*k), p.span())?
-                                    == std::cmp::Ordering::Equal);
-                            }
-                        }
-                        self.s.locals.push((i.ident.to_string(), *payload.clone()))
-                    }
-                    _ => return unknown(p.span(), "MATCH_BINDING"),
-                }
-                Ok(true)
-            }
-            _ => unknown(p.span(), "MATCH_PATTERN"),
-        }
+        let alternatives = self.program.alternatives(f, p)?;
+        self.select(&alternatives, v, p.span())
     }
     pub(super) fn switch(&mut self, f: &Function, e: &syn::ExprMatch) -> Run {
         if e.arms.iter().any(|a| !a.attrs.is_empty()) {

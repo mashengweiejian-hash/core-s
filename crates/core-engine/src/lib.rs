@@ -221,7 +221,7 @@ pub fn check_for_build(
     match advice {
         Some(Advice::Inventory(rows)) => index.mixed = Some(rows),
         Some(Advice::Diff(rows)) if diff => index.mixed = Some(rows),
-        Some(Advice::Diff(_) | Advice::Inventory(_) | Advice::Mixed(..)) => {
+        Some(Advice::Diff(_) | Advice::Mixed(..)) => {
             report.block("RULES_REQUIRED");
             return Analysis::default();
         }

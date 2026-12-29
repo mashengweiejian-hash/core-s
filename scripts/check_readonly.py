@@ -107,6 +107,10 @@ def compare(root, cli):
         path = subprocess.check_output(["rustup", "which", "--toolchain", "stable", tool],
                                        env=env, cwd=root, text=True, timeout=30)
         env[tool.upper()] = str(Path(path.strip()).resolve(strict=True))
+    # Verify the installed pair but do not inject a compiler override.
+    compiler = Path(env.pop("RUSTC"))
+    assert compiler.parent == Path(env["CARGO"]).parent
+    env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
     good, bad, dynamic = map(public_case, ("enqueue", "unguarded", "dynamic-helper"))
     src.write_bytes(good.encode())
     with editor(root, env, app) as c:

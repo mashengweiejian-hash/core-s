@@ -16,7 +16,6 @@ impl Machine<'_> {
                 return self.panic_risk(at, "EXPLICIT_PANIC");
             }
             return self.formatted_panic(f, m);
-            return unknown(at, "PANIC_FORMAT");
         }
         if !m.path.is_ident("vec") || self.program.is_core_only(&f.module) {
             return unknown(at, "MACRO_BINDING");

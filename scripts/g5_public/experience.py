@@ -31,6 +31,10 @@ def prepare(base, cli, catalog, archive):
                            env=env, capture_output=True, timeout=30, check=True)
         env[name.upper()] = str(Path(p.stdout.decode().strip()).resolve(strict=True))
 
+    # Verify the installed pair but do not inject a compiler override.
+    compiler = Path(env.pop("RUSTC"))
+    assert compiler.parent == Path(env["CARGO"]).parent
+    env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
     replay.frozen_sdk(base)
     meta = catalog["projects"][LIB]
     app = m0.unpack(archive, LIB, meta["archive"], base)

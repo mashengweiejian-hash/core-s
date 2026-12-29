@@ -6,10 +6,9 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 
-from check_bare import Client, denied, editor, NO, SAFE, ARM, X86, ROOT
+from check_bare import Client, denied, editor, NO, SAFE, ARM, X86
 from check_library import Gate, SOFT, STABLE, write, LIB
 from e2e import Trial
 from published import published, digest
@@ -95,11 +94,21 @@ def migrate(base, cli, old):
     assert case == "ce_" + digest(original) and json.loads(original)["snapshot"] == failure["snapshot"]
     assert historical.core("replay", case, rc=1)["l2"]["reproduced"]
     try:
-        record.write_bytes(original + b" ")
+        # Change the binding itself, not insignificant JSON whitespace.
+        identity = json.loads(original)["identity"].encode()
+        assert original.count(identity) == 1
+        modified = original.replace(identity, (b"0" if identity[:1] != b"0" else b"1") + identity[1:])
+        assert len(modified) == len(original) and digest(modified) != digest(original)
+        record.write_bytes(modified)
         bad = historical.core("replay", case, rc=2)
         assert bad["l2"]["reason"] == "INVALID_RECORD" and "attempts" not in bad["l2"]
     finally:
         record.write_bytes(original)
+    alias = "ce_" + digest(modified)
+    with record.with_name(alias + ".json").open("xb") as out:
+        out.write(modified)
+    changed = historical.core("replay", alias, rc=2)["l2"]
+    assert changed["reason"] == "REPLAY_BINDING_CHANGED" and "attempts" not in changed
     store = history / "target/core/v1"
     untouched = tree(store)
     bad = invoke(cli, historical.work, historical.env, "replay", case, "--rules", "v0.6", "--json")
@@ -113,7 +122,7 @@ def migrate(base, cli, old):
         assert not (d.get("cache") or {}).get("reused")
         results.append({k: d[k] for k in ("rules", "status", "coverage", "diagnostics")})
     assert results[0] == results[1] == results[3] and untouched == tree(store)
-    emit("rollback", replay=case, tamper="INVALID_RECORD", cold=4, rules=[r["rules"] for r in results],
+    emit("rollback", replay=case, tamper="INVALID_RECORD", rebound=changed["reason"], cold=4, rules=[r["rules"] for r in results],
          restored=True, old_store_unchanged=True)
 
 

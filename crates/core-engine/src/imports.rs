@@ -12,7 +12,6 @@ pub(super) struct Leaf {
 pub(super) fn flatten(
     tree: &UseTree,
     mut parts: Vec<String>,
-    rules: Rules,
     grouped: bool,
     out: &mut Vec<Leaf>,
 ) -> Result<(), Span> {
@@ -20,11 +19,11 @@ pub(super) fn flatten(
     let (leaf, rename) = match tree {
         UseTree::Path(p) => {
             parts.push(p.ident.to_string());
-            return flatten(&p.tree, parts, rules, grouped, out);
+            return flatten(&p.tree, parts, grouped, out);
         }
         UseTree::Group(g) if !g.items.is_empty() => {
             for child in &g.items {
-                flatten(child, parts.clone(), rules, true, out)?;
+                flatten(child, parts.clone(), true, out)?;
             }
             return Ok(());
         }
@@ -381,7 +380,7 @@ mod tests {
         let text = "use pack::{io::{self as stream, read as take}, sync::{self, run}};";
         let item: syn::ItemUse = syn::parse_str(text).unwrap();
         let mut items = Vec::new();
-        flatten(&item.tree, vec![], Rules::V08, false, &mut items).unwrap();
+        flatten(&item.tree, vec![], false, &mut items).unwrap();
         let rows: Vec<_> = items
             .iter()
             .map(|leaf| {

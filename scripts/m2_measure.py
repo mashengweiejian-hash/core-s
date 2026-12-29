@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import platform
 import re
-import runpy
 import shutil
 import subprocess
 from time import perf_counter_ns as now
@@ -14,10 +13,9 @@ from session_client import Client
 from v05.public import prepare, require, sha
 
 ROOT = Path(__file__).resolve().parents[1]
-COST = ROOT / "docs/v0.6/cost"
+from cost_inputs import COST, inputs as INPUTS
 LOCK = COST / "frozen.json"
 LOCK_SHA = "6b4743f9ba8aecdbd7c2bcc3bdd386fcc7b3fa5719c51ce08e43c55590016edc"
-INPUTS = runpy.run_path(str(COST / "check.py"))["inputs"]
 from published import HOSTS
 HOST, RELEASE = HOSTS[platform.system()]
 EXE = "cargo-core.exe" if os.name == "nt" else "cargo-core"
@@ -53,15 +51,15 @@ def frozen(path, data):
 
 
 def fixture(name, case):
-    files = {key: frozen(key, raw) for key, raw in INPUTS(name).items()}
-    expected = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
-    require(expected == case["files"], "fixture hash")
+    files = INPUTS(name)
+    expected = {k: hashlib.sha256(frozen(k, v)).hexdigest() for k, v in files.items()}
+    require(expected == case.get("archived_files", case["files"]), "fixture hash")
     old, new = [s.encode() for s in case["edit"]]
     clean = files["src/lib.rs"]
     require(clean.count(old) == 1, "edit count")
     changed = clean.replace(old, new)
     require(hashlib.sha256(changed).hexdigest() == case["edited_sha256"], "edit hash")
-    return INPUTS(name), changed
+    return files, changed
 
 
 def preflight():
@@ -75,6 +73,7 @@ def preflight():
     # Run both arms against exactly the same current manifests after checking the archive.
     pins["sdk"] = {k: sha(ROOT / k) for k in pins["sdk"]}
     for name, case in pins["cases"].items():
+        case["archived_files"] = case["files"]
         case["files"] = {k: hashlib.sha256(raw).hexdigest() for k, raw in INPUTS(name).items()}
     return pins
 
@@ -109,10 +108,11 @@ class Site:
         self.name, self.case, self.sdk = name, pins["cases"][name], pins["sdk"]
         self.cli, self.binary = binaries["release" if mode == "release" else "candidate"]
         self.env = prepare(base, self.cli)
-        for key in ("CARGO_TARGET_DIR", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER",
+        for key in ("CARGO_TARGET_DIR", "RUSTC", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER",
                     "RUSTC_WORKSPACE_WRAPPER", "CORE_SESSION_TEST_BARRIER", "CORE_S_MEASURE", "CORE_S_REUSE"):
             self.env.pop(key, None)
-        self.env.update(CARGO=str(toolchain["cargo"]), RUSTC=str(toolchain["rustc"]),
+        self.env.update(CARGO=str(toolchain["cargo"]), RUSTUP_TOOLCHAIN="stable",
+                        PATH=str(toolchain["rustc"].parent)+os.pathsep+self.env["PATH"],
                         RUSTUP_HOME=str(toolchain["rustc"].parents[3]))
         if mode != "release":
             self.env.update(CORE_S_REUSE=mode, CORE_S_MEASURE="1")

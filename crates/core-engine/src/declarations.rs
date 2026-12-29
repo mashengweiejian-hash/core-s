@@ -1,5 +1,5 @@
 use super::*;
-use syn::{spanned::Spanned, ImplItem, Type};
+use syn::{spanned::Spanned, Type};
 
 pub(super) struct Resource {
     pub spec: core_spec::Resource,
@@ -83,33 +83,6 @@ impl Index {
                                 {
                                     if let Some(body) = layout::drop_function(module, file, i) {
                                         self.drops.insert(id, body);
-                                        continue;
-                                    }
-                                }
-                            }
-                            "Drop" | "std::ops::Drop" | "core::ops::Drop"
-                                if i.items.len() == 1 && i.generics.params.is_empty() =>
-                            {
-                                if let ImplItem::Fn(m) = &i.items[0] {
-                                    if m.sig.ident == "drop"
-                                        && m.attrs.is_empty()
-                                        && m.sig.inputs.len() == 1
-                                    {
-                                        let body = syn::ItemFn {
-                                            attrs: vec![],
-                                            vis: m.vis.clone(),
-                                            sig: m.sig.clone(),
-                                            block: Box::new(m.block.clone()),
-                                        };
-                                        self.drops.insert(
-                                            id,
-                                            Function {
-                                                module: module.clone(),
-                                                file: file.clone(),
-                                                body,
-                                                contract: None,
-                                            },
-                                        );
                                         continue;
                                     }
                                 }

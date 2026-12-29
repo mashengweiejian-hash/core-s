@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import runpy
 import shutil
 import subprocess
 import tempfile
@@ -11,8 +10,7 @@ from check_enqueue import CHAIN, F
 from session_client import Client, RpcError
 from v04.mixed.lab import Lab, ROOT, encode, sha
 
-COST = ROOT / "docs/v0.8/cost"
-INPUTS = runpy.run_path(str(COST / "check.py"))["inputs"]
+from cost_inputs import COST, inputs as INPUTS
 CASES = json.loads((COST / "frozen.json").read_bytes())["cases"]
 LOOKUPS = ("query", "impact")
 

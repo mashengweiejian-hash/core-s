@@ -228,10 +228,6 @@ impl Machine<'_> {
         if !sub && n.exact() {
             return self.shift(&b, n.low, bounds, mode, at);
         }
-        return self.dynamic(&n, &b, sub, mode, at);
-        if mode == Mode::Checked {
-            return unknown(at, "NON_CONSTANT_OFFSET");
-        }
-        Ok(Val::Int(interval(min, max, bounds)))
+        self.dynamic(&n, &b, sub, mode, at)
     }
 }

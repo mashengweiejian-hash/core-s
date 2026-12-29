@@ -180,7 +180,6 @@ impl Machine<'_> {
             Type::Reference(r) if r.mutability.is_none() => {
                 if matches!(r.elem.as_ref(),Type::Path(p) if p.path.is_ident("str")) {
                     return Ok(Val::StrArg(key.into()));
-                    return Ok(Val::Text(None));
                 }
                 {
                     if let Type::Array(a) = r.elem.as_ref() {
@@ -657,11 +656,6 @@ impl Machine<'_> {
         }
         if target == ALLOC {
             return unknown(c.span(), "BOX_LAYOUT");
-            self.s.stack.push(target);
-            if self.s.no_alloc {
-                return Err(Signal::Stop("ALLOC", "EXPLICIT_HEAP_REQUEST", c.span()));
-            }
-            return unknown(c.span(), "BOX_VALUE");
         }
         if self.program.mixed.is_some() && target.starts_with('@') {
             return self.external(f, &target, &args, c.span());

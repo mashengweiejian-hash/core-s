@@ -37,7 +37,7 @@ impl<'a> Visit<'a> for Uses {
     fn visit_stmt_macro(&mut self, stmt: &'a syn::StmtMacro) {
         // A macro statement has no Expr::Macro parent. Its token tree may
         // contain writes and captures invisible to the expression visitor.
-        if (!stmt.mac.path.is_ident("panic") || !stmt.mac.tokens.is_empty()) {
+        if !stmt.mac.path.is_ident("panic") || !stmt.mac.tokens.is_empty() {
             self.unsupported = true;
         }
         visit::visit_stmt_macro(self, stmt);

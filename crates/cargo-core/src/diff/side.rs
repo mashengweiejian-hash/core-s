@@ -125,14 +125,9 @@ fn seal(
             json!({"scope":scope,"package_id":pkg,"features":u.features}),
         );
     }
-    let containers = matches!(s.binding["tools"]["rules"].as_str(), Some("v0.8" | "v1.0"));
     for (id, r) in db["symbols"].as_object().ok_or(Fault("MISSING_SYMBOLS"))? {
         // A qualified impl is indexed as <unit::Type as unit::Trait>::method.
-        let owner = if containers {
-            id.strip_prefix('<').unwrap_or(id)
-        } else {
-            id
-        };
+        let owner = id.strip_prefix('<').unwrap_or(id);
         let unit = packages
             .get(owner.split("::").next().unwrap_or(""))
             .ok_or(Fault("UNKNOWN_UNIT"))?;
@@ -144,25 +139,18 @@ fn seal(
             .into_iter()
             .flatten()
             .map(|b| {
-                let digest =
-                    if matches!(s.binding["tools"]["rules"].as_str(), Some("v0.8" | "v1.0"))
-                        && b["guard"]["assumption"].is_string()
-                    {
-                        &b["guard"]["assumption"]
-                    } else {
-                        &b["digest"]
-                    };
+                let digest = if b["guard"]["assumption"].is_string() {
+                    &b["guard"]["assumption"]
+                } else {
+                    &b["digest"]
+                };
                 json!({"id":b["id"],"version":b["version"],"digest":digest})
             })
             .collect::<Vec<_>>());
         if r["opaque"] == true || !r["calls"].is_array() {
             gaps.insert("INCOMPLETE_GRAPH".to_owned());
         }
-        if !r["declared"].is_null()
-            && (r["evidence"] == "unknown"
-                || (r["evidence"] == "trusted_boundary"
-                    && !matches!(s.binding["tools"]["rules"].as_str(), Some("v0.8" | "v1.0"))))
-        {
+        if !r["declared"].is_null() && r["evidence"] == "unknown" {
             gaps.insert("INCOMPLETE_EVIDENCE".into());
         }
         if row["behavior"]["status"] == "invalid" {
@@ -199,9 +187,7 @@ fn seal(
         serde_json::from_value(db["inactive"].clone()).map_err(|_| Fault("INVENTORY_FORMAT"))?;
     let mut meta = json!({"commit":commit,"snapshot":s.id,"lock":s.binding["lock"],"tools":s.binding["tools"],"config":s.binding["config"],
         "coverage":coverage,"units":packages,"diagnostics":diagnostics,"graph_complete":!gaps.contains("INCOMPLETE_GRAPH")});
-    if matches!(s.binding["tools"]["rules"].as_str(), Some("v0.8" | "v1.0")) {
-        meta["roots"] = crate::evidence::projection(db);
-    }
+    meta["roots"] = crate::evidence::projection(db);
     if !p.roles.scope.is_null() {
         meta["coverage"]["scope"] = p.roles.scope.clone();
     }
