@@ -147,10 +147,17 @@ fn reachable_destructor_fails_only_its_own_root() {
     assert_eq!(db["symbols"]["sample::run"]["evidence"], "verified", "{db}");
     assert_eq!(db["symbols"]["sample::affected"]["evidence"], "violation");
     let c = &db["inventory"]["coverage"];
-    for (k, n) in [("R", 2), ("U", 0), ("V", 1), ("F", 1), ("skipped", 1)] {
+    for (k, n) in [
+        ("R", 2),
+        ("U", 0),
+        ("V", 1),
+        ("F", 1),
+        ("support", 2),
+        ("skipped", 0),
+        ("N", 4),
+    ] {
         assert_eq!(c[k], n, "{c}");
     }
-    assert_eq!(c["N"].as_u64().unwrap(), 3 + c["support"].as_u64().unwrap());
 }
 
 #[test]

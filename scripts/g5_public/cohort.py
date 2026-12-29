@@ -170,7 +170,7 @@ def project_view(doc, marked, expected, m5, name):
         solved = int(prior_unknown and evidence in ("verified", "violation"))
         strict = int(solved and key not in STRICT_EXCLUSIONS)
         added = int(not prior_unknown and evidence == "unknown")
-        reference = m5[key]
+        reference = replay.expected_for_rule(m5[key], "m5", marked)
         require(all(reference[k] == prior[k] for k in ("group", "project", "id", "evidence_v05",
                 "first_v05", "evidence_m41", "first_m41"))
                 and all(reference[k + "_m5"] == v for k, v in fields.items()), f"{key}: M5 evidence")
@@ -178,7 +178,8 @@ def project_view(doc, marked, expected, m5, name):
                 (("", "") if name == PKG else (str(solved), str(strict))), f"{key}: M5 scores")
         if name == PKG:
             solved = strict = added = None  # The four old roots have a separate gate.
-        roots[key] = dict(**fields, id=prior["id"], evidence_v05=prior["evidence_v05"],
+        historical = {field: m5[key][field + "_m5"] for field in ("first", "at")}
+        roots[key] = dict(**fields, historical=historical, id=prior["id"], evidence_v05=prior["evidence_v05"],
                           S=solved, strict=strict, A=added, calls=root["calls"],
                           unresolved=root["unresolved"], opaque=root["opaque"],
                           diagnostics=[{k: d[k] for k in ("code", "reason", "severity", "span", "path")}
@@ -205,6 +206,10 @@ def score(projects):
             and new_f == 6 and retained_f == 1 and len(sites) == 44, "G5 extension")
     require({key for _, key, v in extension if v["S"] != v["strict"]} == STRICT_EXCLUSIONS,
             "G5 strict exclusions")
+    changes = Counter((v["historical"]["first"], v["first"]) for v in rows
+                      if any(v[k] != val for k, val in v["historical"].items()))
+    require(changes == {("UNSUPPORTED_EXPRESSION", "READONLY_CURSOR"): 2,
+                        ("ARRAY_ELEMENT", "FIXED_LENGTH"): 2}, "U migration inventory")
     pkg = {v["id"]: v["code"] for v in projects[PKG]["roots"].values()}
     require(pkg == {"P1": "UNKNOWN", "P2": "UNKNOWN",
                     "P3": "UNKNOWN" if HOST == "win32" else "PANIC", "P4": "UNKNOWN"},
@@ -212,7 +217,8 @@ def score(projects):
     counts.update(v["evidence"] for v in projects[PKG]["roots"].values())
     f, unknown = (7, 56) if HOST == "win32" else (8, 55)
     require(counts == dict(verified=34, violation=f, unknown=unknown), "public verdict totals")
-    return dict(projects=len(projects), R=sum(counts.values()), V=counts["verified"],
+    return dict(projects=len(projects), migrated_unknowns={b: n for (a, b), n in changes.items()},
+                R=sum(counts.values()), V=counts["verified"],
                 F=counts["violation"], U=counts["unknown"], T=0, pkg=pkg,
                 extension=dict(R=len(rows), U05=u, S=new, strict=strict, A=a, net=new-a,
                                strict_net=strict-a, new_violations=new_f, retained_violations=retained_f,
@@ -279,6 +285,9 @@ def common96_sha256(projection):
     package = data["projects"][PKG]
     del package["status"], package["exit"]
     p3 = package["roots"].pop(P3)
+    # The historical projection also records the platform-specific first cause.
+    require(p3["historical"] == {"first": p3["first"], "at": p3["at"]}, "P3 migration")
+    del p3["historical"]
     data["p3_common"] = {k: v for k, v in p3.items()
                          if k not in ("code", "evidence", "first", "secondary", "diagnostics")}
     data["p3_common"]["secondary_diagnostics"] = p3["diagnostics"][-3:]

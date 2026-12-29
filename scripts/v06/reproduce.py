@@ -163,6 +163,32 @@ def position(marked, span):
     return "{}:{}:{}".format(path, 1 + prefix.count(b"\n"), len(prefix) - prefix.rfind(b"\n"))
 
 
+def expected_for_rule(frozen, stage, marked):
+    """Derive only the two documented U-to-U refinements from original bytes.
+
+    Never read a check result here. The archived CSV and the execution
+    projection are kept separate. All other fields, including paths, stay exact.
+    """
+    expected = dict(frozen)
+    reason, at = "first_" + stage, "at_" + stage
+    if frozen["evidence_" + stage] != "unknown" or frozen[reason] not in {
+            "UNSUPPORTED_EXPRESSION", "ARRAY_ELEMENT"}:
+        return expected
+    path, line, col = frozen[at].rsplit(":", 2)
+    src = marked[Path(path)].replace(pkg.ATTR, b"").splitlines()[int(line) - 1]
+    start = int(col) - 1
+    # The v0.8 while-let consumer checks the cursor on the full loop.
+    if (frozen[reason] == "UNSUPPORTED_EXPRESSION" and start >= 6
+            and re.match(rb"while let Some\(&\w+\) = \w+\.get\(\w+\) \{", src[start-6:])):
+        expected[reason] = "READONLY_CURSOR"
+        expected[at] = f"{path}:{line}:{int(col)-6}"
+    # For nested repeats v0.8 checks the outer length before the inner item.
+    elif frozen[reason] == "ARRAY_ELEMENT" and re.match(
+            rb"\[\[\d+; [A-Za-z_]\w*\]; [A-Za-z_]\w*\]", src[start:]):
+        expected[reason] = "FIXED_LENGTH"
+    return expected
+
+
 def compare(doc, marked, expected, totals, native):
     """Compare each public symbol and the frozen first-cause projection in wire order."""
     roots, c = doc["roots"], doc["coverage"]
@@ -176,7 +202,7 @@ def compare(doc, marked, expected, totals, native):
     issues = [x for x in doc["diagnostics"] if x["severity"] != "warning"]
     require(all(x["symbol"] in roots for x in issues), "unattributed issue")
     for key, root in roots.items():
-        want = expected[key]
+        want = expected_for_rule(expected[key], "m41", marked)
         require(root["declared"] == dict(no_panic=True, no_alloc=False, must_consume=[], pending_l2=[])
                 and root["id"] == key, f"{key}: declaration")
         ev = root["evidence"]
@@ -195,7 +221,7 @@ def compare(doc, marked, expected, totals, native):
         if "symbol" in want:
             got.update(calls="|".join(root["calls"]), unresolved="|".join(root["unresolved"]))
         for field, value in got.items():
-            require(value == want[field + "_m41"], f"{key}: M4.1 {field} drift")
+            require(value == want[field + "_m41"], f"{key}: M4.1 {field} drift, got {value!r}, expected {want[field + '_m41']!r}")
 
 
 def lookups(app, env, folder, doc):

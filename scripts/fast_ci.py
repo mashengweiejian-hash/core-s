@@ -194,6 +194,11 @@ def plan():
         jobs.append("parity")
     if PARALLEL and "diff" in jobs:
         jobs.append("m5diff")
+    if PARALLEL:
+        # Give the two-package cohort, long Windows checks and workspace tests
+        # the earliest available runners. Preserve every selected job.
+        early = ("public97", "g4os", "diff", "m5diff", "rust", "g3migration")
+        jobs.sort(key=lambda job: early.index(job) if job in early else len(early))
     # The plan job doubles as the documentation gate. Do not feed PR paths to a shell.
     for rel in (files if files is not None else output("git", "ls-files", "*.md").splitlines()):
         path = ROOT / rel
