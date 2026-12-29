@@ -33,14 +33,17 @@ def linux():
 
 
 # Darwin LP64 sys/sysctl.h, sys/proc.h. A kinfo_proc is 648 bytes:
-# start timeval 0, state 36, pid 40, ruid 392, euid 420, ppid 560, pgid 564.
-_KINFO = struct.Struct("=qi24xb3xi348xI24xI136xii80x")
+# start timeval 0, flags 32, state 36, pid 40, ruid 392, euid 420, ppid 560, pgid 564.
+_P_LP64 = 0x00000004
+_P_WEXIT = 0x00002000  # sys/proc.h: working on exiting
+_KINFO = struct.Struct("=qi20xIb3xi348xI24xI136xii80x")
 _SELF = struct.Struct("=12xIII4xI88xQQ")  # PROC_PIDTBSDINFO, observer only
 
 
 class _Info(NamedTuple):
     sec: int
     usec: int
+    flags: int
     state: int
     pid: int
     ruid: int
@@ -83,6 +86,7 @@ def _decode(data, observer):
         rows[item.pid] = item
     own = rows.get(os.getpid())
     if (not own or own.birth <= 0 or own.parent != os.getppid()
+            or not own.flags & _P_LP64 or own.flags & _P_WEXIT or own.state == 5
             or own.ruid != os.getuid() or own.euid != os.geteuid() or own.group != os.getpgrp()
             or (own.pid, own.parent, own.euid, own.ruid, own.sec, own.usec) != observer):
         raise RuntimeError("Process table self-check failed")
@@ -113,26 +117,52 @@ def _table(observer):
     raise RuntimeError("Process table exceeds limit")
 
 
+class _IdentityError(RuntimeError):
+    """Only fixed classifications and numeric observations leave the sampler."""
+
+    reasons = {"GONE_STILL_LISTED", "GONE_STILL_RESOLVES", "DENIED_GROUP_CHANGED",
+               "SID_MISSING_LIVE", "LIVE_WITHOUT_BIRTH", "LIVE_BIRTH_CHANGED", "ROOT_OR_SESSION_CHANGED"}
+
+    def __init__(self, reason, pid, before, after, tracked, number=None):
+        super().__init__(reason if reason in self.reasons else "IDENTITY_UNKNOWN")
+        self.errno = number
+        row = after.get(pid) or before.get(pid)
+        self.details = dict(pid=pid, state=row.state if row else None, tracked=pid in tracked,
+                            in_before=pid in before, in_after=pid in after)
+
+
 def darwin(tracker=None):
     observer = _observer()
     before = _table(observer)
     me = os.getpid()
     users = {os.getuid(), os.geteuid()}
     root = tracker.pid if tracker else None
-    known = dict(tracker.known) if tracker else {}
-    tracked = set(known) | {me}
-    if root is not None:
-        tracked.add(root)
+    history = tracker.known if tracker else set()
+    live = tracker.live if tracker else set()
     sessions = tracker.sessions if tracker else set()
+    if root is not None and not history:
+        sessions = {root}  # Protect the new session during the launch snapshot too.
+    historical_ids = {pid for pid, _ in history}
+    # A PID alone is not a lifetime. Keep history for detecting reuse in
+    # Tracker._sample, but only require a stable birth for live identities.
+    tracked = live | {me}
+    if root is not None and root not in historical_ids:
+        tracked.add(root)
+    for pid in historical_ids & before.keys():
+        if (pid, before[pid].birth) in history:
+            tracked.add(pid)
+
+    errors = {}
     lookups = {}
     same_group = set()
     for pid, item in before.items():
         if (users.isdisjoint((item.ruid, item.euid)) and pid not in tracked
-                and item.parent not in tracked and item.group not in sessions):
+                and pid not in historical_ids and item.parent not in tracked and item.group not in sessions):
             continue
         try:
             lookups[pid] = os.getsid(pid)
         except OSError as exc:
+            errors[pid] = exc.errno
             if pid == me:
                 raise
             if exc.errno in (errno.ESRCH, errno.ENOENT):
@@ -150,42 +180,98 @@ def darwin(tracker=None):
 
     # getsid is a separate syscall. Bind it to the same birth on both sides.
     after = _table(observer)
+    family = tracked - {me}
+    family.update(pid for pid, sid in lookups.items() if sid in sessions)
+    for rows in (before, after):
+        while True:
+            children = {pid for pid, row in rows.items()
+                        if row.parent in family or row.group in sessions}
+            if children <= family:
+                break
+            family.update(children)
 
-    def require_gone(pid):
-        # A missing tracked PID must really have left the process table.
+    # A stable group with a known session can also disambiguate an
+    # unrelated exit outside the observer's own process group.
+    outside = set()
+    for pid, sid in lookups.items():
+        if sid is None or sid in sessions or pid in family or pid in same_group:
+            continue
+        first = before[pid]
+        last = after.get(pid)
+        if (last and first.group > 0 and first.group == last.group
+                and (first.sec, first.usec) == (last.sec, last.usec)):
+            outside.add(first.group)
+
+    def require_gone(pid, birth):
+        # A dead leader can leave a live session. Its descendants are
+        # checked independently. Never apply a recycled PID to its old owner.
+        record = after.get(pid)
+        if record and record.state == 5:  # SZOMB
+            return
         try:
-            os.getsid(pid)
+            sid = os.getsid(pid)
         except OSError as exc:
-            if exc.errno in (errno.ESRCH, errno.ENOENT) and pid not in after:
+            if exc.errno not in (errno.ESRCH, errno.ENOENT):
+                raise
+            if not record:
                 return
-            raise
-        raise RuntimeError("Cannot identify editor process")
+            raise _IdentityError("GONE_STILL_LISTED", pid, before, after, tracked, exc.errno) from None
+        if record is None:
+            record = _table(observer).get(pid)
+        if record is not None:
+            if record.state == 5:
+                return
+            if (record.birth != birth and sid not in sessions and record.group not in sessions
+                    and record.parent not in tracked and record.parent not in family):
+                return
+        raise _IdentityError("GONE_STILL_RESOLVES", pid, before, after, tracked, errors.get(pid))
 
-    if tracker:
-        for pid in tracker.live - before.keys():
-            require_gone(pid)
+    terminal = None
+    for pid in live - before.keys():
+        if pid not in tracker.parents:
+            raise _IdentityError("LIVE_WITHOUT_BIRTH", pid, before, after, tracked)
+        require_gone(pid, tracker.parents[pid])
     for pid, sid in lookups.items():
         item = before[pid]
         other = after.get(pid)
-        if pid in known and known[pid] != item.birth:
-            raise RuntimeError("Inconsistent editor process identity")
+        if pid in live and (pid, item.birth) not in history:
+            raise _IdentityError("LIVE_BIRTH_CHANGED", pid, before, after, tracked, errors.get(pid))
         if other is None:
-            if pid in tracked or item.parent in tracked or sid in sessions:
-                require_gone(pid)
-            continue  # Exited during the sample.
+            if pid in tracked or pid in family or item.parent in tracked:
+                require_gone(pid, item.birth)
+            continue
         if (item.sec, item.usec) != (other.sec, other.usec):
-            if pid in tracked or item.parent in tracked or other.parent in tracked or sid in sessions:
-                raise RuntimeError("Inconsistent editor process identity")
-            continue  # Unrelated PID reused. Never splice the two lifetimes.
+            if pid in tracked or pid in family or item.parent in tracked or other.parent in tracked:
+                require_gone(pid, item.birth)
+            continue  # Never splice two different lifetimes.
         if pid in same_group and (other.group != item.group or other.parent in tracked):
-            raise RuntimeError("Cannot identify editor process")
+            raise _IdentityError("DENIED_GROUP_CHANGED", pid, before, after, tracked, errors.get(pid))
+        if other.state == 5 and pid != me:
+            continue
         if sid is None:
-            if other.state == 5:  # SZOMB, no longer executing
-                continue
-            raise RuntimeError("Cannot identify editor process")
-        if (sid < 0 or item.parent < 0
-                or (pid == root and (item.parent != me or other.parent != me or sid != pid))):
-            raise RuntimeError("Inconsistent editor process identity")
+            if (pid not in tracked and pid not in family
+                    and item.parent not in tracked and other.parent not in tracked):
+                # An unrelated exiting process may remain in KERN_PROC_ALL
+                # after getsid stops resolving. Require independent evidence.
+                if item.group == other.group and (item.group in outside or other.flags & _P_WEXIT):
+                    continue
+                # Darwin may keep an exiting task enumerable beyond both
+                # snapshots. Share one bounded terminal check across all
+                # such PIDs. Elapsed time alone never proves an exit.
+                if terminal is None:
+                    time.sleep(0.05)
+                    terminal = _table(observer)
+                current = terminal.get(pid)
+                if current is None or current.state == 5:
+                    continue
+                if (current.birth == item.birth and current.group == other.group == item.group
+                        and current.parent not in tracked and current.parent not in family
+                        and current.flags & _P_WEXIT):
+                    continue
+            raise _IdentityError("SID_MISSING_LIVE", pid, before, after, tracked, errors[pid])
+        if (sid < 0 or item.parent < 0 or (pid == root and pid in tracked
+                and (item.parent != me or other.parent != me or sid != pid))):
+            raise _IdentityError("ROOT_OR_SESSION_CHANGED", pid, before, after, tracked, errors.get(pid))
         yield pid, Row(item.birth, item.parent, sid)
 
 
@@ -250,7 +336,7 @@ def monitor_error(exc):
     }:
         message = str(exc)
 
-    fields = dict(pid=None, n=None, birth=None)
+    fields = dict(pid=None, n=None, birth=None, state=None, tracked=None, in_before=None, in_after=None)
     frames = []
     tb = exc.__traceback__
     while tb:
@@ -267,6 +353,9 @@ def monitor_error(exc):
             if name == "snapshot" and local.get("own") is not None:
                 fields.update(pid=os.getpid(), birth=local["own"].birth)
         tb = tb.tb_next
+    if isinstance(exc, _IdentityError):
+        message = str(exc)
+        fields.update(exc.details)
     if number is None and fields.get("native_errno"):
         number = fields["native_errno"]
     return dict(type=type(exc).__name__, message=message, errno=number, frames=frames,
@@ -384,7 +473,12 @@ class Tracker:
         deadline = time.monotonic() + 12
         clean = 0
         while time.monotonic() < deadline:
-            live = self._sample(snapshot(self))
+            try:
+                live = self._sample(snapshot(self))
+            except _IdentityError as exc:
+                self.failed = True
+                print("G4 verify failure", json.dumps(monitor_error(exc), sort_keys=True), flush=True)
+                raise
             clean = 0 if live else clean + 1
             if clean >= 3:
                 if not ids.issubset({pid for pid, _ in self.known}):

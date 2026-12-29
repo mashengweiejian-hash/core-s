@@ -37,6 +37,7 @@ def worker(mode, folder):
         signal("writing").write_text(str(os.getpid()))
         signal("writing").rename(signal("ready"))
         wait_for(signal("stop").exists, 45)
+        signal("released").touch()
 
     if mode == "leaf":
         hold()
@@ -85,6 +86,22 @@ def tree(mode):
             for marker in ("leave", "go", "stop"):
                 (folder / marker).touch()
             proc.wait(timeout=12)
+            if mode == "orphan" and (folder / "ready").exists():
+                # Keep stop visible until the adopted worker acknowledges it.
+                # The session leader may have exited before the test failed.
+                leaf = int((folder / "ready").read_text())
+                wait_for((folder / "released").exists)
+
+                def reaped():
+                    if sys.platform == "linux":
+                        return os.waitpid(leaf, os.WNOHANG)[0] == leaf
+                    try:
+                        os.kill(leaf, 0)  # existence check only, never signal a reused PID
+                    except ProcessLookupError:
+                        return True
+                    return False
+
+                wait_for(reaped)
 
 
 class ProcessTests(unittest.TestCase):
@@ -129,11 +146,8 @@ class ProcessTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "did not exit cleanly"):
                 tr.verify([leaf])
             self.assertEqual(monitor.snapshot(tr)[leaf].session, proc.pid)
-            (folder / "stop").touch()
-            if sys.platform == "linux":
-                self.assertEqual(os.waitpid(leaf, 0)[1], 0)
-            wait_for(lambda: leaf not in monitor.snapshot(tr))
-            self.assertFalse(tr._sample(monitor.snapshot(tr)))
+        self.assertNotIn(leaf, monitor.snapshot(tr))
+        self.assertFalse(tr._sample(monitor.snapshot(tr)))
 
 
 @unittest.skipUnless(os.name == "posix", "POSIX identity fixtures")
@@ -146,29 +160,31 @@ class IdentityTests(unittest.TestCase):
         self.other = self.root + 1
         self.tr = monitor.Tracker(self.root)
         self.tr.sessions.add(self.root)
-        self.own = monitor._Info(100, 3, 2, self.me, os.getuid(), os.geteuid(), os.getppid(), self.group)
+        self.own = monitor._Info(100, 3, 4, 2, self.me, os.getuid(), os.geteuid(), os.getppid(), self.group)
         self.editor = self.own._replace(pid=self.root, parent=self.me, group=self.root, sec=200)
         self.unrelated = self.own._replace(pid=self.other, parent=1, sec=150)
         self.tr.known.add((self.root, self.editor.birth))
         self.tr.live.add(self.root)
+        self.tr.parents[self.root] = self.editor.birth
         self.table = {x.pid: x for x in (self.own, self.editor, self.unrelated)}
 
-    def sample(self, lookup, after=None):
+    def sample(self, lookup, after=None, terminal=None):
         def sid(pid):
             value = lookup.get(pid, self.root if pid == self.root else self.sid)
             if isinstance(value, OSError):
                 raise value
             return value
 
+        end = self.table if after is None else after
         with patch.object(monitor, "_observer", return_value=()), \
-                patch.object(monitor, "_table", side_effect=[self.table, self.table if after is None else after]), \
+                patch.object(monitor, "_table", side_effect=[self.table, end, end if terminal is None else terminal]), \
                 patch.object(os, "getsid", side_effect=sid):
             return dict(monitor.darwin(self.tr))
 
     def test_native_offsets_and_corruption(self):
         data = bytearray(648)
         x = self.own
-        for offset, fmt, value in [(0, "q", x.sec), (8, "i", x.usec), (36, "b", x.state),
+        for offset, fmt, value in [(0, "q", x.sec), (8, "i", x.usec), (32, "I", x.flags), (36, "b", x.state),
                                    (40, "i", x.pid), (392, "I", x.ruid), (420, "I", x.euid),
                                    (560, "i", x.parent), (564, "i", x.group)]:
             struct.pack_into("=" + fmt, data, offset, value)
@@ -177,6 +193,11 @@ class IdentityTests(unittest.TestCase):
         for offset in (0, 8, 40, 392, 420, 560, 564):
             corrupt = data.copy()
             corrupt[offset] ^= 1
+            with self.assertRaises(RuntimeError):
+                monitor._decode(corrupt, ref)
+        for flags in (0, 4 | 0x2000):
+            corrupt = data.copy()
+            struct.pack_into("=I", corrupt, 32, flags)
             with self.assertRaises(RuntimeError):
                 monitor._decode(corrupt, ref)
         for bad in (data[:-1], data + data, b""):
@@ -191,6 +212,32 @@ class IdentityTests(unittest.TestCase):
         changed = dict(self.table)
         changed[self.other] = self.unrelated._replace(sec=300)
         self.assertNotIn(self.other, self.sample({}, changed))
+        gone = ProcessLookupError(errno.ESRCH, "finishing")
+        self.assertNotIn(self.other, self.sample({self.other: gone}))
+        peer = self.other + 1
+        self.table[peer] = self.unrelated._replace(pid=peer, group=peer)
+        self.table[self.other] = self.unrelated._replace(group=peer)
+        self.assertNotIn(self.other, self.sample({self.other: gone}))
+        del self.table[peer]
+        # No known peer: only a positive exit observation resolves ESRCH.
+        exiting = dict(self.table)
+        exiting[self.other] = self.table[self.other]._replace(flags=4 | 0x2000)
+        self.assertNotIn(self.other, self.sample({self.other: gone}, exiting))
+        ended = dict(self.table)
+        del ended[self.other]
+        self.assertNotIn(self.other, self.sample({self.other: gone}, terminal=ended))
+        ended[self.other] = self.table[self.other]._replace(state=5)
+        self.assertNotIn(self.other, self.sample({self.other: gone}, terminal=ended))
+        with self.assertRaisesRegex(monitor._IdentityError, "SID_MISSING_LIVE"):
+            self.sample({self.other: gone})
+        self.table[self.other] = self.unrelated
+        # The same PID is reused after the original tree member disappeared.
+        # It must reach Tracker for reuse accounting, never as a descendant.
+        self.tr.known.add((self.other, self.unrelated.birth - 1))
+        self.tr.parents[self.other] = self.unrelated.birth - 1
+        self.assertNotIn(self.other, dict(self.tr._sample(self.sample({}))))
+        self.assertIn((self.other, self.unrelated.birth), self.tr.reused)
+        self.assertNotIn(self.other, self.tr.parents)
         del changed[self.other]
         for err in (errno.ESRCH, errno.ENOENT):
             self.assertNotIn(self.other, self.sample({self.other: OSError(err, "gone")}, changed))
@@ -202,16 +249,38 @@ class IdentityTests(unittest.TestCase):
                 self.sample({pid: denied})
         with self.assertRaises(RuntimeError):
             self.sample({self.root: self.sid})
-        with self.assertRaises(RuntimeError):
-            self.sample({self.root: ProcessLookupError(errno.ESRCH, "still present")})
+        missing = ProcessLookupError(errno.ESRCH, "still present")
+        with self.assertRaises(monitor._IdentityError) as failure:
+            self.sample({self.root: missing})
+        detail = monitor.monitor_error(failure.exception)
+        self.assertEqual(detail["message"], "SID_MISSING_LIVE")
+        self.assertEqual([detail[k] for k in ("pid", "state", "tracked", "in_before", "in_after", "errno")],
+                         [self.root, 2, True, True, True, errno.ESRCH])
+        self.assertNotIn("still present", str(detail))
         changed = dict(self.table)
         changed[self.root] = self.editor._replace(sec=300)
         with self.assertRaises(RuntimeError):
             self.sample({}, changed)
-        self.table[self.other] = self.unrelated._replace(group=self.root)
+        changed = dict(self.table)
+        changed[self.other] = self.unrelated._replace(group=self.root)
+        with self.assertRaisesRegex(monitor._IdentityError, "DENIED_GROUP_CHANGED") as denied_group:
+            self.sample({self.other: denied}, changed)
+        info = monitor.monitor_error(denied_group.exception)
+        self.assertEqual(info["errno"], errno.EPERM)
+        self.assertFalse(info["tracked"])
+        self.table[self.other] = changed[self.other]
+        with self.assertRaisesRegex(monitor._IdentityError, "SID_MISSING_LIVE"):
+            self.sample({self.other: missing})
+        exiting = dict(self.table)
+        for pid in (self.root, self.other):
+            exiting[pid] = self.table[pid]._replace(flags=4 | 0x2000)
+            with self.assertRaisesRegex(monitor._IdentityError, "SID_MISSING_LIVE"):
+                self.sample({pid: missing}, exiting)
         with self.assertRaises(PermissionError):
             self.sample({self.other: denied})
         self.tr.known.add((self.other, self.unrelated.birth))
+        self.tr.live.add(self.other)
+        self.tr.parents[self.other] = self.unrelated.birth
         self.table[self.other] = self.unrelated._replace(ruid=os.getuid()+1, euid=os.geteuid()+1)
         with self.assertRaises(PermissionError):
             self.sample({self.other: denied})
@@ -221,9 +290,28 @@ class IdentityTests(unittest.TestCase):
 
     def test_missing_live_root_needs_exit_evidence(self):
         del self.table[self.root]
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(monitor._IdentityError, "GONE_STILL_RESOLVES"):
             self.sample({})
-        self.assertNotIn(self.root, self.sample({self.root: ProcessLookupError(errno.ESRCH, "gone")}))
+        gone = ProcessLookupError(errno.ESRCH, "gone")
+        self.assertNotIn(self.root, self.sample({self.root: gone}))
+        after = dict(self.table)
+        after[self.root] = self.editor
+        with self.assertRaisesRegex(monitor._IdentityError, "GONE_STILL_RESOLVES") as still_live:
+            self.sample({}, after)
+        info = monitor.monitor_error(still_live.exception)
+        self.assertTrue(info["tracked"] and not info["in_before"] and info["in_after"])
+        with self.assertRaisesRegex(monitor._IdentityError, "GONE_STILL_LISTED"):
+            self.sample({self.root: gone}, after)
+        after[self.root] = self.editor._replace(state=5)
+        self.assertNotIn(self.root, self.sample({}, after))
+        replacement = self.unrelated._replace(pid=self.root, sec=350)
+        after[self.root] = replacement
+        self.assertNotIn(self.root, self.sample({self.root: self.sid}, after))
+        self.tr.live.clear()
+        self.table[self.root] = replacement
+        self.assertFalse(self.tr._sample(self.sample({self.root: self.sid})))
+        self.assertIn((self.root, replacement.birth), self.tr.reused)
+        self.assertNotIn(self.root, self.tr.sessions)
 
     def test_monitor_failure_is_terminal(self):
         with patch.object(monitor, "snapshot", side_effect=PermissionError(errno.EPERM, "denied")), \
