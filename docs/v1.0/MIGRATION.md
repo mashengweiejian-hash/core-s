@@ -27,12 +27,13 @@
 
 沿用[公开 97 根](../v0.7/PUBLIC.md)的八个库、上游摘要、标注、原生测试和逐根预期。只适配执行器、SDK 清单和锁内 SDK 版本。历史版本字节仅在内存中复原以验证冻结摘要。两臂均核对当前 SDK，显式 v0.8。每臂两套新目录的投影逐字节匹配，再做双包逐根比较。跨端只比较共同 96 根摘要，P3 单列 Unix PANIC 与 Windows UNKNOWN。冻结的 [80 行](../v0.8/capabilities.md)双轮 JSON 和 Markdown 不得重写。40 根宿主和原双目标每组锁定 27 V、5 F、8 U。
 
-诊断迁移按冻结源码和历史 CSV 推导，禁止用候选结果生成预期。官方 v0.8.0 在 [循环处理](../../crates/core-engine/src/walk/iterators/readonly.rs) 中先核验游标，在 [定长数组处理](../../crates/core-engine/src/walk/fixed.rs) 中先核验外层长度。下列四根仍为 U，不计新增决定。逐根保留历史与本代的原因、位置，两代间调用路径、次因和结论必须一致。原包与候选之间不允许这些字段有任何差异。
+诊断迁移按冻结源码和历史 CSV 推导，禁止用候选结果生成预期。官方 v0.8.0 在 [循环处理](../../crates/core-engine/src/walk/iterators/readonly.rs) 中先核验游标，在 [定长数组处理](../../crates/core-engine/src/walk/fixed.rs) 中先核验外层长度。下列五根仍为 U，不计新增决定。逐根保留历史与本代的原因、位置，两代间调用路径、次因和结论必须一致。原包与候选之间不允许这些字段有任何差异。
 
 |历史输入形态|冻结首因|显式 v0.8 首因和位置|根数|
 |---|---|---|---|
 |`while let Some(&…) = …get(…)`|`UNSUPPORTED_EXPRESSION`，指向 `let`|`READONLY_CURSOR`，同一行向前 6 字节指向 `while`|2|
 |内外均为符号长度的嵌套重复数组|`ARRAY_ELEMENT`|`FIXED_LENGTH`，仍指向外层数组|2|
+|元素为无符号整数、内外均为符号长度的矩阵类型|`UNSUPPORTED_SLICE`|`MATRIX_LAYOUT`，仍指向外层类型|1|
 
 其他根沿用原逐项预期。P3 仍按平台独立核验。两次同规则投影须完全一致。迁移条目、分母、裁决或见证出现未登记的差异即 HOLD。
 

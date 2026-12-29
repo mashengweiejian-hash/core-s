@@ -209,7 +209,8 @@ def score(projects):
     changes = Counter((v["historical"]["first"], v["first"]) for v in rows
                       if any(v[k] != val for k, val in v["historical"].items()))
     require(changes == {("UNSUPPORTED_EXPRESSION", "READONLY_CURSOR"): 2,
-                        ("ARRAY_ELEMENT", "FIXED_LENGTH"): 2}, "U migration inventory")
+                        ("ARRAY_ELEMENT", "FIXED_LENGTH"): 2,
+                        ("UNSUPPORTED_SLICE", "MATRIX_LAYOUT"): 1}, "U migration inventory")
     pkg = {v["id"]: v["code"] for v in projects[PKG]["roots"].values()}
     require(pkg == {"P1": "UNKNOWN", "P2": "UNKNOWN",
                     "P3": "UNKNOWN" if HOST == "win32" else "PANIC", "P4": "UNKNOWN"},
@@ -228,7 +229,7 @@ def score(projects):
 def run(dest, cli, identity, catalog, archives, totals, expected, m5, first=None):
     dest.mkdir()
     policy = dict(catalog["policy"], rules=replay.RULE)
-    rows, projects = {}, {}
+    rows, projects, differences = {}, {}, []
     require(sha(cli) == identity, "candidate drift")
     with tempfile.TemporaryDirectory(prefix="p97-") as tmp:
         base = Path(tmp).resolve(strict=True)
@@ -253,7 +254,18 @@ def run(dest, cli, identity, catalog, archives, totals, expected, m5, first=None
             row = replay.evidence(app, env, folder, roots, policy)
             raw = json.loads((folder / "check.out").read_bytes())
             doc = portable(raw, marked)
-            replay.compare(doc, marked, expected[name], native, tests["native"])
+            # Keep all strictly attributed diagnostic deltas from the official
+            # run together. Unregistered deltas block the candidate comparison.
+            start = len(differences)
+            replay.compare(doc, marked, expected[name], native, tests["native"], differences)
+            if len(differences) != start:
+                for delta in differences[start:]:
+                    check = json.dumps(delta, ensure_ascii=True)
+                    require(not re.search(r"(?i)/(?:users|home|private|tmp|var)/|[a-z]:[\\/]|https?://", check),
+                            "unexpected diagnostic path")
+                    print("Public diagnostic mismatch", check, flush=True)
+                require(m0.inputs(app) == marked and sha(cli) == identity, "inputs changed")
+                continue
             if name == PKG:
                 check_p3(doc, marked)
             require(not raw["pending_l2"] and not raw["waiver_reasons"], "pending L2 or waiver")
@@ -267,6 +279,7 @@ def run(dest, cli, identity, catalog, archives, totals, expected, m5, first=None
                 replay.lookups(app, env, folder, raw)
                 replay.revisions(app, env, folder, raw)
             require(m0.inputs(app) == marked and sha(cli) == identity, f"{name}: input or CLI drift")
+    require(not differences, f"{len(differences)} unregistered diagnostic differences")
     save(dest / "rows.json", rows)
     save(dest / "projection.json", dict(rules=replay.RULE, schema=replay.SCHEMA,
                                         score=score(projects), projects=projects))

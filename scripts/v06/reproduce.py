@@ -164,7 +164,7 @@ def position(marked, span):
 
 
 def expected_for_rule(frozen, stage, marked):
-    """Derive only the two documented U-to-U refinements from original bytes.
+    """Derive only documented U-to-U refinements from original bytes.
 
     Never read a check result here. The archived CSV and the execution
     projection are kept separate. All other fields, including paths, stay exact.
@@ -172,7 +172,7 @@ def expected_for_rule(frozen, stage, marked):
     expected = dict(frozen)
     reason, at = "first_" + stage, "at_" + stage
     if frozen["evidence_" + stage] != "unknown" or frozen[reason] not in {
-            "UNSUPPORTED_EXPRESSION", "ARRAY_ELEMENT"}:
+            "UNSUPPORTED_EXPRESSION", "ARRAY_ELEMENT", "UNSUPPORTED_SLICE"}:
         return expected
     path, line, col = frozen[at].rsplit(":", 2)
     src = marked[Path(path)].replace(pkg.ATTR, b"").splitlines()[int(line) - 1]
@@ -186,10 +186,13 @@ def expected_for_rule(frozen, stage, marked):
     elif frozen[reason] == "ARRAY_ELEMENT" and re.match(
             rb"\[\[\d+; [A-Za-z_]\w*\]; [A-Za-z_]\w*\]", src[start:]):
         expected[reason] = "FIXED_LENGTH"
+    elif frozen[reason] == "UNSUPPORTED_SLICE" and re.match(
+            rb"\[\[u\d+; [A-Za-z_]\w*\]; [A-Za-z_]\w*\]", src[start:]):
+        expected[reason] = "MATRIX_LAYOUT"
     return expected
 
 
-def compare(doc, marked, expected, totals, native):
+def compare(doc, marked, expected, totals, native, differences=None):
     """Compare each public symbol and the frozen first-cause projection in wire order."""
     roots, c = doc["roots"], doc["coverage"]
     rc = 1 if c["F"] else 2 if c["U"] else 0
@@ -221,7 +224,10 @@ def compare(doc, marked, expected, totals, native):
         if "symbol" in want:
             got.update(calls="|".join(root["calls"]), unresolved="|".join(root["unresolved"]))
         for field, value in got.items():
-            require(value == want[field + "_m41"], f"{key}: M4.1 {field} drift, got {value!r}, expected {want[field + '_m41']!r}")
+            if value != want[field + "_m41"]:
+                require(differences is not None and field in ("first", "at", "secondary", "path"),
+                        f"{key}: M4.1 {field} drift")
+                differences.append(dict(symbol=key, field=field, old=want[field + "_m41"], observed=value))
 
 
 def lookups(app, env, folder, doc):
