@@ -37,6 +37,7 @@ mod words;
 use iterators::Kind;
 use numbers::Num;
 use ownership::Object;
+pub(super) use words::byte_ctor;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Val {

@@ -18,6 +18,7 @@ struct Bindings<'a> {
     index: &'a Index,
     module: &'a str,
     plain_scope: bool,
+    owner: Option<&'a str>,
     signature: &'a syn::Signature,
     returned: Option<&'a syn::ExprCall>,
     names: Vec<String>,
@@ -30,6 +31,18 @@ impl Bindings<'_> {
     fn primitive_call(&self, path: &syn::ExprPath, c: &syn::ExprCall) -> bool {
         if path.qself.is_some() || !self.plain_scope {
             return false;
+        }
+        if self.index.rules == Rules::V10 && c.args.len() == 1 && path.attrs.is_empty() {
+            if let Some((ty, _)) = walk::byte_ctor(&path.path) {
+                let scope = &self.index.scopes[self.module];
+                let unit = &self.index.units[self.module.split("::").next().unwrap()];
+                // The exact scalar constructor has no further call edge. A
+                // local definition, import or external crate can own this name.
+                return !scope.locals.contains(&ty)
+                    && !scope.aliases.contains_key(&ty)
+                    && !scope.grouped.contains_key(&ty)
+                    && !unit.deps.contains_key(&ty);
+            }
         }
         let mut path = path.path.clone();
         let last = path.segments.last_mut().unwrap();
@@ -130,8 +143,43 @@ impl<'ast> Visit<'ast> for Bindings<'_> {
         }
         visit::visit_pat_ident(self, p);
     }
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        if let Some(target) = self_edge(self.index, self.module, self.owner, call) {
+            self.calls.insert(target);
+        }
+        visit::visit_expr_method_call(self, call);
+    }
     fn visit_expr_call(&mut self, c: &'ast syn::ExprCall) {
         if let Expr::Path(p) = &*c.func {
+            if self.index.rules == Rules::V10
+                && p.path.segments.first().is_some_and(|s| s.ident == "Self")
+            {
+                let target = self
+                    .owner
+                    .filter(|_| {
+                        self.plain_scope
+                            && p.qself.is_none()
+                            && p.path.leading_colon.is_none()
+                            && p.path.segments.len() == 2
+                            && p.path.segments.iter().all(|s| s.arguments.is_none())
+                    })
+                    .and_then(|owner| {
+                        let key = format!("{owner}::{}", p.path.segments[1].ident);
+                        (self.index.local.methods.get(&key).map(String::as_str) == Some(owner)
+                            && self.index.functions.get(&key).is_some_and(|f| {
+                                f.body.sig.generics.params.is_empty()
+                                    && f.body.sig.inputs.len() == c.args.len()
+                            }))
+                        .then_some(key)
+                    });
+                if let Some(id) = target {
+                    self.calls.insert(id);
+                } else {
+                    self.opaque = true;
+                }
+                visit::visit_expr_call(self, c);
+                return;
+            }
             let target = self.index.resolve(self.module, &p.path).ok();
             if let Some(id) = target.filter(|s| self.index.functions.contains_key(s)) {
                 self.calls.insert(id);
@@ -168,6 +216,14 @@ fn result(sig: &syn::Signature) -> bool {
     }
 }
 impl Index {
+    fn inherent_owner<'a>(&'a self, id: &str, f: &Function) -> Option<&'a str> {
+        if self.rules != Rules::V10 || !f.body.sig.generics.params.is_empty() {
+            return None;
+        }
+        let owner = self.local.methods.get(id)?;
+        (id.rsplit_once("::")?.0 == owner).then_some(owner)
+    }
+
     // Replay by interface only for a previously proved, exact scalar relay.
     // Do not transport this shortcut into a larger caller observing its result.
     fn relay(&self, f: &Function) -> Option<String> {
@@ -275,6 +331,7 @@ impl Index {
                 index: self,
                 module: &f.module,
                 signature: &f.body.sig,
+                owner: self.inherent_owner(&id, f),
                 returned: match f.body.block.stmts.as_slice() {
                     [Stmt::Expr(Expr::Call(c), None)] => Some(c),
                     _ => None,
@@ -357,9 +414,14 @@ impl Index {
             let Some(f) = self.functions.get(id) else {
                 continue;
             };
-            let mut visitor = Opaque(false);
+            let mut visitor = Opaque {
+                unresolved: false,
+                index: self,
+                module: &f.module,
+                owner: self.inherent_owner(id, f),
+            };
             visitor.visit_block(&f.body.block);
-            if visitor.0 && row["contexts"].as_array().is_none_or(Vec::is_empty) {
+            if visitor.unresolved && row["contexts"].as_array().is_none_or(Vec::is_empty) {
                 row["opaque"] = json!(true);
             }
             let Some(c) = &f.contract else { continue };
@@ -391,12 +453,45 @@ impl Index {
 
 // Direct paths are indexed syntactically. For a skipped function no execution
 // trace can disambiguate method receivers or calls hidden in a macro.
-struct Opaque(bool);
-impl<'a> Visit<'a> for Opaque {
-    fn visit_expr_method_call(&mut self, _: &'a syn::ExprMethodCall) {
-        self.0 = true;
+fn self_edge(
+    index: &Index,
+    module: &str,
+    owner: Option<&str>,
+    call: &syn::ExprMethodCall,
+) -> Option<String> {
+    let owner = owner?;
+    if call.turbofish.is_some()
+        || !matches!(call.receiver.as_ref(), Expr::Path(p) if p.qself.is_none() && p.path.is_ident("self"))
+    {
+        return None;
+    }
+    let id = index
+        .method_target(module, owner, &call.method.to_string())
+        .ok()?;
+    let sig = &index.functions.get(&id)?.body.sig;
+    (index.local.methods.get(&id).map(String::as_str) == Some(owner)
+        && sig.generics.params.is_empty()
+        && sig.inputs.len() == call.args.len() + 1)
+        .then_some(id)
+}
+
+struct Opaque<'a> {
+    unresolved: bool,
+    index: &'a Index,
+    module: &'a str,
+    owner: Option<&'a str>,
+}
+impl<'a> Visit<'a> for Opaque<'_> {
+    fn visit_expr_method_call(&mut self, call: &'a syn::ExprMethodCall) {
+        if self_edge(self.index, self.module, self.owner, call).is_none() {
+            self.unresolved = true;
+        }
+        visit::visit_expr_method_call(self, call);
     }
     fn visit_macro(&mut self, _: &'a syn::Macro) {
-        self.0 = true;
+        self.unresolved = true;
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -53,7 +53,7 @@ fn signed_value(raw: u128, bits: u32, sign: bool) -> i128 {
         raw as i128
     }
 }
-pub(super) fn byte_ctor(path: &syn::Path) -> Option<(String, bool)> {
+pub(crate) fn byte_ctor(path: &syn::Path) -> Option<(String, bool)> {
     if path.leading_colon.is_some()
         || path.segments.len() != 2
         || path.segments.iter().any(|s| !s.arguments.is_none())
