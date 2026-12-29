@@ -1,0 +1,11 @@
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+proof = []
+
+[dependencies]
+core-contracts = { path = "../../../crates/core-contracts", version = "=0.8.0" }

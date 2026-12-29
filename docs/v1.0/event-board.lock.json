@@ -1,0 +1,73 @@
+{
+  "fields": [
+    "id",
+    "rules",
+    "target",
+    "package",
+    "library",
+    "feature",
+    "input",
+    "tool",
+    "grade",
+    "boundary",
+    "diagnostic",
+    "exit",
+    "coverage",
+    "omitted"
+  ],
+  "host_exceptions": [],
+  "inputs": {
+    "Cargo.lock": "8ba1ef7f8ba73acc9f69ce20c6db7fc224c00ab0f05ebdde562ecbd493837118",
+    "Cargo.toml": "b85a1281a9c635c574dec14ddb44ac8e8696804bfa64627020f3c1ca950221b7",
+    "boot/Cargo.toml": "116bf78d2ef17f3a72e390cdd7b92faf509cdb6a6dc474deb28a0448874b9cb3",
+    "boot/src/main.rs": "0eb38666d04bddbabcf69e436f5eda7195eb2baaabf1b71054429a48b7e7b858",
+    "logic/Cargo.toml": "72547e83dc63480c006847e9fce15daf191234a59d41978fef589fbe2d91ff43",
+    "logic/src/lib.rs": "03447346558a4982c5213574b48f1b8195725af437eedb95a586713455efe732",
+    "other/Cargo.toml": "8e9eff87d73d3b18a048d367c5dc00d9cd5d897200d3135fe57c77e67ecd50ce",
+    "other/src/lib.rs": "efcc3a1cff8ca976244308c701747d7a8b7691d6f1b71751a98c5153aa20973c",
+    "rust-toolchain.toml": "ebc5360fd3b6b35d0578ec1607d2a671e74fa5c3527a7fee576e15e57eed175d",
+    "spin/Cargo.toml": "35fd21b89211a0bccc2aec0f3bcb2b60be12d4408246756ea9b86534378900d2",
+    "spin/src/lib.rs": "afd789b4a1fc04c7d9fb56b432a9a1cfa3d38eb771be2e24ffa70c474bed77fd"
+  },
+  "json": "9ac86c321dbf5b6dda054daa992bee8f3537fe87b75cc2b9a4d640996c5c5094",
+  "markdown": "41ed3c88c03a477d70929d7fc01f820b4e8befe7d64d5edee1a805e0e615bb5b",
+  "order": [
+    "saved",
+    "endian",
+    "copy",
+    "bounds",
+    "opaque",
+    "locked",
+    "lost",
+    "off",
+    "denied"
+  ],
+  "roots": 156,
+  "rows": 162,
+  "sdk": {
+    "core-contracts": "58f401da55a503fb3f0337b5368c40d8cd837050",
+    "core-spec": "1112f7f6b8420912ca460e84508743a2dede00ca"
+  },
+  "targets": {
+    "aarch64-unknown-none": "arm",
+    "aarch64-unknown-none-softfloat": "soft",
+    "x86_64-unknown-none": "x86"
+  },
+  "tool": "fc369ca30b2b26a44b6574cd55df4a6ca63f2b70b5889c5118df39a2d2f149c3",
+  "tools": {
+    "Cargo.lock": "3e81afb9cced803394434d496ce296a0f5e834e2",
+    "Cargo.toml": "10713cd0176acc0891d0c6d08f2c73800d548f7e",
+    "crates": "5d6e668051924f2e4bf711fbd256b9690a196191"
+  },
+  "variants": {
+    "bounds": "9b07b87f45ccbb056541526b2c5c59cddd0f072b7f613774c32338df72c5de84",
+    "copy": "c13d5759aa2bcb63ad8068de04258de1d4be97811b9d0bb16e33aba5532bc506",
+    "denied": "03447346558a4982c5213574b48f1b8195725af437eedb95a586713455efe732",
+    "endian": "372049346aaa2963a6b568ec1a60ae3cb236d65a4582ccbadf677ec814820d95",
+    "locked": "26bc2a8d7cdf3ba5f9a1d2767f1bab726f274517b1b073bdac97ef167e101327",
+    "lost": "adc6a0ccdfcb753c51e2bfae56ced3d34293aa553106c2870197696b37d3fb9d",
+    "off": "03447346558a4982c5213574b48f1b8195725af437eedb95a586713455efe732",
+    "opaque": "65c89788bd48698ea426ab568975b0605cdca947422495b4ad59b976581ef8a1",
+    "saved": "03447346558a4982c5213574b48f1b8195725af437eedb95a586713455efe732"
+  }
+}

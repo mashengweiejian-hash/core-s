@@ -1,0 +1,104 @@
+[workspace]
+members = ["logic", "other", "boot"]
+exclude = ["spin"]
+resolver = "2"
+
+[profile.dev]
+panic = "abort"
+overflow-checks = true
+
+[[workspace.metadata.core.trusted_boundary]]
+id = "spin-arm"
+kind = "guard"
+family = "SpinLockGuard"
+owner = "reviewer"
+review = "record-1"
+binding = "logic::spin"
+package = "spin"
+source = "path"
+package_version = "0.1.0"
+version = "1"
+path = "try_lock"
+release = "unlock"
+target = "aarch64-unknown-none"
+drop = "automatic"
+signature = "(u64,u64)->Option<SpinLockGuard>;(&mut SpinLockGuard,u64,u64)->()"
+scope = "lock,owner"
+order = "acquire-release"
+precondition = "exclusive-owner"
+reads = ["lock,owner"]
+writes = ["lock,owner"]
+invalidates = ["lock,owner"]
+no_alloc = true
+no_panic = true
+no_callback = true
+no_unwind = true
+roots = ["logic::dispatch", "logic::front"]
+returns = []
+generation = 1
+expires = 1893456000
+per_target = true
+
+[[workspace.metadata.core.trusted_boundary]]
+id = "spin-soft"
+kind = "guard"
+family = "SpinLockGuard"
+owner = "reviewer"
+review = "record-1"
+binding = "logic::spin"
+package = "spin"
+source = "path"
+package_version = "0.1.0"
+version = "1"
+path = "try_lock"
+release = "unlock"
+target = "aarch64-unknown-none-softfloat"
+drop = "automatic"
+signature = "(u64,u64)->Option<SpinLockGuard>;(&mut SpinLockGuard,u64,u64)->()"
+scope = "lock,owner"
+order = "acquire-release"
+precondition = "exclusive-owner"
+reads = ["lock,owner"]
+writes = ["lock,owner"]
+invalidates = ["lock,owner"]
+no_alloc = true
+no_panic = true
+no_callback = true
+no_unwind = true
+roots = ["logic::dispatch", "logic::front"]
+returns = []
+generation = 1
+expires = 1893456000
+per_target = true
+
+[[workspace.metadata.core.trusted_boundary]]
+id = "spin-x86"
+kind = "guard"
+family = "SpinLockGuard"
+owner = "reviewer"
+review = "record-1"
+binding = "logic::spin"
+package = "spin"
+source = "path"
+package_version = "0.1.0"
+version = "1"
+path = "try_lock"
+release = "unlock"
+target = "x86_64-unknown-none"
+drop = "automatic"
+signature = "(u64,u64)->Option<SpinLockGuard>;(&mut SpinLockGuard,u64,u64)->()"
+scope = "lock,owner"
+order = "acquire-release"
+precondition = "exclusive-owner"
+reads = ["lock,owner"]
+writes = ["lock,owner"]
+invalidates = ["lock,owner"]
+no_alloc = true
+no_panic = true
+no_callback = true
+no_unwind = true
+roots = ["logic::dispatch", "logic::front"]
+returns = []
+generation = 1
+expires = 1893456000
+per_target = true
