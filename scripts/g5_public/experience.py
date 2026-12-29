@@ -1,5 +1,6 @@
 """Single-declaration LSP tasks on an additional copy of a real published library."""
 import csv
+import os
 import json
 from pathlib import Path
 import re

@@ -789,8 +789,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unresolved_call_span_is_rule_specific() {
-        let source = "std::mem::forget(1u8)";
+    fn unresolved_call_span_covers_the_path_in_both_rules() {
+        let source = "unbound::operation(1u8)";
         let call: ExprCall = syn::parse_str(source).unwrap();
         let f = Function {
             module: "example".into(),
@@ -813,7 +813,7 @@ mod tests {
             },
         );
         for rules in [Rules::V08, Rules::V10] {
-            let expected = "std::mem::forget";
+            let expected = "unbound::operation";
             program.rules = rules;
             let mut machine = Machine {
                 program: &program,
