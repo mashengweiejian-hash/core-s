@@ -24,7 +24,7 @@ fn bad() -> crate::Error {
 }
 
 fn declared(raw: &str, version: &str) -> bool {
-    let Ok(t) = raw.parse::<toml::Table>() else {
+    let Ok(t) = toml::from_str::<toml::value::Table>(raw) else {
         return false;
     };
     let Some(channel) = t.get("toolchain").and_then(toml::Value::as_table) else {
