@@ -126,6 +126,7 @@ struct Frame {
     locals: Vec<(String, Val)>,
     domain: difference::Domain,
     environment: environment::Environment,
+    wide_bounds: BTreeMap<String, (u128, u128)>,
     float_bounds: BTreeMap<String, Option<(i64, i64)>>,
     trace: Vec<String>,
     stack: Vec<String>,

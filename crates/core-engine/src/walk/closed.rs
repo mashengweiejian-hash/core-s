@@ -59,6 +59,7 @@ impl Machine<'_> {
             (Val::Int(x), Val::Int(y)) if x.fits(y.range_width()) && y.fits(x.range_width()) => {
                 Ok(self.compare(x, y, at)? == Equal)
             }
+            (Val::Wide(_), _) | (_, Val::Wide(_)) => Ok(self.wide_compare(a, b, at)? == Equal),
             (Val::Bool(x), Val::Bool(y)) => Ok(x == y),
             (Val::Char(Some(x), _), Val::Char(Some(y), _)) => Ok(x == y),
             _ => unknown(at, "ELEMENT_COMPARISON"),

@@ -527,6 +527,19 @@ impl Machine<'_> {
             }
         }
         let ord = match (&a, &rhs) {
+            (Val::Wide(_), _) | (_, Val::Wide(_))
+                if matches!(
+                    b.op,
+                    BinOp::Eq(_)
+                        | BinOp::Ne(_)
+                        | BinOp::Lt(_)
+                        | BinOp::Le(_)
+                        | BinOp::Gt(_)
+                        | BinOp::Ge(_)
+                ) =>
+            {
+                self.wide_compare(&a, &rhs, b.span())?
+            }
             (Val::Bool(l), Val::Bool(r)) => match b.op {
                 BinOp::And(_) | BinOp::Or(_) => return Ok(rhs),
                 BinOp::BitAnd(_) => return Ok(Val::Bool(*l && *r)),

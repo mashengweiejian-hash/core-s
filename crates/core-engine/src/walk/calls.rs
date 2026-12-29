@@ -41,7 +41,7 @@ impl Machine<'_> {
         if self.program.rules == Rules::V10 {
             if let Type::Path(t) = ty {
                 if t.path.is_ident("u128") || t.path.is_ident("i128") {
-                    return Ok(words::wide_input(t.path.is_ident("i128")));
+                    return Ok(words::wide_input(t.path.is_ident("i128"), key));
                 }
             }
             let base = match ty {

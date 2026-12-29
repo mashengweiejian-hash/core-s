@@ -92,7 +92,16 @@ class Gate:
         if self.old:
             now = facts(*read(t.cli, "v0.8"))
             prior = facts(*read(self.old, "v0.8"))
-            assert now == prior, ("frozen drift", label, now[:3], prior[:3])
+            fields = ("exit", "rules", "status", "coverage", "roots", "diagnostics")
+            # Retain order and multiplicity, including all paths and byte spans.
+            if now != prior:
+                changed = [k for k, x, y in zip(fields, now, prior) if x != y]
+                def reasons(result):
+                    return [(a[0], a[1], a[2]) for a in result[-1]][:6]
+                raise AssertionError(("frozen drift", label, changed, reasons(now), reasons(prior)))
+            evidence = json.dumps(prior, sort_keys=True, separators=(",", ":")).encode()
+            self.emit("frozen", label=label, source=sha(t.src), manifest=sha(t.manifest),
+                      fields=fields, status=prior[2], digest=hashlib.sha256(evidence).hexdigest())
             self.total["compared"] += 1
         if error:
             assert not d.get("roots") and d["status"] not in ("PASS", "CONDITIONAL")
@@ -128,6 +137,13 @@ class Gate:
                 assert 0 <= span["start"] < span["end"] <= len(source)
                 if family != "guards":
                     assert issue["code"] == "PANIC"
+                    line = source[:span["start"]].rsplit(b"\n", 1)[-1]
+                    assert ("fn " + name.split("::")[-1] + "(").encode() in line, (name, span)
+                else:
+                    assert (issue["code"], issue["reason"]) in {
+                        ("MUST_EXIT", "GUARD_FORGOTTEN"), ("MUST_EXIT", "GUARD_UNRELEASED"),
+                        ("MUST_REPEAT", "GUARD_ALREADY_RELEASED")
+                    }
                 self.emit("witness", stage=stage, root=name, family=family, source=sha(t.src),
                           **{k: issue[k] for k in ("span", "path", "code", "reason")})
             self.total[grade] += 1
@@ -158,6 +174,8 @@ def values(fault, size):
     out, want = [], {}
     def root(group, name, params, body, before, after):
         assert body.count(before) == 1
+        if size != 2:
+            name = "alternate_" + name
         want[name] = (group, F if fault else V)
         if fault:
             body = body.replace(before, after)
@@ -167,6 +185,12 @@ def values(fault, size):
         opposite = ("u" if ty.startswith("i") else "i") + ty[1:]
         root("cast", "via_" + ty, "x:u8",
              f"if x>1 {{return 0;}} [7u8;{size}][x as {ty} as {opposite} as usize]", "if x>1 {return 0;}", "")
+    root("cast", "large", "x:u128", "if x!=u128::MAX {return 0;} if x as i128 == -1i128 {return 0;} "
+         "[2u8;2][x as usize]", "== -1i128", "== 1i128")
+    root("cast", "minimum", "x:i128", "if x!=i128::MIN {return 0;} [3u8;1][x as usize]",
+         "i128::MIN", "i128::MAX")
+    root("cast", "byte_width", "n:usize",
+         "if core::mem::size_of::<usize>()!=8 {return [1u8;1][n];} 0", "!=8", "!=4")
     root("cast", "low", "x:u16", "if x!=257 {return 0;} [1u8;2][x as u8 as usize]", "257", "511")
     root("cast", "negative", "x:i8", "if x!=0 {return 0;} [1u8;2][x as i64 as usize]", "x!=0", "x!= -1")
     root("cast", "wrap", "x:u16", "if x<255 || x>257 {return 0;} let y=x as u8;"
@@ -176,6 +200,10 @@ def values(fault, size):
     root("cast", "sign_bit", "x:u8", "if x!=255 {return 0;} let y=x as i8 as i128 as isize;"
          "if y== -1 {return 0;} [1u8;2][x as usize]", "== -1", "== 1")
     trap = " {return [7u8;1][n];} 0"
+    root("copy", "buffer", "a:&mut [u8;4],b:&[u8;2],n:usize", "a[0]=9; a[1..3].copy_from_slice(b);"
+         "if a[1]!=b[0] || a[2]!=b[1] || a[0]!=9"+trap, "1..3", "1..4")
+    root("copy", "variable", "n:usize", "if n>4 {return 0;} let mut a=[0u8;4];"
+         "let b=[5u8;4];a[..n].copy_from_slice(&b[..n]);a[0]", "n>4", "n>5")
     for name, before, after, expect in [
         ("whole", "a.copy_from_slice(&b)", "a.copy_from_slice(&b[..2])", [5, 6, 7]),
         ("part", "a[1..3].copy_from_slice(&b[0..2])", "a[1..3].copy_from_slice(&b[2..4])", [1, 5, 6]),
@@ -199,6 +227,9 @@ def values(fault, size):
                  f"let z={ty}::from_{order}_bytes([{a}u8,{b}u8]); if z!={number}"+trap,
                  "from_"+order, "from_"+other)
     out.append("fn split(n:usize)->(u64,u8,usize){ (7u64,1u8,n) }\n")
+    out.append("fn fetch(c:&mut u8)->(u64,u8,usize) { *c=*c+1u8; (8u64,1u8,0usize) }\n")
+    root("pattern", "once", "c:&mut u8,n:usize", "*c=0; let (a,b,i)=fetch(c);"
+         "if *c!=1 || a!=8 || b!=1 || i!=0"+trap, "*c!=1", "*c!=2")
     root("pattern", "tuple", "n:usize", "let (a,b,c)=split(n); if a!=7 || b!=1"+trap[:-1]+
          "[3u8;2][b as usize]", "b as usize", "c")
     root("pattern", "array", "x:u16", "if x>=256 {return 0;} let [lo,hi]=x.to_le_bytes();"
@@ -239,6 +270,9 @@ def methods(fault, ty, size):
 
         bound = f"if self.pos>={size} {{return 0;}}"
         read = f"[7u8;{size}][self.pos]"
+        text += ATTR+"pub fn new(n:u8)->Self {"+("" if fault else
+                 "if n==255 {return Self{pos:0,used:0};}")+"Self{pos:0,used:n+1u8} }\n"
+        want[owner+"::new"] = ("method", F if fault else V)
         method("peek", "&self", bound+read, bound)
         method("take", "self", bound+read, bound)
         method("next", "&mut self", "if self.used==255 {return 0;} self.used=self.used+1u8; self.used",
@@ -337,7 +371,9 @@ def guards(g, t, profile, owner):
                     method("order", nested+"true", nested+"irq::restore(&mut a,cpu,context,0,saved);true", U)
             else:
                 method("debt", paid, acquire+"true", F)
-            t.impl(key).write_bytes(provider(key, profile).encode())
+            body = provider(key, profile).encode()
+            if t.impl(key).read_bytes() != body:
+                t.impl(key).write_bytes(body)
             t.rows[key] = proposal(key, g.target, names, profile)
         t.write()
         return text+"}\n"+helpers, want
@@ -367,6 +403,7 @@ def guards(g, t, profile, owner):
 
 
 def main():
+    assert __debug__ and sys.argv[1] in (*TARGETS, "all")
     with tempfile.TemporaryDirectory() as folder:
         old = published(Path(folder)) if "--published" in sys.argv else None
         for mode, target in TARGETS.items():
@@ -381,9 +418,12 @@ def main():
                     feature(g, t, owner)
                     if size == 2:
                         invalid(g, t)
-                with tempfile.TemporaryDirectory() as base:
-                    t = GuardTrial(Path(base), target)
-                    for profile in ("automatic", "manual", "empty"):
+                # These are three different provider implementations with the
+                # same Cargo identity. Give each an isolated home, build and
+                # receipt tree. Revocation/restoration still runs in place.
+                for profile in ("automatic", "manual", "empty"):
+                    with tempfile.TemporaryDirectory() as base:
+                        t = GuardTrial(Path(base), target)
                         guards(g, t, profile, owner)
             assert len(g.families) == 7
             g.emit("complete", totals=g.total, families=sorted(g.families),
