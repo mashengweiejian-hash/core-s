@@ -157,9 +157,10 @@ class Editor:
         self.notify("textDocument/didChange", dict(textDocument=document(src, version),
                                                   contentChanges=[dict(text=text)]))
 
-    def save(self, src):
-        self.start_save[src.parent.parent] = len(self.events)
-        self.saved_ns[src.parent.parent.as_uri()] = time.monotonic_ns()
+    def save(self, src, *, root=None):
+        root = root or src.parent.parent
+        self.start_save[root] = len(self.events)
+        self.saved_ns[root.as_uri()] = time.monotonic_ns()
         self.notify("textDocument/didSave", dict(textDocument=dict(uri=src.as_uri())))
 
     def close(self, src):

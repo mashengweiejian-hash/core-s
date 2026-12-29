@@ -261,4 +261,22 @@ class Client {
     }
 }
 
-module.exports = { Client };
+function matchesEvidence(f, p, status, target, library) {
+    if (!f.target) return p.rules === 'v0.8' && !p.target && !p.coverage && status !== 'CONDITIONAL';
+    const c = p.coverage;
+    if (f.library && (p.library?.package !== f.library.package || p.library.lib !== true ||
+        p.library.features !== f.library.features || c?.scope?.selected?.package !== f.library.package ||
+        c.scope.workspace_complete !== false || c.scope.selected.kind?.[0] !== 'lib' ||
+        !Array.isArray(c.scope.features) ||
+        (f.library.features && !f.library.features.split(',').every(x => c.scope.features.includes(x))) ||
+        !Array.isArray(c.scope.uncovered) || c.scope.uncovered.some(x => !x?.target?.package || !x.target.name || !x.reason) ||
+        JSON.stringify(c.scope) !== JSON.stringify(p.platform?.scope) ||
+        JSON.stringify(f.library) !== JSON.stringify(library))) return false;
+    if (f.target !== target || p.rules !== (f.library ? 'v1.0' : 'v0.8') || p.target !== f.target ||
+        p.display_target !== f.target || p.platform?.triple !== f.target ||
+        !c?.complete || !['V', 'T', 'U', 'F'].every(k => Number.isSafeInteger(c[k]) && c[k] >= 0) ||
+        c.R !== c.V + c.T + c.U + c.F || p.workspace_status !== status) return false;
+    return status === (f.library && !c.R ? 'UNKNOWN' : c.F ? 'REJECT' : c.U ? 'UNKNOWN' : c.T ? 'CONDITIONAL' : 'PASS');
+}
+
+module.exports = { Client, matchesEvidence };

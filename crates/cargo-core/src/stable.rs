@@ -184,16 +184,21 @@ pub fn component(t: &str, root: &str, cfg: &str, pins: &mut Pins) -> Result<&'st
     let manifest = base
         .join("lib/rustlib")
         .join(format!("manifest-rust-std-{t}"));
+    if !source_path(&manifest) || !manifest.is_file() || pins.is_empty() {
+        return Err(Blocked("TARGET_INVENTORY"));
+    }
     let raw = fs::read_to_string(&manifest).map_err(|_| bad())?;
-    if !source_path(&manifest)
-        || !pins.keys().all(|path| {
-            let Some(s) = path.strip_prefix(base).ok().and_then(Path::to_str) else {
-                return false;
-            };
-            let entry = format!("file:{}", s.replace('\\', "/"));
-            raw.lines().any(|l| l.replace('\\', "/") == entry)
-        })
-    {
+    let expected = base.join("lib/rustlib").join(t).join("lib");
+    if !pins.keys().all(|path| {
+        if path.parent() != Some(expected.as_path()) {
+            return false;
+        }
+        let Some(s) = path.strip_prefix(base).ok().and_then(Path::to_str) else {
+            return false;
+        };
+        let entry = format!("file:{}", s.replace('\\', "/"));
+        raw.lines().any(|l| l.replace('\\', "/") == entry)
+    }) {
         return Err(Blocked("TARGET_INVENTORY"));
     }
     pins.insert(manifest, digest(raw));

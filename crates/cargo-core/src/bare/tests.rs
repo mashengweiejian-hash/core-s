@@ -170,7 +170,13 @@ fn arm_components_are_not_interchangeable() {
         let sysroot = root.0.to_str().unwrap();
         fs::write(&manifest, format!("file:{}", rel.replace(triple, other))).unwrap();
         assert!(crate::stable::component(triple, sysroot, &facts, &mut pins).is_err());
+        let mut foreign = Pins::new();
+        foreign.insert(root.0.join(rel.replace(triple, other)), digest("other"));
+        assert!(crate::stable::component(triple, sysroot, &facts, &mut foreign).is_err());
         fs::write(&manifest, format!("file:{rel}")).unwrap();
+        let wrong_abi = if abi.is_empty() { "softfloat" } else { "" };
+        let wrong = format!("{CFG}\ntarget_abi=\"{wrong_abi}\"");
+        assert!(crate::stable::component(triple, sysroot, &wrong, &mut pins).is_err());
         assert!(crate::stable::component(triple, sysroot, &facts, &mut pins).is_ok());
     }
 }

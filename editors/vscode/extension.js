@@ -5,7 +5,7 @@
 const vscode = require('vscode');
 const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
-const { Client } = require('./client');
+const { Client, matchesEvidence } = require('./client');
 const { workspace, window, commands, languages } = vscode;
 const url = uri => pathToFileURL(uri.fsPath).href;
 const directory = uri => workspace.getWorkspaceFolder(uri)?.uri;
@@ -55,17 +55,7 @@ function targetChoice() {
 }
 
 function bound(f, p, status) {
-    if (!f.target) return p.rules === 'v0.8' && !p.target && !p.coverage && status !== 'CONDITIONAL';
-    const c = p.coverage;
-    if (f.library && (p.library?.package !== f.library.package || p.library.lib !== true ||
-        p.library.features !== f.library.features || c?.scope?.selected?.package !== f.library.package ||
-        c.scope.workspace_complete !== false || !Array.isArray(c.scope.uncovered) ||
-        JSON.stringify(f.library) !== JSON.stringify(libraryChoice()))) return false;
-    if (f.target !== targetChoice() || p.rules !== (f.library ? 'v1.0' : 'v0.8') || p.target !== f.target ||
-        p.display_target !== f.target || p.platform?.triple !== f.target ||
-        !c?.complete || !['V', 'T', 'U', 'F'].every(k => Number.isSafeInteger(c[k]) && c[k] >= 0) ||
-        c.R !== c.V + c.T + c.U + c.F || p.workspace_status !== status) return false;
-    return status === (f.library && !c.R ? 'UNKNOWN' : c.F ? 'REJECT' : c.U ? 'UNKNOWN' : c.T ? 'CONDITIONAL' : 'PASS');
+    return matchesEvidence(f, p, status, targetChoice(), libraryChoice());
 }
 
 function activate(context) {
@@ -107,7 +97,7 @@ function activate(context) {
             bar.text += ' · ' + s.target;
             const selected = c.scope?.selected;
             const scope = selected ? 'v1.0 · ' + selected.package + ' (lib only)' : 'v0.8';
-            bar.tooltip = 'Saved library · L1 ' + scope + ' · ' + s.target + ' · PROVED ' + c.V + '/' + c.R +
+            bar.tooltip = 'Saved library · L1 ' + scope + ' · ' + s.target + (c.R ? ' · PROVED ' + c.V + '/' + c.R : ' · No contract roots') +
                 ' · TRUSTED ' + c.T + ' · UNKNOWN ' + c.U + ' · REJECT ' + c.F;
             if (selected) {
                 bar.text += ' · ' + selected.package + ' (lib)';

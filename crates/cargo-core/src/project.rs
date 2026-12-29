@@ -75,9 +75,17 @@ fn library_view(m: &Value, package: &str) -> Result<(Value, Value, BTreeSet<Path
         manifests.insert(manifest);
         let active = keep.contains(text(&p["id"])?);
         let mut libs = 0;
-        for t in array(&p["targets"])? {
+        let targets = array(&p["targets"])?;
+        for t in targets {
             let entry = serde_json::json!({"package":p["name"],"name":t["name"],"kind":t["kind"]});
             if t["kind"] == serde_json::json!(["lib"]) && active {
+                // A bin reusing the library source is not a separate entry point.
+                if targets
+                    .iter()
+                    .any(|other| other["kind"][0] == "bin" && other["src_path"] == t["src_path"])
+                {
+                    return Err(Blocked("UNCOVERED_BOOT_ENTRY"));
+                }
                 libs += 1;
                 if p["id"] == chosen["id"] {
                     selected = Some(entry);

@@ -99,11 +99,14 @@ pub fn stamp(root: &Path, stop: &AtomicBool) -> Result<String, i32> {
             }
         }
     }
+    // Bind file identity and change time as well as bytes. Restoring a
+    // declaration while an editor request is in flight cannot revive it.
     for base in root.ancestors() {
         for name in ["rust-toolchain", "rust-toolchain.toml"] {
             let path = base.join(name);
             if storage::regular(&path).map_err(|_| STALE)? {
-                files.insert(path.clone(), file(&path)?);
+                let stamp = crate::reuse::file_stamp(&path).ok_or(STALE)?;
+                files.insert(path.clone(), digest(format!("{}:{stamp}", file(&path)?)));
             }
         }
     }

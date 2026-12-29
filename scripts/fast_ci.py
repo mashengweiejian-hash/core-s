@@ -52,7 +52,7 @@ def select(files, packages):
     broad = not files
     for path in files or []:
         parts = path.split("/")
-        if path == "scripts/check_library.py":
+        if path in ("scripts/check_library.py", "scripts/vscode/library.js"):
             jobs.add("bare")
         elif path.startswith(("docs/v0.5/capabilities.", "docs/v0.6/capabilities.")):
             jobs.add("contracts")
@@ -139,6 +139,7 @@ def check_selection(packages):
     for changed_path, want, dependents in [
         ("docs/build.md", set(), set()),
         ("scripts/check_library.py", {"bare"}, set()),
+        ("scripts/vscode/library.js", {"bare"}, set()),
         ("docs/v0.7/pr-gate.yml", {"pr"}, set()),
         ("scripts/check_readonly.py", {"readonly"}, set()),
         ("scripts/g5_public/cohort.py", {"public97"}, set()),

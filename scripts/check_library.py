@@ -97,7 +97,11 @@ class Gate:
             assert all(Path(f).resolve().is_relative_to(out / "debug") for e in host.values() for f in e["filenames"])
         else:
             assert not host
-        return sha(files[0])
+        assert all(f.is_file() and f.stat().st_size for f in files)
+        assert unit["profile"]["overflow_checks"] is True
+        assert all(f.resolve().is_relative_to(out / target / "debug") for f in files)
+        return dict(unit=sha(files[0]), features=sorted(unit["features"]),
+                    host={name: [sha(Path(f)) for f in row["filenames"]] for name, row in host.items()})
 
     def matrix(self):
         for target in TARGETS:
@@ -118,16 +122,30 @@ class Gate:
                 assert omitted == {("boot", "bin"), ("logic", "bin"), ("other", "lib")}
                 assert d["rules"] == RULE and d["status"] == "PASS" and c["V"] == c["R"] == 1
                 assert d["l2"]["executed"] is False and c["complete"]
+                assert check["features"] == build["features"] == sorted(scope["features"])
+                assert "proof" in check["features"]
+                warm = self.call(target=target)
+                for field in ("snapshot", "coverage", "platform", "rules", "l2", "roots"):
+                    assert warm[field] == d[field], field
+                write(self.src, NO + ("extern crate alloc;\n" if kind == "alloc" else "") + ATTR +
+                      "pub fn step(value: u8) -> u8 { value + 1 }\n")
+                bad = self.call(target=target, rc=1)
+                assert bad["coverage"]["F"] == 1 and bad["status"] == "REJECT"
+                assert any(x["reason"] == "OVERFLOW" for x in bad["diagnostics"])
+                write(self.src, text)
                 assert self.call(target=target)["snapshot"] == d["snapshot"]
                 record("cell", target=target, mode=kind, check=check, build=build, graph=p["graph"],
                        abi=p["abi"], libraries=p["libraries"], toolchain=p["toolchain"], cfg=p["cfg"],
-                       snapshot=d["snapshot"], V=c["V"], bins=0, executed=False)
+                       snapshot=d["snapshot"], source=sha(self.src), V=c["V"], bins=0, executed=False,
+                       counterexample="OVERFLOW", F=1, restored=True, scope=scope)
         write(self.src, LIB)
         for target in TARGETS:
+            stats = self.call("check", "--stats", "--preview-stats", target=target)
+            assert not stats["preview_cache"] and stats["l2"]["executed"] is False
             for args in (("verify", "logic::step", "--seed", "1"), ("replay", "ce_" + "0"*64)):
                 doc = self.call(*args, target=target, rc=None)
                 assert doc["l2"]["executed"] is False
-        record("L2", executed=False, requests=6)
+        record("L2", executed=False, requests=6, previews=3)
 
     def configs(self):
         parent = self.root.parent / "rust-toolchain.toml"
@@ -156,8 +174,13 @@ class Gate:
         write(parent, '[toolchain]\nchannel="nightly"\n')
         self.call(rc=2)
         parent.unlink()
-        for key, value in [("RUSTUP_TOOLCHAIN", "nightly"), ("RUSTC_WRAPPER", "missing"),
-                           ("CARGO", str(self.root/"alternate-cargo"))]:
+        marker = self.tmp / "attempt"
+        trap = self.tmp / ("sentinel.cmd" if os.name == "nt" else "sentinel")
+        write(trap, ('@echo off\necho called > "%~dp0attempt"\nexit /b 90\n' if os.name == "nt"
+                     else '#!/bin/sh\necho called > "$(dirname "$0")/attempt"\nexit 90\n'))
+        trap.chmod(0o700)
+        for key, value in [("RUSTUP_TOOLCHAIN", "nightly"), ("RUSTC_WRAPPER", str(trap)),
+                           ("CARGO", str(trap)), ("RUSTC", str(trap))]:
             self.call(rc=2, env=dict(self.env, **{key: value}))
         if os.name != "nt":
             self.config.rename(parent)
@@ -165,7 +188,8 @@ class Gate:
             self.call(rc=2)
             self.config.unlink()
             parent.rename(self.config)
-        record("declarations", accepted=4, override_refused=True, restored_stale=True)
+        assert not marker.exists()
+        record("declarations", accepted=4, override_refused=True, restored_stale=True, sentinel_runs=0)
 
     def stale(self, snapshot, **kwargs):
         for command in ("query", "impact"):
@@ -176,6 +200,15 @@ class Gate:
         for params in (dict(pkg=None), dict(lib=False), dict(pkg=None, lib=False, flags=""),
                        dict(pkg="missing"), dict(pkg="boot", flags="")):
             self.call(rc=None, **params)
+        manifest = self.root / "Cargo.toml"
+        original = manifest.read_text()
+        write(manifest, original.replace('"boot","logic","other"', '"other","logic","boot"'))
+        for name in ("other", "logic"):
+            scope = self.call(pkg=name)["coverage"]["scope"]
+            assert scope["selected"]["package"] == name and scope["workspace_complete"] is False
+            assert {x["target"]["package"] for x in scope["uncovered"]
+                    if x["target"]["kind"] == ["bin"]} == {"boot", "logic"}
+        write(manifest, original)
         self.compile("check", ARM, "")
         off = self.call(flags="", rc=2)
         assert off["coverage"]["R"] == 0 and not off["platform"]["host_sdk"]
@@ -192,6 +225,11 @@ class Gate:
             write(self.src, bad)
             self.call(rc=None)
         write(self.src, LIB)
+        member = self.root / "logic/Cargo.toml"
+        before = member.read_text()
+        write(member, before + '[[bin]]\nname="shared"\npath="src/lib.rs"\n')
+        self.call(rc=None)
+        write(member, before)
         build = self.root / "logic/build.rs"
         write(build, 'fn main(){std::fs::write("ran", b"1").unwrap();}\n')
         refused = self.call(rc=2)
@@ -199,7 +237,7 @@ class Gate:
         assert not (build.parent / "ran").exists()
         build.unlink()
         assert self.call()["coverage"]["V"] == 1
-        record("selection", roots=[0,1,0], violation=1, build_runs=0, stale=4)
+        record("selection", roots=[0,1,0], violation=1, build_runs=0, stale=4, reordered=2)
 
     def comparisons(self):
         def git(*args):
@@ -238,6 +276,7 @@ class Gate:
             ws = client.open(self.root, rules=RULE, target=ARM, receipts=True, library=initial)
             a = client.check(ws)
             assert a["coverage"]["V"] == 1
+            assert a["coverage"] == self.call()["coverage"]
             old = ws.scope
             late = client.begin(ws)
             previous = client.wait(late)
@@ -246,6 +285,9 @@ class Gate:
                 assert not ws.visible
                 current = client.check(ws)
                 assert current["platform"]["triple"] == t and current["coverage"]["V"] == 1
+                reference = self.call(target=t)
+                assert current["snapshot"] == reference["snapshot"]
+                assert current["coverage"] == reference["coverage"]
             assert current["snapshot"] == a["snapshot"]
             denied({-32001}, ws.render, late, previous)
             for op in ("query","impact"):
@@ -264,9 +306,9 @@ class Gate:
             uri = self.root.as_uri()
             ed.authorize(self.root, False)
             ed.open(self.src, 1)
-            ed.save(self.src)
+            ed.save(self.src, root=self.root)
             ed.expect(self.root, "RESTRICTED")
-            generations = []
+            generations, replies = [], []
             for target, pkg, flag in [(ARM,"logic","proof"), (SOFT,"logic","review"),
                                        (X86,"other","proof"), (ARM,"logic","proof")]:
                 ed.notify("core/revalidateTrust", dict(uri=uri))
@@ -276,18 +318,24 @@ class Gate:
                         target=target, evidence="core.agent.v3", display_target=target, library=lib))
                 ed.expect(self.root, "STALE")
                 assert not ed.visible(self.root)
-                ed.save(self.src)
+                ed.save(self.src, root=self.root)
                 state = ed.complete(self.root, "PASS")
                 assert state["rules"] == RULE and state["target"] == target and state["library"] == lib
                 assert state["coverage"]["scope"]["selected"]["package"] == pkg
                 assert flag in state["coverage"]["scope"]["features"]
-                assert state["snapshot"] == self.call(target=target, pkg=pkg, flags=flag)["snapshot"]
+                reference = self.call(target=target, pkg=pkg, flags=flag)
+                assert state["snapshot"] == reference["snapshot"]
+                assert state["coverage"] == reference["coverage"]
                 generations.append(state["generation"])
+                replies.append(state)
             assert generations == sorted(set(generations))
             ed.notify("core/revokeTrust", dict(uri=uri))
             ed.expect(self.root, "RESTRICTED")
             assert not ed.visible(self.root)
         record("lsp", generations=generations, revoked=True)
+        subprocess.run(["node", Path(__file__).parent / "vscode/library.js"],
+                       input=json.dumps(replies).encode(), check=True, timeout=30)
+        record("editor", receipts=len(replies), mismatches_refused=True)
 
     def cross(self):
         t = self.trial
@@ -298,6 +346,9 @@ class Gate:
         for old,(rule,target) in permutations(ids,2):
             t.stale(target, snapshots[old], rule, "meter::probe")
         t.request(SOFT, rule="v0.8", rc=2)
+        assert t.request(ARM, rule=None)["snapshot"] == snapshots["v0.8", ARM]
+        self.call(target="custom.json", rc=2)
+        self.call("check", "--release", rc=2)
         for rule in ["v0.7","v0.9"]:
             d=t.request(ARM, rule=rule, rc=3)
             assert "rules" not in d and d["diagnostics"][0]["reason"]=="BAD_RULES"
