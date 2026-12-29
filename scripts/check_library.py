@@ -77,7 +77,7 @@ class Gate:
             assert p.returncode == rc, (cmd[:1], pkg, target, flags, p.returncode, rc, summary(doc))
         return doc
 
-    def compile(self, cmd, target, flags="proof"):
+    def compile(self, cmd, target, flags="proof", *, unconditional_sdk=False):
         args = ["cargo", cmd, "--frozen", "-p", "logic", "--lib", "--target", target, "--message-format=json"]
         if flags:
             args.extend(["--features", flags])
@@ -91,7 +91,7 @@ class Gate:
         files = [Path(f) for f in unit["filenames"] if f.endswith(ext)]
         assert files and all(p.resolve().is_relative_to(out / target) for p in files)
         host = {e["target"]["name"]: e for e in events if e["target"]["name"] in ("core_contracts", "core_spec")}
-        if flags:
+        if flags or unconditional_sdk:
             assert set(host) == {"core_contracts", "core_spec"}
             assert host["core_contracts"]["target"]["kind"] == ["proc-macro"]
             assert all(Path(f).resolve().is_relative_to(out / "debug") for e in host.values() for f in e["filenames"])

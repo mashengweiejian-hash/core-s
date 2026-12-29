@@ -164,7 +164,8 @@ class Board(Trial):
                 self.source(source)
                 if case == "denied":
                     self.lab.install({}, build={})
-                event = self.compile("check", t, "" if case == "off" else "proof")
+                event = self.compile("check", t, "" if case == "off" else "proof", unconditional_sdk=True)
+                assert event["features"] == ([] if case == "off" else ["proof"])
                 if case == "saved":
                     emit("build", target=t, iteration=n, event=self.compile("build", t), bins=0)
                 d = self.docs[t, case] = self.cold(t, case)
