@@ -1,0 +1,202 @@
+{
+  "approval": "one manual attempt on dev/v1.0-rc3 only",
+  "asset_policy": {
+    "consumer": "scripts/published.py",
+    "copies": 3,
+    "fetch": "G0-only",
+    "hosted_editor": true,
+    "offline": true,
+    "reader_sha256": "152525128ac7587d049cc047539e240e5122c92253c45176fee86a9b5290355e"
+  },
+  "batch": "v1.0-rc3",
+  "commit": "5b2e1e7bd722d05dc987839909f4a8bdb749f81a",
+  "contracts": {
+    "docs/v0.7/RC_GUARD.md": "ae9adb0c40120d64292d797d9d4156c42c774be0e96761a10d078b1afa53bbaf",
+    "docs/v1.0/GATES.md": "d94dfb146e6c5a3376f2487fea9ba3700cbcc9a39af1b990602aa0d85d103b74",
+    "docs/v1.0/PLAN.md": "41253b5c94950f183b69821580d7f27433ba59b638e3bbb599eb33c067d49f6b",
+    "docs/v1.0/READINESS.md": "3da105229e912c46ad5e6cd4ae230a248ceddbfaa4b0f0d550d4d75496c4ea1e",
+    "docs/v1.0/event-board-tool.lock.json": "04a9e567ccd9f1c2ecb692b5c8261a8f0e8bf3c01116fac6ae1cb47c2ac2fbc6",
+    "docs/v1.0/event-board.lock.json": "8519d5ccdea036c4876e382cbfbabca98f722364a31504d68a9bf235c3483ec3",
+    "docs/v1.0/observation.lock.json": "e73602509682123ab6d48c68961bac30eee3d3beb81ccb79421f21900889b601",
+    "scripts/check_migration.py": "9c6e1609fe9f91a08cd121bd5e165ee94879dbbf092d1564531ecef32c80e011",
+    "scripts/event_board/readiness.py": "4de13df79ff19824a1b32b621b8d508672c773b205190e9f6444ba5b0160ec17",
+    "scripts/g5_public/check.py": "16012d0f58599f84ecc31255068ac670437bcc9c55765880e30aae9d91273d93",
+    "scripts/g5_public/cohort.py": "17ec94e35d24d2f23b57eb096271aa3f8b6a1f088cd4183d1864bebfbe8f55b0",
+    "scripts/rc_guard/control.py": "f6023586a04f867872f35fabec815e0ad85024dde803979756692f49ec90abbf",
+    "scripts/rc_guard/watch.py": "ddbaadd6c0a5cf8d8665a52872e3b9c3f186c8acebca3ad05f1141298c8bd5ad",
+    "scripts/vscode/processes.py": "9ff93846fa3aa29a0a06392b81cac529f7d948b6c8c895a12a6b7995349eeee3"
+  },
+  "cost_driver": "74727f479aefb16e4079aa3d5e5e08b71331930f88aef5db3c9321182a2ac0e5",
+  "cost_sha": "1479ca77687d1180764d4da8cb6889fbee0bf51a6eb2de6275fe49b89a473132",
+  "editor": {
+    "darwin-arm64": {
+      "name": "1.151.1",
+      "sha256hash": "c802ae7f615d363eb5c1b7e69618b8abf5d7423be6cf513966054431a018e643",
+      "version": "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d"
+    },
+    "linux-x64": {
+      "name": "1.151.1",
+      "sha256hash": "c1deb877948ed2fc6245ed022871e965c75111387ca7a379006008d5386e8255",
+      "version": "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d"
+    },
+    "win32-x64-archive": {
+      "name": "1.151.1",
+      "sha256hash": "4e6ab3d7468ea9c0aeb743c81a38af44031605be9e410f62d6f830ed5e46d75a",
+      "version": "5333c1dd678257d8b3d71cbd683e0923ad2d3d0d"
+    }
+  },
+  "files": 729,
+  "identity": "v1_0-rc3",
+  "locks": {
+    "Cargo.lock": "8122cf9efe295c643cf2bbbe264269c06849e5cbce2eb012c96d62c1aa5145c9",
+    "examples/credit/Cargo.lock": "f876ca14e3783cc62df55535591efdaab01f91cfc26c788372da720b8fb48dc5",
+    "examples/event-board/Cargo.lock": "8ba1ef7f8ba73acc9f69ce20c6db7fc224c00ab0f05ebdde562ecbd493837118",
+    "examples/file-link/Cargo.lock": "85b2f8a7f9dd7ebaf73cf8c7c9282f00cdf461a81bcd020df6129ac8a513a86d",
+    "examples/invoice-import/Cargo.lock": "c8e728c79b1f1333608e6d1e1f1b24089901dd2e893febff9cdeaa54f178159b",
+    "examples/queue-demo/Cargo.lock": "a30627e2d8944f9d8a69b7df4a6598c0c9382133cd18e7b426f8c8e941ccc076",
+    "examples/starter/Cargo.lock": "44965b0b772ed93e45c3cebc18c12c76f9d7ce6b9f524821460fd928ee4feddb"
+  },
+  "native35": "d01e13d2efca930d00df7784a323407af98c1ce0471c2cd93600187157e670e6",
+  "observation": {
+    "features": [
+      "proof"
+    ],
+    "inputs": {
+      "bounds": "9b07b87f45ccbb056541526b2c5c59cddd0f072b7f613774c32338df72c5de84",
+      "saved": "03447346558a4982c5213574b48f1b8195725af437eedb95a586713455efe732"
+    },
+    "lib": true,
+    "observations": [
+      "cold",
+      "warm-edit",
+      "build",
+      "configuration"
+    ],
+    "package": "logic",
+    "rules": "v1.0",
+    "samples": 9,
+    "selection": "d5e2da484f446c00d963f0e063d58192425210e7d27f355b470a3ce7474063d7",
+    "statistics": [
+      "count",
+      "p50",
+      "p95",
+      "max",
+      "errors"
+    ],
+    "targets": [
+      "aarch64-unknown-none",
+      "aarch64-unknown-none-softfloat",
+      "x86_64-unknown-none"
+    ],
+    "threshold": null
+  },
+  "packages": {
+    "crates/cargo-core/Cargo.toml": "cargo-core",
+    "crates/core-contracts/Cargo.toml": "core-contracts",
+    "crates/core-engine/Cargo.toml": "core-engine",
+    "crates/core-spec/Cargo.toml": "core-spec",
+    "crates/core-verify/Cargo.toml": "core-verify",
+    "examples/credit/amount/Cargo.toml": "amount",
+    "examples/credit/statement/Cargo.toml": "statement",
+    "examples/credit/wallet/Cargo.toml": "wallet",
+    "examples/file-link/bridge/Cargo.toml": "bridge",
+    "examples/file-link/leases/Cargo.toml": "leases",
+    "examples/file-link/transfer/Cargo.toml": "transfer",
+    "examples/invoice-import/Cargo.toml": "invoice-import",
+    "examples/queue-demo/permit/Cargo.toml": "permit",
+    "examples/queue-demo/queue-cli/Cargo.toml": "queue-cli",
+    "examples/queue-demo/queue/Cargo.toml": "queue",
+    "examples/starter/Cargo.toml": "meter"
+  },
+  "public": {
+    "diacritics-0.2.2.crate": "e39a82691e437d97c90836fcee7e1946378123c3fdc1bfec5ae15b769996dda6",
+    "easings-0.1.0.crate": "a6b671ae6e952cac23e817bd222705c8b1d242951cca4511cb356371e8f469b0",
+    "graph-coloring-rs-0.1.0.crate": "c2b942e2ee7023f3b0609713ac90bbd49e1cf46f07af3cefa6eb3149c846b562",
+    "ricemath-combinatorics-0.1.0.crate": "9ac413abaf5ee1c4613b3a9cf80ddcf06fb44c4ccd75ec31573981d72acc34c5",
+    "similar-string-1.4.3.crate": "d3ac42455f28f7f9fc2ca816746b7143356f51ae195abb35d5bb4ac3808c7fa3",
+    "simple-bezier-easing-0.1.1.crate": "29f783d6e697cb9df4af34e64d6bc72e859d84a8b4a7b9024a9500ef9e364379",
+    "strtidy-0.1.0.crate": "3f7f4ca43d5187f00a1f372088b42bee1bfd0bd8b0beb16b1146e205003f7fdd"
+  },
+  "registry": {
+    "block-buffer-0.10.4.crate": "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71",
+    "cfg-if-1.0.5.crate": "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
+    "cpufeatures-0.2.17.crate": "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280",
+    "crypto-common-0.1.7.crate": "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a",
+    "digest-0.10.7.crate": "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292",
+    "generic-array-0.14.7.crate": "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a",
+    "itoa-1.0.19.crate": "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4",
+    "libc-0.2.191.crate": "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a",
+    "memchr-2.8.4.crate": "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36",
+    "pkg-config-0.3.34.crate": "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548",
+    "proc-macro2-1.0.107.crate": "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9",
+    "quote-1.0.47.crate": "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001",
+    "serde-1.0.230.crate": "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9",
+    "serde_core-1.0.230.crate": "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28",
+    "serde_derive-1.0.230.crate": "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e",
+    "serde_json-1.0.154.crate": "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6",
+    "sha2-0.10.9.crate": "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283",
+    "syn-2.0.104.crate": "17b6f705963418cdb9927482fa304bc562ece2fdd4f616084c50b7023b435a40",
+    "syn-3.0.10.crate": "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79",
+    "toml-0.5.11.crate": "f4f7f0dd8d50a853a531c426359045b1998f04219d88799810762cd4ad314234",
+    "typenum-1.20.1.crate": "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20",
+    "unicode-ident-1.0.27.crate": "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563",
+    "version_check-0.9.5.crate": "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a",
+    "zmij-1.0.23.crate": "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+  },
+  "release": {
+    "darwin": {
+      "archive": "4c75af1f9cc82590d2c45e3cccef7ade28d338216565ab8267da7ed393eade1a",
+      "binary": "1c53c8eef271be7ca2c4ce44dee3232b27a3986fd1e4eeb4399171d4ca1bb23b",
+      "bytes": 8448784,
+      "file": "cargo-core-v0.8.0-aarch64-apple-darwin.tar.gz",
+      "native_header": true,
+      "triple": "aarch64-apple-darwin"
+    },
+    "linux": {
+      "archive": "88e0cc7d15a5ffbdc3bfaa64c0c678e9dda452223306a9699bc324b7c5a5fb6c",
+      "binary": "62cb595b0a20c0ffb9977f95e72e1aa93aa33bdeb4835782c05d1a9d5d6518cb",
+      "bytes": 10658144,
+      "file": "cargo-core-v0.8.0-x86_64-unknown-linux-gnu.tar.gz",
+      "native_header": true,
+      "triple": "x86_64-unknown-linux-gnu"
+    },
+    "win32": {
+      "archive": "36d792bd431f096e0db4ee18edf8946072fbf048dd08b1bd439bcba60d2eafa5",
+      "binary": "8f6202c4d77917c4f933ea58368fd70bc02b97ed3988afacc3f0187d873ba84c",
+      "bytes": 10887680,
+      "file": "cargo-core-v0.8.0-x86_64-pc-windows-msvc.zip",
+      "native_header": true,
+      "triple": "x86_64-pc-windows-msvc"
+    }
+  },
+  "scope_sha": "074866952b86cfebde0b6e89db7fd04c37b86a2d241da81968c90f694a6028c0",
+  "sdk": {
+    "core-contracts": "58f401da55a503fb3f0337b5368c40d8cd837050",
+    "core-spec": "1112f7f6b8420912ca460e84508743a2dede00ca"
+  },
+  "sdk_files": {
+    "crates/core-contracts/Cargo.toml": "b6de982c33a106e34676ddbd63ff1cae505db6baa2ff3250dda83f278f08eeb7",
+    "crates/core-contracts/src/lib.rs": "982929fd876a67f2bd05fdfe89c3edc2e36bf11caa6e9d90771586d1731d3f49",
+    "crates/core-spec/Cargo.toml": "11d47096e6b720c982effdb5e3a012acd6acffcdab3f5ff5693a599f8396118e",
+    "crates/core-spec/src/lib.rs": "b8d857c6559f355d3552e8dec6d7f683ef48162c5aad0145131c52fd3586c9b1"
+  },
+  "source": "65daf2033adbb0834ae4d5f9595f949ff08029c4e96a7a06d82e0298f65c0e01",
+  "source_set": "6c4c23cddf842e0d7b52611d5061b63a5b8085af6d1c8d890f8503ab62dcc7e5",
+  "source_tree": "52420fac4391d824129501155a68bdd1c3dcddf765c8b794b74800d99e093eae",
+  "stages": [
+    "preflight",
+    "functional",
+    "cost",
+    "observe",
+    "seal"
+  ],
+  "sums": "3dc41580eeb4c42c45ceb1b83d9fb61c2a7de2b356f4c400158fe2b1bf113285",
+  "targets": [
+    "aarch64-unknown-none",
+    "aarch64-unknown-none-softfloat",
+    "x86_64-unknown-none"
+  ],
+  "tree": "6937d482989891fc7025ac2d8b67dd45d55e54e3",
+  "version": "cargo-core 0.8.0 (rules v0.8 default, v1.0 opt-in)",
+  "vsix": "be6a490658be0b6e322f9867b2de98c995aad30d8a484951bab9091a5f4833d8"
+}
