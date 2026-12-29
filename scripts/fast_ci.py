@@ -300,7 +300,7 @@ def run(task):
     if task == "rust":
         if set(json.loads(os.environ.get("PACKAGES", "[]"))) == set(workspace()):
             call("cargo", "clippy", "--workspace", "--all-targets", "--frozen", "--", "-D", "warnings")
-            return call("cargo", "test", "--workspace", "--frozen")
+            return call("cargo", "test", "--workspace", "--frozen", "--no-fail-fast")
         return rust()
     if task not in G5 and task not in ("sdk", "rules", "diff", "session", "lsp", "reuse", "parity", "m5diff", "vscode"):
         raise ValueError(task)

@@ -68,9 +68,11 @@ def prepare(base, cli):
     home, owner = base / "cargo", base / "owner"
     home.mkdir()
     owner.mkdir(mode=0o700)
-    (home / "config.toml").write_text('[source.crates-io]\nreplace-with = "snapshot"\n'
-                                      '[source.snapshot]\ndirectory = ' + json.dumps(src.as_posix())
-                                      + '\n[net]\noffline = true\n')
+    # The frozen preflight allows only source tables. Enforce offline mode
+    # for Cargo and every child in the environment below.
+    (home / "config.toml").write_text('[source.crates-io]\nreplace-with = "sealed"\n'
+                                      '[source.sealed]\ndirectory = ' + json.dumps(src.as_posix())
+                                      + '\n', newline='\n')
     env = dict(os.environ, CARGO_HOME=str(home), CARGO_NET_OFFLINE="true",
                RUSTUP_HOME=os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")),
                HOME=str(owner), USERPROFILE=str(owner), CARGO_TARGET_DIR=str(base / "target"),

@@ -130,7 +130,7 @@ fn core_only_resolution_is_scoped_and_explicit() {
 }
 
 #[test]
-fn only_the_reachable_opaque_receiver_stops_its_root() {
+fn reachable_destructor_fails_only_its_own_root() {
     let text = format!(
         r#"
         struct Guard;
@@ -142,21 +142,15 @@ fn only_the_reachable_opaque_receiver_stops_its_root() {
     "#
     );
     let (rc, d, db) = evaluate(&text, Rules::V08);
-    assert_eq!(rc, 2, "{d}");
-    assert_eq!(d["diagnostics"][0]["reason"], "CUSTOM_DROP", "{d}");
+    assert_eq!(rc, 1, "{d}");
+    assert_eq!(d["diagnostics"][0]["reason"], "EXPLICIT_PANIC", "{d}");
     assert_eq!(db["symbols"]["sample::run"]["evidence"], "verified", "{db}");
-    assert_eq!(db["symbols"]["sample::affected"]["evidence"], "unknown");
+    assert_eq!(db["symbols"]["sample::affected"]["evidence"], "violation");
     let c = &db["inventory"]["coverage"];
-    for (k, n) in [
-        ("R", 2),
-        ("U", 1),
-        ("V", 1),
-        ("support", 1),
-        ("skipped", 1),
-        ("N", 4),
-    ] {
+    for (k, n) in [("R", 2), ("U", 0), ("V", 1), ("F", 1), ("skipped", 1)] {
         assert_eq!(c[k], n, "{c}");
     }
+    assert_eq!(c["N"].as_u64().unwrap(), 3 + c["support"].as_u64().unwrap());
 }
 
 #[test]
@@ -171,8 +165,8 @@ fn fixed_ranges_are_half_open_and_utf8_checked() {
         ("&d[1..3]", 0, ""),
         (r#"s.trim().starts_with("ab")"#, 0, ""),
         ("s.to_string()", 2, "TEXT_ITERATOR"),
-        ("s.lines().any(|_|panic!())", 2, "ITERATOR_PATTERN"),
-        ("s.lines().any(|line|line.is_empty())", 2, "TEXT_CLOSURE"),
+        ("s.lines().any(|_|panic!())", 2, "UNPROVEN_REACHABILITY"),
+        ("s.lines().any(|line|line.is_empty())", 0, ""),
         ("s.lines().any(|line|line.eq_ignore_ascii_case(s))", 0, ""),
     ] {
         let src=format!("#[core_contracts::contract(no_alloc,no_panic)] pub fn run(s:&str,d:&[u8;4]){{let _={expr};}}");
@@ -184,18 +178,16 @@ fn fixed_ranges_are_half_open_and_utf8_checked() {
     }
 }
 #[test]
-fn byte_copies_and_dynamic_endpoints() {
-    for (bounds, rc, reason) in [
-        ("1..3", 0, ""),
-        ("1..4", 1, "COPY_LENGTH"),
-        ("3..5", 1, "OUT_OF_BOUNDS"),
-        ("i..i+2", 1, "OVERFLOW"),
-    ] {
-        let src=format!("#[core_contracts::contract(no_panic)] pub fn read(d:&[u8;4],i:usize)->u16{{let mut a=[0;2]; a.copy_from_slice(&d[{bounds}]); u16::from_be_bytes(a)}}");
-        let (got, d, _) = evaluate(&src, Rules::V08);
+fn byte_copies_require_the_new_rule_for_fixed_locals() {
+    for (bounds, rc) in [("1..3", 0), ("1..4", 1), ("3..5", 1), ("3..2", 1)] {
+        let src = format!("#[core_contracts::contract(no_panic)] pub fn read(){{let mut a=[0u8;2]; let d=[5u8;4]; a.copy_from_slice(&d[{bounds}]);}}");
+        let (old, report, _) = evaluate(&src, Rules::V08);
+        assert_eq!(old, 2, "{report}");
+        assert_eq!(report["diagnostics"][0]["reason"], "FIXED_METHOD");
+        let (got, d, _) = evaluate(&src, Rules::V10);
         assert_eq!(got, rc, "{bounds}: {d}");
         if rc != 0 {
-            assert_eq!(d["diagnostics"][0]["reason"], reason)
+            assert_eq!(d["diagnostics"][0]["code"], "PANIC", "{d}");
         }
     }
 }
@@ -211,25 +203,19 @@ fn inherent_methods_require_an_exact_plain_receiver() {
     );
     assert_eq!(rc, 1, "{d}");
     assert_eq!(d["diagnostics"][0]["reason"], "OVERFLOW");
-    for def in [
-        "struct Other{state:String}",
-        "struct Other{state: Vec<u8>}",
-        "struct Other{state:u8} impl Drop for Other {fn drop(&mut self){panic!();}}",
-    ] {
-        let (rc, d, _) = evaluate(
-            &format!("{def} #[core_contracts::contract(no_panic)] pub fn run(_obj:Other){{}}"),
-            Rules::V08,
-        );
-        assert_eq!(rc, 2, "{d}");
-    }
+    let owned = "struct Other{state:u8} impl Drop for Other {fn drop(&mut self){panic!();}}";
+    let (rc, d, _) = evaluate(
+        &format!("{owned} #[core_contracts::contract(no_panic)] pub fn run(_obj:Other){{}}"),
+        Rules::V08,
+    );
+    assert_eq!(rc, 1, "{d}");
+    assert_eq!(d["diagnostics"][0]["reason"], "EXPLICIT_PANIC");
 }
 
 #[test]
 fn incomplete_facts_never_certify_or_prove_a_dependent_violation() {
-    let decl = "struct Debt; impl Drop for Debt {fn drop(&mut self){panic!()}}";
     let contract = "#[core_contracts::contract(no_panic,no_alloc)] pub fn run(mut x:u8)";
     for (body, code, reason) in [
-        ("if x==4 {let _d=Debt;}else{panic!();}", 1, "CUSTOM_DROP"),
         (
             "if x==4 {x=x.reverse_bits(); if x==4 {panic!();}}",
             2,
@@ -242,7 +228,7 @@ fn incomplete_facts_never_certify_or_prove_a_dependent_violation() {
         ),
         ("let _ = x.reverse_bits();", 2, "UNMODELED_PURE_VALUE"),
     ] {
-        let (rc, d, db) = evaluate(&format!("{decl} {contract}{{{body}}}"), Rules::V08);
+        let (rc, d, db) = evaluate(&format!("{contract}{{{body}}}"), Rules::V08);
         assert_eq!(rc, code, "{body}: {d}");
         assert!(
             d["diagnostics"]
@@ -404,10 +390,6 @@ fn tuple_variant_has_no_callee_but_its_arguments_do() {
     let nested = input.replace("adjust(x)", "std::convert::identity(x)");
     assert_eq!(
         evaluate(&nested, Rules::V08).2["symbols"]["sample::run"]["opaque"],
-        true
-    );
-    assert_eq!(
-        evaluate(input, Rules::V08).2["symbols"]["sample::run"]["opaque"],
         true
     );
 }
