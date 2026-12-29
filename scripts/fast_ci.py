@@ -174,17 +174,17 @@ def plan():
     files, packages = changed(), workspace()
     check_selection(packages)
     jobs, selected = select(files, packages)
-    if PARALLEL and (os.environ.get("GITHUB_REF") == "refs/heads/dev/v1.0-m3" or "scripts/check_semantics.py" in (files or [])):
+    if PARALLEL and (os.environ.get("GITHUB_REF") in ("refs/heads/dev/v1.0-m3", "refs/heads/dev/v1.0-m4") or "scripts/check_semantics.py" in (files or [])):
         jobs = sorted(set(jobs) | {"rules", "bare", "public97", "sdk", "diff", "lsp", "pr", "readonly", "reuse", "vscode", "guard"})
     if PARALLEL and ("rules" in jobs or any(
             p.startswith(("scripts/g2/", "scripts/check_layout.py", "scripts/check_guards.py",
-                          "scripts/g4/", "scripts/check_os.py", "docs/v0.8/", "editors/vscode/",
+                          "scripts/g4/", "scripts/check_os.py", "scripts/event_board/", "examples/event-board/", "docs/v0.8/", "editors/vscode/",
                           "scripts/vscode/", "skills/core-rust/scripts/os_readonly.py")) for p in files or [])):
         # Keep target denominators and work directories independent. An engine
         # change must also exercise the full workspace and both frozen matrices.
         selected = sorted(packages)
         jobs = sorted(set(jobs) | {"fmt", "rust", "contracts", "rules", "session",
-                                   "g2host", "g2arm", "g2x86", "g3host", "g3arm", "g3x86", "g4os"})
+                                   "g2host", "g2arm", "g2x86", "g3host", "g3arm", "g3x86", "g4os", "g4v10"})
         jobs.insert(0, jobs.pop(jobs.index("g4os")))
     if PARALLEL and "rules" in jobs:
         jobs[:0] = ["g3migration", "g2v10arm", "g2v10soft", "g2v10x86"]
@@ -197,7 +197,7 @@ def plan():
     if PARALLEL:
         # Give the two-package cohort, long Windows checks and workspace tests
         # the earliest available runners. Preserve every selected job.
-        early = ("public97", "g4os", "diff", "m5diff", "rust", "g3migration")
+        early = ("g4v10", "public97", "g4os", "diff", "m5diff", "rust", "g3migration")
         jobs.sort(key=lambda job: early.index(job) if job in early else len(early))
     # The plan job doubles as the documentation gate. Do not feed PR paths to a shell.
     for rel in (files if files is not None else output("git", "ls-files", "*.md").splitlines()):
@@ -253,14 +253,14 @@ def run(task):
         return plan()
     if task == "fmt":
         return call("cargo", "fmt", "--all", "--check")
-    if task.startswith("g2v10") or task in ("g3migration", "bare", "g2host", "g2arm", "g2x86", "g2all", "g3host", "g3arm", "g3x86", "g3all", "g4os"):
+    if task.startswith("g2v10") or task in ("g3migration", "bare", "g2host", "g2arm", "g2x86", "g2all", "g3host", "g3arm", "g3x86", "g3all", "g4os", "g4v10"):
         if PARALLEL:
             if (os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
                     or os.environ.get("RUNNER_OS") not in ("Linux", "Windows")):
                 raise RuntimeError("bare targets require an isolated hosted runner")
             if task not in ("g2host", "g3host"):
                 targets = ["aarch64-unknown-none", "x86_64-unknown-none"]
-                if task in ("bare", "g3migration") or task.startswith("g2v10"):
+                if task in ("bare", "g3migration", "g4v10") or task.startswith("g2v10"):
                     targets.append("aarch64-unknown-none-softfloat")
                 call("rustup", "target", "add", *targets)
             call("cargo", "fetch", "--locked")
@@ -269,6 +269,9 @@ def run(task):
         call("cargo", "build", "--frozen", "-p", "cargo-core", "--config", "profile.dev.package.sha2.opt-level=3")
         target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
         os.environ["PATH"] = str(target / "debug") + os.pathsep + os.environ["PATH"]
+        if task == "g4v10":
+            call(sys.executable, "-B", "scripts/vscode/package.py", "--out", target / task)
+            return call(sys.executable, "-Bu", "scripts/event_board/check.py", target / task)
         if task == "g4os":
             call(sys.executable, "-B", "scripts/vscode/package.py", "--out", target / "g4os")
             return call(sys.executable, "-Bu", "scripts/check_os.py", target / "g4os")

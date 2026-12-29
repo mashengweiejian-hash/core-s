@@ -49,17 +49,18 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: ${{ matrix.task == 'g4v10' && '0' || '1' }}
       - name: Run selected fast gate including OS library checks
-        if: runner.os != 'Windows' || (matrix.task != 'bare' && !startsWith(matrix.task, 'g2') && !startsWith(matrix.task, 'g3') && matrix.task != 'g4os' && matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse' && matrix.task != 'parity' && matrix.task != 'm5diff' && matrix.task != 'lsp' && matrix.task != 'vscode' && matrix.task != 'pr' && matrix.task != 'readonly' && matrix.task != 'public97')
+        if: runner.os != 'Windows' || (matrix.task != 'bare' && !startsWith(matrix.task, 'g2') && !startsWith(matrix.task, 'g3') && matrix.task != 'g4os' && matrix.task != 'g4v10' && matrix.task != 'diff' && matrix.task != 'session' && matrix.task != 'reuse' && matrix.task != 'parity' && matrix.task != 'm5diff' && matrix.task != 'lsp' && matrix.task != 'vscode' && matrix.task != 'pr' && matrix.task != 'readonly' && matrix.task != 'public97')
         shell: bash
         run: |
-          if [[ "$TASK" == "vscode" || "$TASK" == "g4os" ]]; then
+          if [[ "$TASK" == "vscode" || "$TASK" == "g4os" || "$TASK" == "g4v10" ]]; then
             xvfb-run -a "$PY" -Bu scripts/fast_ci.py "$TASK"
           else
             "$PY" -B scripts/fast_ci.py "$TASK"
           fi
       - name: Run Git or session checks with the native linker in the isolated test account
-        if: runner.os == 'Windows' && (matrix.task == 'bare' || startsWith(matrix.task, 'g2') || startsWith(matrix.task, 'g3') || matrix.task == 'g4os' || matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse' || matrix.task == 'parity' || matrix.task == 'm5diff' || matrix.task == 'lsp' || matrix.task == 'vscode' || matrix.task == 'pr' || matrix.task == 'readonly' || matrix.task == 'public97')
+        if: runner.os == 'Windows' && (matrix.task == 'bare' || startsWith(matrix.task, 'g2') || startsWith(matrix.task, 'g3') || matrix.task == 'g4os' || matrix.task == 'g4v10' || matrix.task == 'diff' || matrix.task == 'session' || matrix.task == 'reuse' || matrix.task == 'parity' || matrix.task == 'm5diff' || matrix.task == 'lsp' || matrix.task == 'vscode' || matrix.task == 'pr' || matrix.task == 'readonly' || matrix.task == 'public97')
         shell: pwsh
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'

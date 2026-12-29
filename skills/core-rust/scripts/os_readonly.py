@@ -1,4 +1,4 @@
-"""Local v0.8 projection. Only method and symbol are caller-controlled.
+"""Local v0.8 and selected v1.0 library projection. Only method and symbol are caller-controlled.
 
 The host authenticates an immutable editor/CLI publication or a filtered PR
 receipt, independently pins operator policy and supplies the live state twice.
@@ -26,7 +26,19 @@ def valid(ok):
 
 def project(doc, pin, acl, code):
     t, name = pin["target"], pin["symbol"]
-    valid(type(code) is int and code==pin["exit"] and t in TARGETS and acl["target"]==t)
+    modern = pin["rules"] == "v1.0"
+    targets = (*TARGETS, "aarch64-unknown-none-softfloat") if modern else TARGETS
+    valid(type(code) is int and code==pin["exit"] and t in targets and acl["target"]==t)
+    if modern:
+        scope = pin["scope"]
+        selected = scope["selected"]
+        valid(scope["workspace_complete"] is False and selected["kind"] == ["lib"]
+              and type(scope["features"]) is list and type(scope["uncovered"]) is list)
+        valid(scope == acl["scope"] == (doc["scope"] if pin["method"] == "diff"
+                                        else doc["platform"]["scope"]))
+        if pin["method"] == "query":
+            valid(scope == doc["coverage"]["scope"] and name.startswith(selected["package"]+"::"))
+        acl = {k:v for k,v in acl.items() if k != "scope"}
     valid(set(acl)=={"symbols","boundaries","target"} and type(acl["symbols"]) is list
           and type(acl["boundaries"]) is list)
     valid(all(agent.valid(agent.SYMBOL,s) for s in acl["symbols"]) and
@@ -36,7 +48,7 @@ def project(doc, pin, acl, code):
     if pin["method"]=="diff":
         valid(name is None and set(state)=={"base","head"} and
               all(re.fullmatch("[a-f0-9]{40}",s) for s in state.values()))
-        valid(doc["target"]==t and doc["rules"]=="v0.8" and doc["pair"]==state and
+        valid(doc["target"]==t and doc["rules"]==pin["rules"] and doc["pair"]==state and
               doc["includes_uncommitted"] is False and doc["l2_executed"] is False)
         valid(code in range(3) and doc["verdict"]==("NO_REGRESSION","REGRESSION","INCOMPLETE")[code])
         changes=[]
@@ -47,7 +59,7 @@ def project(doc, pin, acl, code):
         return dict(status=doc["verdict"],changes=changes,includes_uncommitted=False)
     valid(pin["method"]=="query" and name in symbols and type(state["epoch"]) is str and state["epoch"])
     valid(all(type(state[k]) is int and state[k]>0 for k in ("version","generation")))
-    valid(doc["schema"]=="core.agent.v3" and doc["command"]=="check" and doc["rules"]=="v0.8"
+    valid(doc["schema"]=="core.agent.v3" and doc["command"]=="check" and doc["rules"]==pin["rules"]
           and doc["platform"]["triple"]==t and doc["l2"]["executed"] is False and
           agent.valid(agent.SNAPSHOT,state["snapshot"]) and doc["snapshot"]==state["snapshot"])
     status=doc["status"]
@@ -73,7 +85,10 @@ def project(doc, pin, acl, code):
 
 def read(method, symbol=None, *, published, current, policy, wire, returncode, rules):
     def empty(why):
-        return dict(schema="core.readonly.v1",rules="v0.8",status=why)
+        result = dict(schema="core.readonly.v1", status=why)
+        if rules in ("v0.8", "v1.0"):
+            result["rules"] = rules
+        return result
 
     def fence():
         live=current()
@@ -93,12 +108,12 @@ def read(method, symbol=None, *, published, current, policy, wire, returncode, r
         if blocked:
             return blocked
         pin=agent.decode(stamp)
-        valid(pin["method"]==method and pin["symbol"]==symbol and pin["rules"]==rules=="v0.8")
+        valid(pin["method"]==method and pin["symbol"]==symbol and pin["rules"]==rules and rules in ("v0.8","v1.0"))
         valid(type(pin["policy_epoch"]) is int and pin["policy_epoch"]>=0)
         for data,key in ((policy,"policy_sha256"),(wire,"receipt_sha256")):
             valid(type(data) is bytes and sha256(data).hexdigest()==pin[key])
         view=project(agent.decode(wire),pin,agent.decode(policy),returncode)
-        return fence() or dict(schema="core.readonly.v1",rules="v0.8",target=pin["target"],
+        return fence() or dict(schema="core.readonly.v1",rules=rules,target=pin["target"],
                                scope="permitted_subset",**view)
     except (AttributeError,KeyError,TypeError,ValueError,IndexError,RuntimeError,OSError,StopIteration):
         return empty("DENIED")

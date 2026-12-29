@@ -151,12 +151,12 @@ def user_grant(shared, root):
         conn.close()
 
 
-def tree(public, root, writable):
+def tree(public, root, writable, edited=()):
     # The only authorized editor writes are recorded changes to lib.rs and
     # build/cache output in the test target. Include empty directories.
     result = {}
     for p in public.rglob("*"):
-        if writable and ((root / "target") in (p, *p.parents) or p == root / "src/lib.rs"):
+        if writable and ((root / "target") in (p, *p.parents) or p in edited):
             continue
         require(not p.is_symlink(), "UNEXPECTED_LINK")
         result[p.relative_to(public)] = (p.stat().st_mtime_ns, sha(p)) if p.is_file() else None
@@ -233,7 +233,11 @@ def exercise(base, bundle, scenario=None):
     installed = ext / (EXT + "-0.8.0")
     for name in ("extension.js", "client.js"):
         require(sha(installed / name) == sha(package.SOURCE / name), "INSTALL_BYTES")
-    if scenario:
+    mixed = getattr(scenario, "mixed", False)
+    if mixed:
+        fixtures = scenario.fixtures()
+        TARGETS = fixtures["targets"]
+    elif scenario:
         from g4.source import BASE, GUARD, TARGETS, SOURCES, sha as hash_bytes
         expected = {t: {k: dict(status=d["status"], snapshot=d["snapshot"], input=hash_bytes(SOURCES[k].encode()))
                         for (tr,k),d in scenario.docs.items() if tr==t and k in ("saved","removed")} for t in TARGETS}
@@ -251,7 +255,11 @@ def exercise(base, bundle, scenario=None):
     else:
         public = base / "public"
         root = stage(public, "starter").resolve()
-    src = root / "src/lib.rs"
+    src = scenario.src if mixed else root / "src/lib.rs"
+    edited = [src]
+    if mixed:
+        edited.append(root / "other/src/lib.rs")
+        other = edited[-1].read_bytes()
     src.write_bytes((fixtures["good"] + "\n").encode())
     settings = {
         "security.workspace.trust.enabled": True, "security.workspace.trust.startupPrompt": "never",
@@ -273,6 +281,8 @@ def exercise(base, bundle, scenario=None):
     phases = ["restricted", "edit", "incompatible", "disabled", "removed"]
     if scenario:
         settings.update({"coreS.bareTarget": next(iter(TARGETS)), "coreS.displayBoundaries": True})
+        if mixed:
+            settings.update({"coreS.rules":"v1.0", "coreS.libraryPackage":"logic", "coreS.features":"proof"})
         phases.insert(2, "mismatch")
     for phase in phases:
         print("G4 phase", phase, flush=True)
@@ -288,7 +298,7 @@ def exercise(base, bundle, scenario=None):
         settings["coreS.executable"] = str(cli if writable or phase == "mismatch" else canary)
         (user / "settings.json").write_text(json.dumps(settings), encoding="utf8")
         (ctl / "input.json").write_text(json.dumps(dict(fixtures, phase=phase, root=str(root))), encoding="utf8")
-        before = tree(public, root, writable)
+        before = tree(public, root, writable, edited)
         extra = ["--disable-extension", EXT] if phase == "disabled" else []
         with (ctl / (phase + ".log")).open("xb") as log:
             started = time.time_ns()
@@ -328,8 +338,10 @@ def exercise(base, bundle, scenario=None):
             report["phases"].append(receipt)
         require(rc == 0, "EDITOR_EXIT")
         report["exits"].append(dict(phase=phase, exit=rc, **tracker.verify(pids)))
-        require(tree(public, root, writable) == before, "UNAUTHORIZED_WRITE_" + phase)
+        require(tree(public, root, writable, edited) == before, "UNAUTHORIZED_WRITE_" + phase)
         if writable:
+            if mixed:
+                require(edited[-1].read_bytes() == other, "OTHER_RESTORE")
             require(src.read_bytes() == fixtures["good"].encode(), "RESTORE")
         if phase == "mismatch":
             scenario.sdk.write_bytes(sdk)

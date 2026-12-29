@@ -1,0 +1,33 @@
+{
+  "features": [
+    "proof"
+  ],
+  "inputs": {
+    "bounds": "9b07b87f45ccbb056541526b2c5c59cddd0f072b7f613774c32338df72c5de84",
+    "saved": "03447346558a4982c5213574b48f1b8195725af437eedb95a586713455efe732"
+  },
+  "lib": true,
+  "observations": [
+    "cold",
+    "warm-edit",
+    "build",
+    "configuration"
+  ],
+  "package": "logic",
+  "rules": "v1.0",
+  "samples": 9,
+  "selection": "d5e2da484f446c00d963f0e063d58192425210e7d27f355b470a3ce7474063d7",
+  "statistics": [
+    "count",
+    "p50",
+    "p95",
+    "max",
+    "errors"
+  ],
+  "targets": [
+    "aarch64-unknown-none",
+    "aarch64-unknown-none-softfloat",
+    "x86_64-unknown-none"
+  ],
+  "threshold": null
+}
