@@ -17,7 +17,7 @@ PIN = "f3976f3f13717604f9cc12715bae8af123c7bb19"
 MANIFEST = "examples/event-board/Cargo.toml"
 CHANGE = (DOC/"event-board-tool.lock.json").read_bytes()
 REPAIR = json.loads(CHANGE)
-TOOL_LOCK_SHA = "f6b57a05d06db0a532118a91b6fa6b30bb9f5c5630ec926d1ad05c313268c368"
+TOOL_LOCK_SHA = "9df43f5580b2629c0b0472c78cd15278a0746d925c2450ec047aad8385e46c30"
 
 
 def emit(test, **data):
