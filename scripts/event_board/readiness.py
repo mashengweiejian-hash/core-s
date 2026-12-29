@@ -38,7 +38,7 @@ def inspect(lock, emit):
     paths = ("scripts/rc_guard/control.py", "scripts/rc_guard/watch.py", "scripts/rc_guard/check.py",
              "scripts/m2_measure.py", "scripts/m2_bench.py", "scripts/published.py", "scripts/cost_inputs.py",
              "scripts/event_board/readiness.py", "docs/v1.0/GATES.md", "docs/v1.0/PLAN.md")
-    recipe = dict(inputs=spec, workload=pins, published=SUMS, tools=HOSTS, rules=RULE,
+    recipe = dict(tool_registration=sha((DOC/"event-board-tool.lock.json").read_bytes()), inputs=spec, workload=pins, published=SUMS, tools=HOSTS, rules=RULE,
                   scripts={p:sha((ROOT/p).read_bytes()) for p in paths})
     # Schema-only probe. Never issue real admission or persist a launch marker.
     hosts = {h:dict.fromkeys(HOST_FIELDS, "a"*64) for h in HOSTS}

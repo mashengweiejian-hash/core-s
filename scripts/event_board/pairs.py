@@ -76,8 +76,10 @@ def check(q):
                 minimal = project(d, set())
                 losses = [(r["before"]["symbol"], x) for r in d["records"] if r["before"] for x in r["regressions"]]
                 emit("pair", target=t, labels=[a, b], exit=d["exit_code"], losses=losses,
-                     minimal=list(minimal), l2=False, uncommitted=False, receipt=sha(encode(d)))
+                     minimal=list(minimal), incomplete=d["incomplete"], graph=d["graph_complete"], l2=False, uncommitted=False, receipt=sha(encode(d)))
                 assert minimal == {"verdict": VERDICTS[rc]}
+                if rc == 0:
+                    assert d["graph_complete"] and not d["incomplete"] and not losses
                 if reason:
                     assert (PREFIX+name, reason) in losses
                 if b == "locked":

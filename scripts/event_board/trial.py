@@ -15,6 +15,9 @@ from oracle import reference
 LOCK = json.loads((DOC/"event-board.lock.json").read_bytes())
 PIN = "f3976f3f13717604f9cc12715bae8af123c7bb19"
 MANIFEST = "examples/event-board/Cargo.toml"
+CHANGE = (DOC/"event-board-tool.lock.json").read_bytes()
+REPAIR = json.loads(CHANGE)
+TOOL_LOCK_SHA = "fda4897cd0ba8b544a5b08e649227541321236d046191c94c4b96072e1df65f9"
 
 
 def emit(test, **data):
@@ -32,13 +35,28 @@ def preflight():
     assert list(SOURCES) == LOCK["order"] and COLS == LOCK["fields"] and not LOCK["host_exceptions"]
     assert SDK == LOCK["sdk"] and TARGETS == LOCK["targets"]
     tool = {p: git("rev-parse", "HEAD:"+p) for p in LOCK["tools"]}
-    assert tool == LOCK["tools"] and sha(encode(tool)) == LOCK["tool"]
+    assert sha(CHANGE) == TOOL_LOCK_SHA and REPAIR["original"] == PIN
+    assert sha((DOC/"event-board.lock.json").read_bytes()) == REPAIR["source_lock"]
+    assert {p:git("rev-parse", PIN+":"+p) for p in tool} == LOCK["tools"]
+    assert sha(encode(LOCK["tools"])) == LOCK["tool"] == REPAIR["original_tool"]
+    assert git("merge-base", REPAIR["revision"], "HEAD") == REPAIR["revision"]
+    assert {p:git("rev-parse", REPAIR["revision"]+":"+p) for p in tool} == tool
+    assert tool == REPAIR["tools"] and sha(encode(tool)) == REPAIR["tool"]
+    assert all(LOCK[k] == REPAIR[k] for k in ("fields", "rows", "roots"))
+    assert all(git("rev-parse", "HEAD:crates/"+k) == v for k,v in SDK.items())
     assert not git("diff", "--name-only", "HEAD", "--", *tool)
     files = tuple((DOC/("capabilities."+e)).read_bytes() for e in ("json", "md"))
     assert files == reference(LOCK["tool"])
     assert list(map(sha, files)) == [LOCK["json"], LOCK["markdown"]]
     emit("lock", revision=PIN, rows=LOCK["rows"], roots=LOCK["roots"], digests=list(map(sha, files)))
-    return files
+    # The original recipe is immutable. The supplement is restricted to
+    # the executable source identity, and cannot supply any verdicts.
+    bound = reference(REPAIR["tool"])
+    assert list(map(sha, bound)) == [REPAIR["json"], REPAIR["markdown"]]
+    assert [dict(r, tool=REPAIR["tool"]) for r in json.loads(files[0])] == json.loads(bound[0])
+    emit("tool", revision=REPAIR["revision"], tool=REPAIR["tool"], previous=LOCK["tool"],
+         registration=TOOL_LOCK_SHA, digests=list(map(sha, bound)))
+    return bound
 
 
 def project(q, d, case, t):
@@ -91,7 +109,7 @@ def project(q, d, case, t):
                 locations[name].update(file=Path(span["file"]).as_posix(), site=[lo, hi], path=issue["path"])
         rows.append(dict(id=f"{TARGETS[t]}.{case}.{name}", rules=d["rules"], target=p["triple"],
                          package=selected["package"], library=selected["name"], feature=feature,
-                         input=key, tool=LOCK["tool"], grade=grade, boundary=ids, diagnostic=diag,
+                         input=key, tool=REPAIR["tool"], grade=grade, boundary=ids, diagnostic=diag,
                          exit=d["strict_exit_code"], coverage=why, omitted=outside+":"+omitted[0]["reason"]))
     return rows, locations
 
@@ -195,8 +213,13 @@ class Board(Trial):
                     emit("mismatch", row=row["id"], fields=[k for k in ref if ref[k] != row[k]], actual=row)
                     break
             raise AssertionError("MATRIX")
+        # Compare the exact original serialization as an additional check,
+        # after full new-identity comparison, never instead of that check.
+        assert all(r["tool"] == REPAIR["tool"] for r in rows)
+        original = matrix([dict(r, tool=LOCK["tool"]) for r in rows])
+        assert original == tuple((DOC/("capabilities."+ext)).read_bytes() for ext in ("json","md"))
         assert sha(self.cli.read_bytes()) == self.tool
-        emit("matrix", iteration=n, rows=len(rows), digests=list(map(sha, got)))
+        emit("matrix", iteration=n, rows=len(rows), digests=list(map(sha, got)), original=list(map(sha, original)))
         return got
 
     def fixtures(self):
