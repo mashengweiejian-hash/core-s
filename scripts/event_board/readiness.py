@@ -1,7 +1,8 @@
 """Read-only RC input checks. Never create a run directory or launch a batch."""
 import json
 import re
-from board import DOC, ROOT, TARGETS, SDK, encode, sha
+from board import DOC, ROOT, TARGETS, encode, sha
+from trial import REPAIR
 from m2_measure import RULE, SELECT, preflight
 from published import HOSTS, SUMS
 
@@ -19,7 +20,7 @@ def joint(manifest, recipe):
     for host, pins in manifest["hosts"].items():
         assert set(pins) == HOST_FIELDS
         assert pins["published"] == HOSTS[host][1] != pins["candidate"]
-        assert pins["sdk"] == sha(encode(SDK)) and set(pins["components"]) == set(TARGETS)
+        assert pins["sdk"] == sha(encode(REPAIR["sdk"])) and set(pins["components"]) == set(TARGETS)
         assert all(re.fullmatch("[a-f0-9]{64}", digest) for digest in
                    [*pins["components"].values(), *(pins[k] for k in HOST_FIELDS-{"components"})])
     assert len({p["vsix"] for p in manifest["hosts"].values()}) == 1
@@ -37,13 +38,13 @@ def inspect(lock, emit):
     pins = preflight()
     paths = ("scripts/rc_guard/control.py", "scripts/rc_guard/watch.py", "scripts/rc_guard/check.py",
              "scripts/m2_measure.py", "scripts/m2_bench.py", "scripts/published.py", "scripts/cost_inputs.py",
-             "scripts/event_board/readiness.py", "docs/v1.0/GATES.md", "docs/v1.0/PLAN.md")
+             "scripts/event_board/readiness.py", "scripts/event_board/registration.py", "docs/v1.0/GATES.md", "docs/v1.0/PLAN.md")
     recipe = dict(tool_registration=sha((DOC/"event-board-tool.lock.json").read_bytes()), inputs=spec, workload=pins, published=SUMS, tools=HOSTS, rules=RULE,
                   scripts={p:sha((ROOT/p).read_bytes()) for p in paths})
     # Schema-only probe. Never issue real admission or persist a launch marker.
     hosts = {h:dict.fromkeys(HOST_FIELDS, "a"*64) for h in HOSTS}
     for h, p in hosts.items():
-        p.update(components=dict.fromkeys(TARGETS, "b"*64), published=HOSTS[h][1], sdk=sha(encode(SDK)))
+        p.update(components=dict.fromkeys(TARGETS, "b"*64), published=HOSTS[h][1], sdk=sha(encode(REPAIR["sdk"])))
     probe = dict(batch="synthetic", commit="c"*40, tree="d"*40, recipe=sha(encode(recipe)),
                  stages=STAGES, hosts=hosts)
     joint(probe, recipe)

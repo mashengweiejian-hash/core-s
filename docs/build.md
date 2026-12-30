@@ -13,8 +13,8 @@ cargo test --locked -p core-engine --test contracts
 - [唯一清单](../crates/core-engine/tests/fixtures/manifest.json)记录单元、依赖、宏、特性、规则与案例 ID。每个 ID 对应一份 `input.rs` 和一份独立审阅的 `expected.json`。先确定预期，再测试。每条规则核对根、状态、退出码、诊断总数、码、原因及有序路径前缀。测试还在临时副本检验重复 ID、漏预期和错诊断必失败。
 - [Rust 测试入口](../crates/core-engine/tests/contracts.rs)将实际结果写到 `target/capabilities/`。在 [v0.6 矩阵](v0.6/capabilities.md)和 [JSON](v0.6/capabilities.json) 中，127 个独立案例产生 199 条判定。v0.6 的 127 项含 47 个 PASS、49 个 REJECT 和 31 个 UNKNOWN。其余 72 项与[旧矩阵](v0.5/capabilities.md)中的 v0.4 和 v0.5 判定一致。矩阵只覆盖引擎 L1。
 - 新增案例先登记 ID、源码、期望和依据，再审阅实际矩阵。执行 `python3 -Bu scripts/fast_ci.py contracts` 可将两次生成的四份文件逐字节互比，并对照检入版本。保留旧规则预期，禁止从输出改写预期。
-- 默认规则为 `v0.8`。不同版本隔离快照、证明、审批和反例。只验证某条规则的开发入口不代表已完成历史回归。
-- [v0.8.0 发行说明](v0.8/RELEASE.md)记录 RC #2 验收、双目标库级 L1 与规则迁移。
+- 默认规则为 `v1.0`。请用 `--rules v0.8` 检查上一代兼容性。两代的快照、证明、审批和反例分开核验。
+- [1.0.0 发行说明](v1.0/RELEASE.md)记录三端签收、三目标库级 L1 与规则迁移。
 - [v0.7.0 发行依据](v0.7/RC.md)记录 v0.7 RC #5 同批三端结果及历史分担。该历史版本的 CLI 与 VSIX 使用 0.7.0，规则默认为 v0.6。
 - [v0.6 联合签收报告](v0.6/RC.md)记录同一候选在各宿主的结果。[候选复现指南](https://github.com/mashengweiejian-hash/core-s/blob/5041e354ed8892ce7279e23eb0e04e2fc6ad3803/docs/v0.6/REPRODUCE.md)中的成本和历史核验使用产品提交 `5041e35`。该候选的包版本仍为 0.5.0、默认规则仍为 v0.5，执行时显式选择 v0.6。请使用对应的原始检出和工具身份。
 
@@ -74,6 +74,6 @@ python3 -B scripts/package_check.py
 
 ## 升级和回退
 
-在业务工程中同时更新 CLI 和 `core-contracts`，核实 `cargo tree --locked` 选中的 `core-spec`。重新生成并审查锁文件，先做一次 `cargo core check --cold --json`，再执行常规检查、重放和全量行为验证。旧编号只在绑定相容时重用。回退时恢复原工具、SDK、源码与锁文件，重新认证。默认规则为 `v0.8`。`--rules v0.1`、`--rules v0.2`、`--rules v0.3`、`--rules v0.4`、`--rules v0.5` 和 `--rules v0.6` 只选择检查规则，无法回退 SDK 或工具版本。
+在项目中同时更新 CLI 和 `core-contracts`，核实 `cargo tree --locked` 选中的 `core-spec`。审查新锁文件后执行 `cargo core check --cold --json`，再执行常规检查、重放和行为验证。回退时恢复原工具、SDK、源码与锁文件，重新认证。旧收据按[迁移说明](v1.0/MIGRATION.md)离线回放。
 
 五个包保留 `publish = false`，本地开发使用 Cargo 的[路径和版本双重声明](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#multiple-locations)。实际公开前应核对包名归属、许可主体、平台结果与仓库链接。若 Cargo 版本或清单变更导致规范化打包摘要改变，应复核差异并更新[受信配对](../crates/cargo-core/src/trust.rs)，再次跑全套测试。不要从待检工程自动学习新的信任值。

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import tarfile
 import tomllib
 import urllib.request
@@ -21,6 +22,10 @@ HOSTS = {
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def sdk_08(raw: bytes) -> bytes:
+    return re.sub(rb'(\bversion\s*=\s*"=?)1\.0\.0"', rb'\g<1>0.8.0"', raw)
 
 
 def fetch(name, expected):
@@ -62,7 +67,8 @@ def published(folder):
             for name in ("Cargo.toml", "src/lib.rs"):
                 key = "crates/" + crate + "/" + name
                 raw = z.extractfile("core-s-0.8.0/" + key).read()
-                assert raw == (ROOT / key).read_bytes(), key
+                local = (ROOT / key).read_bytes()
+                assert raw == (sdk_08(local) if name == "Cargo.toml" else local), key
                 sdk[key] = digest(raw)
     dest = folder / "official-0.8.0"
     dest.mkdir()

@@ -61,7 +61,9 @@ pub(crate) fn entry(mut args: Vec<String>) -> ExitCode {
         ..Session::default()
     };
     if editor {
-        if !env::current_dir().is_ok_and(|root| super::lsp::allowed(&root, rules == Rules::V10)) {
+        if !env::current_dir()
+            .is_ok_and(|root| super::lsp::allowed(&root, Some(rules.name()), receipts))
+        {
             return ExitCode::from(2);
         }
         job.report.diagnostic_index = Some(Value::Null);
@@ -130,18 +132,20 @@ pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
     if !inputs::same_image() || !inputs::root_ok(root) {
         return Err(STALE);
     }
+    let rules = scope["rules"].as_str().ok_or(FAILED)?;
+    let receipts = super::receipts(scope);
     let mut cmd = Command::new(env::current_exe().map_err(|_| FAILED)?);
     cmd.arg("__session_check")
-        .arg(scope["rules"].as_str().ok_or(FAILED)?)
+        .arg(rules)
         .current_dir(root)
         .env("CARGO_TARGET_DIR", root.join("target"));
     if scope["editor"] == true {
-        if !super::lsp::allowed(root, scope["rules"] == "v1.0") {
+        if !super::lsp::allowed(root, Some(rules), receipts) {
             return Err(STALE);
         }
         cmd.arg("--editor").env("CARGO_NET_OFFLINE", "true");
     }
-    if super::receipts(scope) {
+    if receipts {
         cmd.arg("--receipts");
     }
     if let Some(t) = scope.get("target") {
@@ -165,7 +169,7 @@ pub fn run(scope: &Value, prior: &Value, stop: &AtomicBool) -> Reply {
     let report = &doc["report"];
     let code = doc["code"].as_u64().ok_or(FAILED)?;
     if report["schema"]
-        != (if super::receipts(scope) {
+        != (if receipts {
             "core.agent.v3"
         } else {
             "core.agent.v1"

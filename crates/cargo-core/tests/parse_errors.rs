@@ -46,7 +46,7 @@ fn runtime_errors_keep_the_selected_response_shape() {
         &["--json", "--manifest-path", "absent/Cargo.toml"],
         "CARGO_METADATA_OR_LOCK",
     );
-    assert_eq!(implicit["rules"], "v0.8");
+    assert_eq!(implicit["rules"], "v1.0");
     for rule in ["v0.8", "v1.0"] {
         let body = check_error(
             &[

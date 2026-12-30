@@ -240,7 +240,7 @@ class Client:
         result = self.call("open", params)
         key = result["scope"]["workspace"]
         expected = dict(params, epoch=self.epoch, workspace=key, policy="local", build="workspace",
-                        rules=rules or "v0.8", generation=0, documents={})
+                        rules=rules or "v1.0", generation=0, documents={})
         if (result["status"] != "STALE" or encode(result["scope"]) != encode(expected)
                 or key in self.workspaces):
             raise ValueError("workspace identity mismatch")

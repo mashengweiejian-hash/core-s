@@ -356,7 +356,7 @@ class Gate:
         for old,(rule,target) in permutations(ids,2):
             t.stale(target, snapshots[old], rule, "meter::probe")
         t.request(SOFT, rule="v0.8", rc=2)
-        assert t.request(ARM, rule=None)["snapshot"] == snapshots["v0.8", ARM]
+        assert t.request(ARM, rule=None)["snapshot"] == snapshots[RULE, ARM]
         self.call(target="custom.json", rc=2)
         self.call("check", "--release", rc=2)
         for rule in ["v0.7","v0.9"]:

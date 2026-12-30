@@ -1,18 +1,18 @@
 # Core S
 
-[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v0.8.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.8.0)
+[English](README.md) · **简体中文** · [GitHub 仓库](https://github.com/mashengweiejian-hash/core-s) · [稳定版 v1.0.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v1.0.0)
 
 Core S 是用于审查 Rust 契约变化的 Cargo 子命令。它沿控制流检查已标注入口，在超出支持范围时明确指出证据缺口。
 
 ## 在编辑器里检查契约
 
-本分支默认使用 `v0.8`，以 `--rules v1.0` 显式启用新规则。见[接口冻结与迁移](docs/v1.0/CONTRACT.md)。
+从 [Core S 1.0.0](docs/v1.0/RELEASE.md) 起，默认规则为 `v1.0`。需要复核上一代结果时，显式指定 `--rules v0.8`。见[接口与迁移](docs/v1.0/CONTRACT.md)。
 
-- 在 `aarch64-unknown-none` 和 `x86_64-unknown-none` 上检查纯 `core` 与受限 `core + alloc` 的裸机库。L1 只覆盖声明契约的库级入口，不保证整机启动、链接、多核或硬件正确性。
-- 定长数组、RingBuffer 字段和只读遍历使固定内核样例在各目标的静态可裁决率达到 **32/40（80%）**，其中 27 项证明、5 项拒绝、8 项未知。另见 [80 项 OS 矩阵](docs/v0.8/capabilities.md)。
+- 在 `aarch64-unknown-none`、`aarch64-unknown-none-softfloat` 或 `x86_64-unknown-none` 上检查纯 `core` 或受限 `core + alloc` 库。混合工作区用 `--target <triple> -p <package> --lib` 选库。L1 只覆盖所选库的契约根，不证明启动、链接、多核或硬件正确性。
+- 可在固有方法和关联函数上声明契约，检查定长数组、字节序转换、切片拷贝和有界索引写入。参见[混合工作区示例](examples/event-board/)。
 - CLI、diff、serve、LSP 全程区分 V/T/U/F。仓外受审的单态 `SpinLockGuard` 与 `IrqGuard` 边界记为 T，独立证明率只计 V。可比 PR 的 V → T 退化会阻断。
 
-- 安装 [`core-s-0.8.0.vsix`](editors/vscode/README.md)，在**用户设置**中把 `coreS.executable` 指向工作区外可信的 `cargo-core` 0.8.0 绝对路径。受限模式不启动工具。授信后，保存本地项目即可检查，继续编辑会立即撤下旧结论。
+- 安装 [`core-s-1.0.0.vsix`](editors/vscode/README.md)，在**用户设置**中把 `coreS.executable` 指向工作区外可信的 `cargo-core` 1.0.0 绝对路径。受限模式不启动工具。授信后，保存本地项目即可检查，继续编辑会立即撤下旧结论。
 - 从受检入口沿违规路径跳到出错操作，再反查受影响的调用方。[语言服务](docs/v0.7/LSP.md) `cargo core lsp` 与[持久化工作区服务](docs/v0.7/SESSION.md) `cargo core serve --stdio` 共用验证逻辑。[复用机制](docs/v0.7/REUSE.md)减少重复探测和 Windows 包装器读写，同时保留完整的 `cargo check`。
 - 用 [PR 门禁](docs/v0.7/PR_GATE.md)比较已提交的修订。[本地 AI 只读接口](docs/v0.7/READONLY.md)只展示已有收据中的授权结果，不构建、不改文件、不调用模型。
 
@@ -43,7 +43,7 @@ meter::write_page → meter::write_page  [verified → verified]
 cargo test --locked -p core-engine --test contracts
 ```
 
-冻结的 [v0.8 能力矩阵](docs/v0.8/capabilities.md) 含 80 行。历史矩阵仅供查阅。
+[v1.0 矩阵](docs/v1.0/capabilities.md)有 162 行，[v0.8 矩阵](docs/v0.8/capabilities.md)有 80 行。v0.8 的独立 40 根基线保持 27 V、5 F、8 U，共 32/40 可裁决。
 
 ### 删除容量检查，谁会受影响？
 
@@ -51,15 +51,15 @@ cargo test --locked -p core-engine --test contracts
 
 - v0.6 还分析带字段枚举、移动、隐式析构、部分闭包和惰性迭代器。受支持的浮点分析只判断分配和恐慌效应，不保证数值精度。
 - [8 个公开库的 97 个入口](docs/v0.6/tables/m5-roots.csv)中，扩展组原有 92 个未知入口。新增 34 个证明和 6 个确认违规，净解决 **40/92（43.478%）**。排除两项依赖内部字段不一致的反例后为 **38/92（41.304%）**。这些比例仅描述固定样本。
-- [RC #2](docs/v0.8/RELEASE.md) 同批通过 Linux、Windows 和 Apple Silicon macOS 验收。Linux 完整核对 3,048 项历史，macOS 抽检 24 项，各另验 21 个反例及 3 条绑定。共享 Windows 的 `reuse-concrete` P95 为 839.371 ms，共享宿主硬线全过。一次 GitHub 元数据读取异常约 5.7 秒后恢复。
-- CLI、源码与 VSIX 通过 GitHub Releases 分发，五包保持 `publish = false`，不上传 crates.io。
+- [发行验收](docs/v1.0/RELEASE.md)在同一产品提交上按端独立完成。Linux 取 RC #4，macOS 取 RC #5，Windows 取 RC #6。
+- GitHub Releases 提供 CLI、源码与 VSIX。16 个第一方包均保持 `publish = false`，未上传 crates.io。
 
 ## 3 分钟上手
 
 运行检查需要稳定版 Rust、Cargo 和原生链接器，示例使用 Python 3.11+。**Linux x86_64 GNU、Windows x86_64 MSVC 和 Apple Silicon macOS** 均可安装预编译 CLI。进入标签检出目录后，已安装 cargo-binstall 的用户只需执行最后一行。
 
 ```sh
-git clone --branch v0.8.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v1.0.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
 ```
@@ -92,7 +92,7 @@ cargo core verify meter::spend --seed 7 --json
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.8.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=1.0.0" }
 ```
 
 ```rust

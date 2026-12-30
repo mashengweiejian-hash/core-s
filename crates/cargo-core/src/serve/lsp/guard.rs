@@ -8,7 +8,8 @@ fn absent(p: &Path) -> bool {
     matches!(p.symlink_metadata(),Err(e) if e.kind()==io::ErrorKind::NotFound)
 }
 
-pub(in crate::serve) fn allowed(root: &Path, declared: bool) -> bool {
+pub(in crate::serve) fn allowed(root: &Path, rules: Option<&str>, receipts: bool) -> bool {
+    let declared = receipts && rules == Some("v1.0");
     if !location::safe(root) || !inputs::root_ok(root) {
         return false;
     }

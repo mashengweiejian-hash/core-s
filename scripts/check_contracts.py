@@ -41,10 +41,11 @@ def main():
         assert not fenced
     values = json.loads((ROOT / "editors/vscode/package.json").read_bytes())
     choice = values["contributes"]["configuration"]["properties"]["coreS.rules"]
-    assert choice["enum"] == ["v0.8", "v1.0"] and choice["default"] == "v0.8"
+    assert choice["enum"] == ["v0.8", "v1.0"] and choice["default"] == "v1.0"
+    assert values["version"] == "1.0.0"
     for path in (ROOT / "crates").glob("*/Cargo.toml"):
         pkg = tomllib.loads(path.read_text(encoding="utf-8"))["package"]
-        assert pkg["version"] == "0.8.0" and pkg["publish"] is False
+        assert pkg["version"] == "1.0.0" and pkg["publish"] is False
     for path in (ROOT / ".github/workflows").glob("*.yml"):
         for rel in re.findall(r"\bscripts/[A-Za-z_0-9/.-]+\.py\b", path.read_text(encoding="utf-8")):
             assert (ROOT / rel).is_file(), rel

@@ -24,6 +24,7 @@ import baseline as m0
 from v05 import public as pkg
 from v05.public import require, sha
 from check_diff import assert_unchanged, files
+from published import sdk_08
 
 RULE = "v0.8"
 SCHEMA = "core.agent.v3"
@@ -60,21 +61,23 @@ def archives(directories, projects):
     raise ValueError("missing or mismatched pinned archives: " + ", ".join(sorted(pending)))
 
 
-def addition(policy):
+def addition(policy, archived=False):
     value = policy["addition"]
     require(value.count('version = "=0.5.0"') == 1, "SDK addition drift")
-    return value.replace('version = "=0.5.0"', 'version = "=0.8.0"')
+    version = "0.8.0" if archived else "1.0.0"
+    return value.replace('version = "=0.5.0"', f'version = "={version}"')
 
 
-def original_lock(path):
+def original_lock(path, archived=False):
     import hashlib
-    canonical, n = re.subn(rb'(name = "core-(?:spec|contracts)"\nversion = ")0\.8\.0"',
+    version = b"0.8.0" if archived else b"1.0.0"
+    canonical, n = re.subn(rb'(name = "core-(?:spec|contracts)"\nversion = ")' + re.escape(version) + b'"',
                            rb'\g<1>0.5.0"', path.read_bytes())
     require(n == 2, "SDK closure changed")
     return hashlib.sha256(canonical).hexdigest()
 
 
-def project(base, env, folder, archive, name, meta, policy):
+def project(base, env, folder, archive, name, meta, policy, archived=False):
     import shutil
     app = m0.unpack(archive, name, meta["archive"], base)
     folder.mkdir()
@@ -92,9 +95,9 @@ def project(base, env, folder, archive, name, meta, policy):
     require(m0.inputs(app) == before, "native input drift")
     marked = base / ("marked-" + name)
     shutil.copytree(app, marked)
-    m0.patch(marked, before, addition(policy), roots)
+    m0.patch(marked, before, addition(policy, archived), roots)
     m0.execute(generate, marked, env, folder / "annotated-lock")
-    require(original_lock(marked / "Cargo.lock") == meta["marked_lock"], "SDK lock mismatch")
+    require(original_lock(marked / "Cargo.lock", archived) == meta["marked_lock"], "SDK lock mismatch")
     annotated = m0.inputs(marked)
     require(m0.native(marked, env, folder, "marked", meta) == tests, "native count drift")
     require(m0.inputs(marked) == annotated, "annotated inputs changed")
@@ -111,8 +114,7 @@ def evidence(app, env, folder, roots, policy):
     return row
 
 
-def frozen_sdk(base):
-    """Check old input hashes without writing historical manifests."""
+def frozen_sdk(base, archived=False):
     import hashlib
     for name, digest in {
         "core-spec": "7f058d2995fec77e742cabb19f4499b5176dc6782ec4f77ce2bf15dd8af65004",
@@ -121,14 +123,16 @@ def frozen_sdk(base):
         key = Path("crates") / name / "Cargo.toml"
         raw = (base / key).read_bytes()
         require(raw == (pkg.ROOT / key).read_bytes() and
-                hashlib.sha256(raw.replace(b'0.8.0"', b'0.5.0"')).hexdigest() == digest, name)
+                hashlib.sha256(raw.replace(b'1.0.0"', b'0.5.0"')).hexdigest() == digest, name)
+        if archived:
+            (base / key).write_bytes(sdk_08(raw))
     raw = (pkg.HERE / "pkg-config.patch").read_bytes()
     require(hashlib.sha256(raw.replace(b'0.8.0"', b'0.5.0"')).hexdigest() ==
             "09ed056a7463c5646e1ce738310d9ab8c483c44716bb67cd4052a6d25196ba3c", "patch drift")
-    (base / "pkg-config.patch").write_bytes(raw)
+    (base / "pkg-config.patch").write_bytes(raw if archived else raw.replace(b'0.8.0"', b'1.0.0"'))
 
 
-def package(base, env, folder, archive):
+def package(base, env, folder, archive, archived=False):
     """Apply the existing public four-root patch against the current SDK."""
     folder.mkdir()
     app = pkg.unpack(archive, pkg.ARCHIVE, pkg.SHA, base)
@@ -148,6 +152,8 @@ def package(base, env, folder, archive):
             == {source, Path("Cargo.toml"), Path("Cargo.lock")}
             and marked[source].count(pkg.ATTR) == 4
             and marked[source].replace(pkg.ATTR, b"") == before[source], "pkg-config source drift")
+    version = b"0.8.0" if archived else b"1.0.0"
+    require(b'version = "=' + version + b'"' in marked[Path("Cargo.toml")], "pkg-config SDK")
     require(m0.native(app, env, folder, "marked", meta) == tests and m0.inputs(app) == marked,
             "pkg-config annotated tests")
     return app, {"pkg_config::" + s for s in names}, tests, marked

@@ -1,5 +1,10 @@
 # Changelog · 变更记录
 
+## 1.0.0
+
+- [Release notes](docs/v1.0/RELEASE.md). The default rules are v1.0. Use `--rules v0.8` for compatibility and the archived v0.8.0 CLI for older receipts.
+- [发行说明](docs/v1.0/RELEASE.md)。支持三种裸机目标、混合工作区定向选库、固有方法契约和定长数组处理。参数错误不再回填默认规则。
+
 ## 0.8.0
 
 ### English

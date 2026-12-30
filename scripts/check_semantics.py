@@ -18,6 +18,7 @@ from check_guards import GuardTrial, GRADES, V, T, F, U, SPECS, SCHEMA, counts, 
 
 TARGETS = dict(arm=ARM, soft="aarch64-unknown-none-softfloat", x86=X86)
 from published import published
+from check_sdk import archived_sdk
 
 
 def diagnostics(rows):
@@ -84,8 +85,10 @@ class Gate:
             self.total["compiled"] += 1
         _, d = read(t.cli, "v1.0")
         if self.old:
-            now = facts(*read(t.cli, "v0.8"))
-            prior = facts(*read(self.old, "v0.8"))
+            with archived_sdk(t.app):
+                now = facts(*read(t.cli, "v0.8"))
+                prior = facts(*read(self.old, "v0.8"))
+                manifest = sha(t.manifest)
             fields = ("exit", "rules", "status", "coverage", "roots", "diagnostics", "warnings_by_package")
             # Retain order and multiplicity, including all paths and byte spans.
             if now != prior:
@@ -95,7 +98,7 @@ class Gate:
                             {k: len(v) for k, v in result[-1].items()})
                 raise AssertionError(("frozen drift", label, changed, reasons(now), reasons(prior)))
             evidence = json.dumps(prior, sort_keys=True, separators=(",", ":")).encode()
-            self.emit("frozen", label=label, source=sha(t.src), manifest=sha(t.manifest),
+            self.emit("frozen", label=label, source=sha(t.src), manifest=manifest,
                       fields=fields, status=prior[2], warnings={k: len(v) for k, v in prior[-1].items()},
                       digest=hashlib.sha256(evidence).hexdigest())
             self.total["compared"] += 1

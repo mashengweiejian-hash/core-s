@@ -67,26 +67,26 @@ function remove(dir) {
     try { fs.rmdirSync(dir); } catch { /* no workspace cleanup */ }
 }
 
-function compatible(reply, target, library) {
+function compatible(reply, { rules, target, library }) {
     const info = reply?.serverInfo;
     const caps = reply?.capabilities;
     const sync = caps?.textDocumentSync;
     const folders = caps?.workspace?.workspaceFolders;
     const core = caps?.experimental?.core;
-    return info?.name === 'Core S' && info.version === '0.8.0' &&
+    return info?.name === 'Core S' && info.version === '1.0.0' &&
         caps?.positionEncoding === 'utf-16' && caps.hoverProvider === true &&
         sync?.change === 1 && sync.openClose === true && sync.save?.includeText === true &&
         folders?.supported === true && folders.changeNotifications === true &&
         core?.revision === true && core.trust === 'core/requestTrust' && core.status === 'core/status' &&
         core.witness === 'core/witness' && core.impact === 'core/impact' &&
-        (!target || (core.receipts === 'core.agent.v3' && Array.isArray(core.rules) &&
-            core.rules.includes(library ? 'v1.0' : 'v0.8') && (!library || core.library === true) && Array.isArray(core.targets) && core.targets.includes(target)));
+        Array.isArray(core.rules) && core.rules.includes(rules) &&
+        (!target || (core.receipts === 'core.agent.v3' && (!library || core.library === true) &&
+            Array.isArray(core.targets) && core.targets.includes(target)));
 }
 
 class Client {
-    constructor(executable, roots, onMessage, onExit, target, library) {
-        this.library = library;
-        this.target = target;
+    constructor(executable, roots, onMessage, onExit, choice) {
+        this.choice = choice;
         this.executable = executable;
         this.roots = roots.map(({ uri, name }) => ({ uri, name }));
         this.onMessage = onMessage;
@@ -122,13 +122,13 @@ class Client {
             const result = await this.rpc('initialize', {
                 processId: process.pid, rootUri: null, workspaceFolders: this.roots,
                 capabilities: {
-                    ...(this.target ? { experimental: { core: { receipts: 'core.agent.v3' } } } : {}),
+                    ...(this.choice.target ? { experimental: { core: { receipts: 'core.agent.v3' } } } : {}),
                     general: { positionEncodings: ['utf-16'] },
                     workspace: { workspaceFolders: true },
                     textDocument: { publishDiagnostics: { versionSupport: true } }
                 }
             });
-            if (this.phase !== 'starting' || !compatible(result, this.target, this.library)) throw new Error();
+            if (this.phase !== 'starting' || !compatible(result, this.choice)) throw new Error();
             this.send({ method: 'initialized', params: {} });
             this.phase = 'active';
         } catch {
@@ -206,10 +206,13 @@ class Client {
         if (method === 'core/requestTrust' && typeof id === 'string') {
             const uri = params.uri;
             const trusted = this.unasked.delete(uri) && this.trust(uri) === true;
-            const grant = trusted && this.target ? {
-                rules: this.library ? 'v1.0' : 'v0.8', ...(this.library ? { library: this.library } : {}), target: this.target, display_target: this.target, evidence: 'core.agent.v3'
-            } : {};
-            this.send({ id, result: { uri, trusted, ...grant } });
+            const { rules, target, library } = this.choice;
+            const grant = { uri, trusted };
+            if (trusted && (target || rules === 'v0.8')) grant.rules = rules;
+            if (trusted && target) Object.assign(grant, {
+                target, display_target: target, evidence: 'core.agent.v3', library
+            });
+            this.send({ id, result: grant });
             return;
         }
         if (id !== undefined ||
@@ -261,8 +264,9 @@ class Client {
     }
 }
 
-function matchesEvidence(f, p, status, target, library) {
-    if (!f.target) return p.rules === 'v0.8' && !p.target && !p.coverage && status !== 'CONDITIONAL';
+function matchesEvidence(f, p, status, choice) {
+    if (!choice || f.rules !== choice.rules || p.rules !== f.rules || f.target !== choice.target) return false;
+    if (!f.target) return !p.target && !p.coverage && status !== 'CONDITIONAL';
     const c = p.coverage;
     if (f.library && (p.library?.package !== f.library.package || p.library.lib !== true ||
         p.library.features !== f.library.features || c?.scope?.selected?.package !== f.library.package ||
@@ -271,8 +275,8 @@ function matchesEvidence(f, p, status, target, library) {
         (f.library.features && !f.library.features.split(',').every(x => c.scope.features.includes(x))) ||
         !Array.isArray(c.scope.uncovered) || c.scope.uncovered.some(x => !x?.target?.package || !x.target.name || !x.reason) ||
         JSON.stringify(c.scope) !== JSON.stringify(p.platform?.scope) ||
-        JSON.stringify(f.library) !== JSON.stringify(library))) return false;
-    if (f.target !== target || p.rules !== (f.library ? 'v1.0' : 'v0.8') || p.target !== f.target ||
+        JSON.stringify(f.library) !== JSON.stringify(choice.library))) return false;
+    if (p.target !== f.target ||
         p.display_target !== f.target || p.platform?.triple !== f.target ||
         !c?.complete || !['V', 'T', 'U', 'F'].every(k => Number.isSafeInteger(c[k]) && c[k] >= 0) ||
         c.R !== c.V + c.T + c.U + c.F || p.workspace_status !== status) return false;

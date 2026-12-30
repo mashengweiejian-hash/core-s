@@ -1,4 +1,5 @@
 """G0/G1. Real stdio reports vs isolated, full cold CLI checks on public inputs."""
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import subprocess
 import tempfile
 
 from check_enqueue import CHAIN, F
+from check_sdk import archived_sdk
 from session_client import Client, RpcError
 from v04.mixed.lab import Lab, ROOT, encode, sha
 
@@ -88,7 +90,7 @@ def compare_lookups(client, ws, lab, app, symbol, snapshot, release, baseline):
         same(actual, expected, (app.name, method))
 
 
-def fixture(lab, name, release=None):
+def fixture(lab, name):
     # Reuse the canonical public source and edit recipe with the checkout's SDK.
     files = INPUTS("starter" if name == "enqueue" else name)
     if name == "enqueue":
@@ -112,7 +114,13 @@ def fixture(lab, name, release=None):
 
 
 def cycle(client, lab, name, release):
-    app, symbol, original, changed = fixture(lab, name, release)
+    app, symbol, original, changed = fixture(lab, name)
+    with archived_sdk(app) if release else nullcontext():
+        compare_edits(client, lab, name, release, app, symbol, original, changed)
+    return app
+
+
+def compare_edits(client, lab, name, release, app, symbol, original, changed):
     src = app / "src/lib.rs"
     ws = client.open(app, rules="v0.8")
     versions = []
@@ -151,7 +159,6 @@ def cycle(client, lab, name, release):
             compare_lookups(client, ws, lab, app, symbol, current, release, baseline)
         print("parity", name, index, doc["status"], "cold fields and exit OK", flush=True)
     client.close(ws)
-    return app
 
 
 def versions(client, lab, app, release):
@@ -164,20 +171,25 @@ def versions(client, lab, app, release):
         denied(-32602, client.open, app, rules="v0.7")
         bad = cold(lab, app, "v0.7", 3, "check")
         assert bad["status"] == "ERROR" and bad["diagnostics"][0]["reason"] == "BAD_RULES"
-        snapshots = set()
-        for rule in ("v1.0", "v0.8"):
+        if release:
+            with archived_sdk(app):
+                ws = client.open(app, rules="v0.8")
+                compare_check(client, ws, lab, app, "v0.8", 0, release)
+                client.close(ws)
+        views = {}
+        for rule in ("v0.8", "v1.0"):
             ws = client.open(app, rules=rule)
-            view, _ = compare_check(client, ws, lab, app, rule, 0, release if rule == "v0.8" else None)
-            snapshots.add(view["snapshot"])
+            views[rule], _ = compare_check(client, ws, lab, app, rule, 0, None)
+            assert views[rule]["rules"] == rule
             client.close(ws)
-        assert len(snapshots) == 2 and view["rules"] == "v0.8"
+        assert views["v1.0"]["snapshot"] != views["v0.8"]["snapshot"]
         ws = client.open(app)
         default, _ = compare_check(client, ws, lab, app, None, 0, None)
-        same(default, view, "implicit rules")
+        same(default, views["v1.0"], "implicit rules")
         client.close(ws)
     finally:
         src.write_bytes(original)
-    print("two explicit rules, default v0.8 and invalid v0.7 OK", flush=True)
+    print("two explicit rules, default v1.0 and invalid v0.7 OK", flush=True)
 
 
 def main(tmp):

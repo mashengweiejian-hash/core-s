@@ -65,7 +65,7 @@ class Queue(Trial):
             ("core-spec", "919a253fa0a6bf9e24fbe1d2686aca51618c9726fc9cc0aa80d55ef3bc7c44ff"),
         ):
             path = self.repo / "crates" / name / "Cargo.toml"
-            restored = path.read_bytes().replace(b'0.8.0"', b'0.7.0"')
+            restored = path.read_bytes().replace(b'1.0.0"', b'0.7.0"')
             assert sha(restored) == digest
             path.write_bytes(restored)
         self.app = self.repo / "examples/console-queue"

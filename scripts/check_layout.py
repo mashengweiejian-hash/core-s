@@ -205,9 +205,11 @@ def main(mode):
     assert __debug__ and os.environ.get("CARGO_NET_OFFLINE") == "true"
     roots = corpus()
     with tempfile.TemporaryDirectory() as temp:
+        from check_sdk import archived_inputs
         from published import published
         trial = Trial(Path(temp).resolve())
         trial.reference = published(Path(temp).resolve())
+        archived_inputs(trial.app)
         assert not any(k.startswith("CARGO_PROFILE_") for k in trial.env)
         assert "[profile." not in trial.manifest.read_text()
         for target in TARGETS.values() if mode == "all" else [TARGETS[mode]]:

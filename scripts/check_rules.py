@@ -84,19 +84,21 @@ def public_receipts(t, parent, checks):
                                    numeric_actions=False, boundaries=[])))
     env = dict(t.env, CORE_AGENT_SCHEMA="core.agent.v3", CORE_PUBLIC_POLICY=str(policy))
     receipt = runpy.run_path(str(broker))["receipt"]
-    for requested, wire in ((None, checks["v0.8"]), ("v0.8", checks["v1.0"]),
+    for requested, wire in ((None, checks["v0.8"]), (None, checks["v1.0"]),
+                            ("v0.8", checks["v1.0"]), ("v1.0", checks["v0.8"]),
                             ("v0.8", dict(checks["v0.8"], rules="v1.0"))):
         try:
             receipt(subprocess.CompletedProcess([], 0, encode(wire)), ["check"], "core.agent.v3", requested)
         except (KeyError, ValueError):
             continue
         raise AssertionError("cross-rule v3 receipt accepted")
-    for args in (["check"], ["query", t.symbol], ["impact", t.symbol]):
-        out = subprocess.check_output([sys.executable, "-I", "-B", broker, *args, "--rules", "v0.8"],
-                                      env=env, cwd=t.work, timeout=300)
-        doc = json.loads(out)
-        require(doc["schema"] == "core.public.v3" and doc["rules"] == "v0.8"
-                and doc["command"] == args[0] and b"snapshot" not in out, "v3 projection")
+    for rule in VERSIONS:
+        for args in (["check"], ["query", t.symbol], ["impact", t.symbol]):
+            out = subprocess.check_output([sys.executable, "-I", "-B", broker, *args, "--rules", rule],
+                                          env=env, cwd=t.work, timeout=300)
+            doc = json.loads(out)
+            require(doc["schema"] == "core.public.v3" and doc["rules"] == rule
+                    and doc["command"] == args[0] and b"snapshot" not in out, "v3 projection")
     print("v3: explicit selection and mismatched receipt refusals passed", flush=True)
 
 
@@ -129,10 +131,10 @@ def check(parent):
         views[rules] = view
     require(len({v["snapshot"] for v in views.values()}) == len(MODERN), "v3 cross-rule collision")
     public_receipts(t, parent, views)
-    current = t.core("check", "--rules", "v0.8")
-    require(current["snapshot"] == snapshots["v0.8"], "explicit identity drift")
+    current = t.core("check", "--rules", "v1.0")
+    require(current["snapshot"] == snapshots["v1.0"], "explicit identity drift")
     default = t.core("check")
-    require(default["schema"] == "core.agent.v1" and default.get("rules") == "v0.8"
+    require(default["schema"] == "core.agent.v1" and default.get("rules") == "v1.0"
             and default["snapshot"] == current["snapshot"],
             "default rule or JSON schema drift")
     fast = t.core("check", "--no-suggestions")

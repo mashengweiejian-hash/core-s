@@ -8,7 +8,7 @@ version = "0.1.0"
 
 [[package]]
 name = "core-contracts"
-version = "0.8.0"
+version = "1.0.0"
 dependencies = [
  "core-spec",
  "syn",
@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "core-spec"
-version = "0.8.0"
+version = "1.0.0"
 dependencies = [
  "proc-macro2",
  "quote",

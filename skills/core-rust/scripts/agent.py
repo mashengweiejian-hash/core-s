@@ -549,9 +549,9 @@ def run_v3(argv):
         args+=tail
     if requested:
         args.append('--public-scope')
-    p=subprocess.run(['cargo','core',*args,'--rules',requested or 'v0.8','--schema','core.agent.v3','--json'],
+    p=subprocess.run(['cargo','core',*args,'--rules',requested or 'v1.0','--schema','core.agent.v3','--json'],
                      stdin=subprocess.DEVNULL,capture_output=True,timeout=300,env=dict(os.environ,CARGO_NET_OFFLINE='true'))
-    j = receipt(p, args, 'core.agent.v3', requested or 'v0.8')
+    j = receipt(p, args, 'core.agent.v3', requested or 'v1.0')
     if requested:
         rules = narrow_scope(j, rules)
     view = public_v3(j, rules, p.returncode)
@@ -667,16 +667,16 @@ def run(argv):
     if version == "core.agent.v2":
         require(command == "check")
         grant = {k: sorted(rules[k]) for k in ("symbols", "bindings", "paths", "terminals")}
-        args.extend(["--rules", requested or "v0.8", "--schema", version, "--operation-policy",
+        args.extend(["--rules", requested or "v1.0", "--schema", version, "--operation-policy",
                      json.dumps(grant, separators=(",", ":"))])
     else:
-        args.extend(["--rules", requested or "v0.8"])
+        args.extend(["--rules", requested or "v1.0"])
     if requested:
         args.append("--public-scope")
     p = subprocess.run(["cargo", "core", *args, "--json"], capture_output=True,
                        stdin=subprocess.DEVNULL, timeout=180,
                        env=dict(os.environ, CARGO_NET_OFFLINE="true"))
-    raw = receipt(p, args, version, requested or 'v0.8')
+    raw = receipt(p, args, version, requested or 'v1.0')
     if not requested:
         return p.returncode, project(raw, rules)
     rules = narrow_scope(raw, rules)

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 from cost_inputs import COST, inputs as INPUTS
 LOCK = COST / "frozen.json"
 LOCK_SHA = "6b4743f9ba8aecdbd7c2bcc3bdd386fcc7b3fa5719c51ce08e43c55590016edc"
-from published import HOSTS
+from published import HOSTS, sdk_08
 HOST, RELEASE = HOSTS[platform.system()]
 EXE = "cargo-core.exe" if os.name == "nt" else "cargo-core"
 RULE = "v0.8"
@@ -50,8 +50,12 @@ def frozen(path, data):
     return data
 
 
+def shared_inputs(name):
+    return {k: sdk_08(v) if k in ("Cargo.toml", "Cargo.lock") else v for k, v in INPUTS(name).items()}
+
+
 def fixture(name, case):
-    files = INPUTS(name)
+    files = shared_inputs(name)
     expected = {k: hashlib.sha256(frozen(k, v)).hexdigest() for k, v in files.items()}
     require(expected == case.get("archived_files", case["files"]), "fixture hash")
     old, new = [s.encode() for s in case["edit"]]
@@ -69,12 +73,11 @@ def preflight():
     for name, case in pins["cases"].items():
         fixture(name, case)
     for key, expected in pins["sdk"].items():
-        require(hashlib.sha256(frozen(key, (ROOT / key).read_bytes())).hexdigest() == expected, "SDK drift")
-    # Run both arms against exactly the same current manifests after checking the archive.
-    pins["sdk"] = {k: sha(ROOT / k) for k in pins["sdk"]}
+        require(hashlib.sha256(frozen(key, sdk_08((ROOT / key).read_bytes()))).hexdigest() == expected, "SDK drift")
+    pins["sdk"] = {k: hashlib.sha256(sdk_08((ROOT / k).read_bytes())).hexdigest() for k in pins["sdk"]}
     for name, case in pins["cases"].items():
         case["archived_files"] = case["files"]
-        case["files"] = {k: hashlib.sha256(raw).hexdigest() for k, raw in INPUTS(name).items()}
+        case["files"] = {k: hashlib.sha256(raw).hexdigest() for k, raw in shared_inputs(name).items()}
     return pins
 
 
@@ -108,6 +111,10 @@ class Site:
         self.name, self.case, self.sdk = name, pins["cases"][name], pins["sdk"]
         self.cli, self.binary = binaries["release" if mode == "release" else "candidate"]
         self.env = prepare(base, self.cli)
+        for key in self.sdk:
+            if Path(key).name == "Cargo.toml":
+                path = base / key
+                path.write_bytes(sdk_08(path.read_bytes()))
         for key in ("CARGO_TARGET_DIR", "RUSTC", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER",
                     "RUSTC_WORKSPACE_WRAPPER", "CORE_SESSION_TEST_BARRIER", "CORE_S_MEASURE", "CORE_S_REUSE"):
             self.env.pop(key, None)
@@ -253,7 +260,7 @@ class Site:
         require(payload["schema"] == "core.cache.v1" and payload["status"] == "PASS"
                 and payload["snapshot"] == snapshot, "wrong cached generation")
         tools = payload["binding"]["tools"]
-        engine = "0.8.0"
+        engine = "0.8.0" if self.mode == "release" else "1.0.0"
         require(tools["binary"] == self.binary and tools["rules"] == RULE and tools["engine"] == engine
                 and tools["select"] == SELECT and tools["host"] == HOST, "tool identity")
         identity = {k: tools[k] for k in ("host", "compiler", "cargo", "cfg", "flags")}

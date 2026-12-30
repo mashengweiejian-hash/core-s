@@ -456,9 +456,9 @@ async function exercise(api, doc, editor, fixtures, record, resultDir) {
         return done;
     }
 
-    async function verified() {
+    async function verified(rules) {
         const h = await hover(uri, range(doc, 'enqueue').start);
-        check(['no_alloc', 'no_panic', 'L1 verified', 'v0.8', 'Scope'].every(q => h.includes(q)), 'PROOF_HOVER');
+        check(['no_alloc', 'no_panic', 'L1 verified', rules, 'Scope'].every(q => h.includes(q)), 'PROOF_HOVER');
         empty();
     }
 
@@ -484,7 +484,7 @@ async function exercise(api, doc, editor, fixtures, record, resultDir) {
         check(old.ok && old.events.every(e => e.epoch !== state().epoch), 'RELOAD_EPOCH');
         await until(() => old.pids.every(gone), 'RELOAD_PROCESS');
         const current = await change('after-reload', both, good, 'PASS', []);
-        await verified();
+        await verified('v0.8');
         await commands.executeCommand('coreS.revoke');
         const restricted = await waitState('RESTRICTED');
         check(!restricted.snapshot, 'REVOKED_SNAPSHOT');
@@ -504,7 +504,7 @@ async function exercise(api, doc, editor, fixtures, record, resultDir) {
         const w = await api.witness(uri, range(doc, 'enqueue').start);
         check(w?.hops?.length === 4 && w.complete, 'LOSS_PROBE');
         const restored = await change('before-loss', bad, good, 'PASS', []);
-        await verified();
+        await verified('v0.8');
         // Terminate only this idle, authenticated, isolated window's own child.
         const owned = state();
         check(owned.pid === restored.pid && owned.pid === next.pid && owned.pid !== process.pid &&
@@ -520,8 +520,17 @@ async function exercise(api, doc, editor, fixtures, record, resultDir) {
         return;
     }
 
-    const initial = await change('guard', good + '\n', good, 'PASS', []);
-    await verified();
+    const first = await change('default', good + '\n', good + '\n\n', 'PASS', []);
+    await verified('v1.0');
+    await workspace.getConfiguration('coreS').update('rules', 'v0.8', vscode.ConfigurationTarget.Global);
+    await until(() => {
+        const s = state();
+        return s.status === 'STALE' && s.rules === 'v0.8' && s.epoch && s.epoch !== first.epoch &&
+            s.version === doc.version && !s.snapshot && gone(first.pid);
+    }, 'RULES_AUTHORITY');
+    empty();
+    const initial = await change('guard', good + '\n\n', good, 'PASS', []);
+    await verified('v0.8');
     const guard = '        if self.bytes.len() == self.bytes.capacity() {\n            return false;\n        }\n';
     check(good.includes(guard) && good.replace(guard, '') === bad, 'GUARD_ONLY');
     const fault = await change('unguarded', good, bad, 'REJECT', ['ALLOC'],
@@ -565,7 +574,7 @@ async function exercise(api, doc, editor, fixtures, record, resultDir) {
     try {
         const restored = await change('restore', bad, good, 'PASS', []);
         check(restored.generation > fault.generation && restored.snapshot !== fault.snapshot, 'RESTORE_SNAPSHOT');
-        await verified();
+        await verified('v0.8');
         await cannotJump(api, w.hops[3]);
         await delay(250);
         check(!lateDiagnostic && state().status === 'PASS', 'LATE_DIAGNOSTIC');
@@ -633,7 +642,7 @@ async function drive() {
             check(!h.includes('Evidence: L1'), 'HOVER_AFTER_STOP');
             record(phase, { status: phase.toUpperCase(), version: doc.version });
         } else {
-            check(!!extension && extension.packageJSON.version === '0.8.0', 'INSTALL_ID');
+            check(!!extension && extension.packageJSON.version === '1.0.0', 'INSTALL_ID');
             const api = await extension.activate();
             check(extension.isActive && typeof api?.state === 'function', 'ACTIVATE');
             const doc = await workspace.openTextDocument(uri);
@@ -641,6 +650,10 @@ async function drive() {
             lastState = () => ({ status: api.state(uri)?.status, version: doc.version,
                 dirty: doc.isDirty, codes: diagnostics(uri).map(diagnosticCode) });
             if (phase === 'edit' || phase === 'reload') {
+                const rules = workspace.getConfiguration('coreS').inspect('rules');
+                const legacy = !input.mixed && (input.targets || phase === 'reload');
+                check(rules.defaultValue === 'v1.0' && rules.globalValue === (legacy ? 'v0.8' : undefined),
+                    'RULES_SETTINGS');
                 if (input.mixed) await exerciseBoard(api, doc, editor, input, record);
                 else if (input.targets) await exerciseQueue(api, doc, editor, input, record);
                 else await exercise(api, doc, editor, input, record, dir);

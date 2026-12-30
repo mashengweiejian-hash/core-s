@@ -8,16 +8,14 @@ from check_bare import Trial, invoke
 from check_guards import EXPIRES, GRADES, SCHEMA, counts
 from check_library import Gate
 from g4.fixture import Queue
-from board import (APP, BASE, COLS, DOC, FILES, PREFIX, ROOT, ROOTS, SDK, SOURCE,
+from board import (APP, BASE, DOC, FILES, PREFIX, ROOTS, SOURCE,
                    SOURCES, TARGETS, digest, encode, matrix, sha)
-from oracle import reference
+from registration import LOCK, PIN, git, original, registration
 
-LOCK = json.loads((DOC/"event-board.lock.json").read_bytes())
-PIN = "f3976f3f13717604f9cc12715bae8af123c7bb19"
 MANIFEST = "examples/event-board/Cargo.toml"
 CHANGE = (DOC/"event-board-tool.lock.json").read_bytes()
 REPAIR = json.loads(CHANGE)
-TOOL_LOCK_SHA = "04a9e567ccd9f1c2ecb692b5c8261a8f0e8bf3c01116fac6ae1cb47c2ac2fbc6"
+TOOL_LOCK_SHA = "4ba2cc2fbc21b2d37c248ed5134173d266328564234a56b805a241c8284cb07d"
 
 
 def emit(test, **data):
@@ -25,36 +23,12 @@ def emit(test, **data):
 
 
 def preflight():
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=ROOT).strip().decode()
-    assert git("merge-base", PIN, "HEAD") == PIN
-    assert not git("diff", "--name-only", PIN, "--", "examples/event-board", "docs/v1.0/capabilities.*",
-                   "docs/v1.0/event-board.lock.json", "scripts/event_board/board.py", "scripts/event_board/oracle.py")
-    assert {f: sha((APP/f).read_bytes()) for f in FILES} == LOCK["inputs"]
-    assert {k: sha(v.encode()) for k, v in SOURCES.items()} == LOCK["variants"]
-    assert list(SOURCES) == LOCK["order"] and COLS == LOCK["fields"] and not LOCK["host_exceptions"]
-    assert SDK == LOCK["sdk"] and TARGETS == LOCK["targets"]
-    tool = {p: git("rev-parse", "HEAD:"+p) for p in LOCK["tools"]}
-    assert sha(CHANGE) == TOOL_LOCK_SHA and REPAIR["original"] == PIN
-    assert sha((DOC/"event-board.lock.json").read_bytes()) == REPAIR["source_lock"]
-    assert {p:git("rev-parse", PIN+":"+p) for p in tool} == LOCK["tools"]
-    assert sha(encode(LOCK["tools"])) == LOCK["tool"] == REPAIR["original_tool"]
-    assert git("merge-base", REPAIR["revision"], "HEAD") == REPAIR["revision"]
-    assert {p:git("rev-parse", REPAIR["revision"]+":"+p) for p in tool} == tool
-    assert tool == REPAIR["tools"] and sha(encode(tool)) == REPAIR["tool"]
-    assert all(LOCK[k] == REPAIR[k] for k in ("fields", "rows", "roots"))
-    assert all(git("rev-parse", "HEAD:crates/"+k) == v for k,v in SDK.items())
-    assert not git("diff", "--name-only", "HEAD", "--", *tool)
-    files = tuple((DOC/("capabilities."+e)).read_bytes() for e in ("json", "md"))
-    assert files == reference(LOCK["tool"])
-    assert list(map(sha, files)) == [LOCK["json"], LOCK["markdown"]]
-    emit("lock", revision=PIN, rows=LOCK["rows"], roots=LOCK["roots"], digests=list(map(sha, files)))
-    # The original recipe is immutable. The supplement is restricted to
-    # the executable source identity, and cannot supply any verdicts.
-    bound = reference(REPAIR["tool"])
-    assert list(map(sha, bound)) == [REPAIR["json"], REPAIR["markdown"]]
-    assert [dict(r, tool=REPAIR["tool"]) for r in json.loads(files[0])] == json.loads(bound[0])
-    emit("tool", revision=REPAIR["revision"], tool=REPAIR["tool"], previous=LOCK["tool"],
+    assert sha(CHANGE) == TOOL_LOCK_SHA
+    record, bound = registration(git("rev-parse", "HEAD^{tree}"))
+    assert record == REPAIR
+    emit("lock", revision=PIN, rows=LOCK["rows"], roots=LOCK["roots"],
+         digests=[LOCK["json"], LOCK["markdown"]])
+    emit("tool", release_base=REPAIR["release_base"], tool=REPAIR["tool"], previous=LOCK["tool"],
          registration=TOOL_LOCK_SHA, digests=list(map(sha, bound)))
     return bound
 
@@ -77,7 +51,9 @@ def project(q, d, case, t):
     feature = ",".join(sorted(s["features"])) or "-"
     source = q.src.read_bytes()
     assert source == SOURCES[case].encode()
-    key = digest(q.app, source.decode(), feature, bool(json.loads(q.lab.policy.read_bytes())["boundaries"]))
+    assert {p: sha((q.app/p).read_bytes()) for p in FILES} == {
+        **REPAIR["inputs"], SOURCE: LOCK["variants"][case]}
+    key = digest(q.original_app, source.decode(), feature, bool(json.loads(q.lab.policy.read_bytes())["boundaries"]))
     assert set(d["roots"]) <= {PREFIX+x for x in ROOTS}
     rows, locations = [], {}
     for name in ROOTS:
@@ -124,6 +100,8 @@ class Board(Trial):
         super().__init__(base)
         self.app = self.root = self.repo/"examples/event-board"
         shutil.copytree(APP, self.app, ignore=shutil.ignore_patterns("target"))
+        self.original_app = base / "original-board"
+        original(self.app, self.original_app)
         self.src, self.manifest = self.app/SOURCE, self.app/"Cargo.toml"
         self.sdk = self.repo/"crates/core-contracts/src/lib.rs"
         self.env.update(RUSTUP_TOOLCHAIN="stable", RUSTUP_AUTO_INSTALL="0",
@@ -137,8 +115,8 @@ class Board(Trial):
             self.git("add", "examples/event-board/"+SOURCE)
             self.git("commit", "--allow-empty", "-qm", k)
             self.commits[k] = self.git("rev-parse", "HEAD")
-        assert all(self.git("rev-parse", "HEAD:crates/"+k) == v for k, v in SDK.items())
-        emit("revisions", ids=self.commits, cli=self.tool, sdk=SDK)
+        assert all(self.git("rev-parse", "HEAD:crates/"+k) == v for k, v in REPAIR["sdk"].items())
+        emit("revisions", ids=self.commits, cli=self.tool, sdk=REPAIR["sdk"])
 
     def cold(self, t, case):
         args = [self.cli, "check", "--cold", "--stats", "--no-suggestions", "--rules", "v1.0",

@@ -155,7 +155,7 @@ impl Folder {
         library: Option<&Value>,
     ) -> io::Result<()> {
         self.challenge = None;
-        if allowed(&self.root, rules == Some("v1.0")) {
+        if allowed(&self.root, rules, receipts) {
             let mut params = json!({"root":self.root,"trusted":true});
             if let Some(v) = library {
                 params["library"] = v.clone();
@@ -317,18 +317,17 @@ impl Folder {
             return Ok(());
         }
         self.due = None;
-        let v10 = self
-            .key
-            .as_ref()
-            .and_then(|key| peer.session.spaces.get(key))
-            .is_some_and(|ws| ws.scope["rules"] == "v1.0");
-        if !allowed(&self.root, v10) {
+        let ws = &peer.session.spaces[self.key.as_ref().unwrap()];
+        if !allowed(
+            &self.root,
+            ws.scope["rules"].as_str(),
+            super::super::receipts(&ws.scope),
+        ) {
             return self.restrict(peer);
         }
         if !self.matches_disk() {
             return self.invalidate(peer, "STALE", false);
         }
-        let ws = &peer.session.spaces[self.key.as_ref().unwrap()];
         let p = json!({"scope":ws.scope});
         if peer
             .session

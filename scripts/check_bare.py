@@ -14,8 +14,8 @@ from session_client import Client
 from v04.mixed.lab import Lab, ROOT
 
 ARM, X86 = TARGETS = ("aarch64-unknown-none", "x86_64-unknown-none")
-V8 = "v0.8"
-ACTIVE_RULES = ("v1.0", V8)
+V8, DEFAULT = "v0.8", "v1.0"
+ACTIVE_RULES = (DEFAULT, V8)
 ATTR = "#[core_contracts::contract(no_alloc, no_panic)]\n"
 NO = "#![no_std]\n"
 ALLOC = "extern crate alloc;\n"
@@ -83,8 +83,8 @@ class Trial:
         reasons = [d["reason"] for d in doc.get("diagnostics", []) if d["severity"] != "warning"]
         assert p.returncode == rc, (cmd[1], target, rule, p.returncode, rc, doc.get("status"),
                                     reasons, [d.get("code") for d in doc.get("diagnostics", [])], doc.get("stage"), doc.get("incomplete"))
-        if rule == V8 and rc != 3:
-            assert doc.get("rules") == rule
+        if rc != 3:
+            assert doc.get("rules") == (rule or DEFAULT)
         return doc
 
     def stale(self, target, old, rule, symbol):
@@ -100,7 +100,7 @@ class Trial:
             assert d["status"] == "PASS" and not d["cache"]["reused"]
             stamps[rule] = d["snapshot"]
         assert len(set(stamps.values())) == 2
-        assert self.request(rule=None)["snapshot"] == stamps[V8]
+        assert self.request(rule=None)["snapshot"] == stamps[DEFAULT]
         d = self.request(rule="v0.7", rc=3)
         assert "rules" not in d and d["diagnostics"][0]["reason"] == "BAD_RULES"
         for rule in ACTIVE_RULES:
@@ -108,7 +108,7 @@ class Trial:
             assert "rules" not in d and d["diagnostics"][0]["reason"] == "BAD_ARGUMENT"
         for a, b in permutations(stamps, 2):
             self.stale(None, stamps[a], b, "meter::spend")
-        emit("rules", stale=4, default=V8, rejected="v0.7")
+        emit("rules", stale=4, default=DEFAULT, rejected="v0.7")
 
     def build(self, target, command):
         output = invoke(["cargo", command, "--frozen", "--lib", "--target", target,
@@ -278,7 +278,7 @@ class Trial:
             denied({-32602}, client.open, self.app, rules="v0.7")
             denied({-32602}, client.open, self.app, rules="v0.6", target=ARM)
             implicit = client.open(self.app, target=ARM)
-            assert implicit.scope["rules"] == V8
+            assert implicit.scope["rules"] == DEFAULT
             assert verdict(client.check(implicit)) == verdict(self.request(ARM, "check", "--cold", rule=None))
             client.close(implicit)
             denied({-32602}, client.open, self.app, rules=V8, target="target.json")

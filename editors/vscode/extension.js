@@ -15,7 +15,7 @@ const terminal = new Set(['PASS', 'REJECT', 'UNKNOWN', 'CONDITIONAL']);
 const label = status => 'Core S · ' + status;
 const reasons = {
     UNAVAILABLE: 'Choose an absolute, trusted cargo-core path outside the workspace in User Settings.',
-    INCOMPATIBLE: 'Incompatible Core S server. Select the matching v0.7 development CLI with editor revision support.',
+    INCOMPATIBLE: 'Incompatible Core S server. Select the matching 1.0.0 CLI with editor revision support.',
     DISCONNECTED: 'Core S disconnected. Restart the language server to check again.',
     ERROR: 'Check failed. Verify your local toolchain, dependencies and lockfile.',
     RESTRICTED: 'Workspace access is restricted. No current proof.'
@@ -31,31 +31,26 @@ function configured() {
 }
 
 // No workspace-provided build selection, including in a trusted folder.
-function libraryChoice() {
+function selection() {
     const cfg = workspace.getConfiguration('coreS');
-    const rules = cfg.inspect('rules')?.globalValue ?? 'v0.8';
+    const rules = cfg.inspect('rules')?.globalValue ?? 'v1.0';
+    const target = cfg.inspect('bareTarget')?.globalValue ?? '';
     const pkg = cfg.inspect('libraryPackage')?.globalValue ?? '';
     const features = cfg.inspect('features')?.globalValue ?? '';
-    if (rules === 'v0.8') return pkg || features ? null : undefined;
+    if (rules !== 'v1.0' && rules !== 'v0.8') return null;
+    if (target === '') return pkg || features ? null : { rules, target };
+    if (cfg.inspect('displayBoundaries')?.globalValue !== true) return null;
+    if (!['aarch64-unknown-none', 'x86_64-unknown-none'].includes(target) &&
+        !(rules === 'v1.0' && target === 'aarch64-unknown-none-softfloat')) return null;
+    if (rules === 'v0.8') return pkg || features ? null : { rules, target };
     const name = s => typeof s === 'string' && /^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(s);
-    if (rules !== 'v1.0' || !name(pkg) || typeof features !== 'string' ||
+    if (!name(pkg) || typeof features !== 'string' ||
         (features && !features.split(',').every(name))) return null;
-    return { package: pkg, lib: true, ...(features ? { features } : {}) };
-}
-
-function targetChoice() {
-    const cfg = workspace.getConfiguration('coreS');
-    const t = cfg.inspect('bareTarget')?.globalValue ?? '';
-    const lib = libraryChoice();
-    if (lib === null || (lib && !t)) return null;
-    if (t === '') return '';
-    if (lib && t === 'aarch64-unknown-none-softfloat') return cfg.inspect('displayBoundaries')?.globalValue === true ? t : null;
-    return ['aarch64-unknown-none', 'x86_64-unknown-none'].includes(t) &&
-        cfg.inspect('displayBoundaries')?.globalValue === true ? t : null;
+    return { rules, target, library: { package: pkg, lib: true, ...(features ? { features } : {}) } };
 }
 
 function bound(f, p, status) {
-    return matchesEvidence(f, p, status, targetChoice(), libraryChoice());
+    return matchesEvidence(f, p, status, selection());
 }
 
 function activate(context) {
@@ -81,7 +76,7 @@ function activate(context) {
         const status = !trusted() || revoked ? 'RESTRICTED' : (f?.status || fallback);
         const doc = f?.docs.get(url(uri));
         return { status, text: label(status), pid: client?.pid, version: doc?.version,
-            target: f?.target, coverage: terminal.has(status) && f?.coverage ? { ...f.coverage } : null,
+            rules: f?.rules, target: f?.target, coverage: terminal.has(status) && f?.coverage ? { ...f.coverage } : null,
             epoch: f?.epoch, generation: f?.generation, snapshot: terminal.has(status) ? f?.snapshot : null };
     }
 
@@ -91,12 +86,12 @@ function activate(context) {
         const s = state(uri);
         bar.text = s.text;
         bar.tooltip = reasons[s.status] || (terminal.has(s.status)
-            ? 'Saved workspace only · L1 · rules v0.8' : 'No current proof. Save all related documents.');
+            ? 'Saved workspace only · L1 · rules ' + s.rules : 'No current proof. Save all related documents.');
         if (s.coverage) {
             const c = s.coverage;
             bar.text += ' · ' + s.target;
             const selected = c.scope?.selected;
-            const scope = selected ? 'v1.0 · ' + selected.package + ' (lib only)' : 'v0.8';
+            const scope = s.rules + (selected ? ' · ' + selected.package + ' (lib only)' : '');
             bar.tooltip = 'Saved library · L1 ' + scope + ' · ' + s.target + (c.R ? ' · PROVED ' + c.V + '/' + c.R : ' · No contract roots') +
                 ' · TRUSTED ' + c.T + ' · UNKNOWN ' + c.U + ' · REJECT ' + c.F;
             if (selected) {
@@ -298,12 +293,11 @@ function activate(context) {
         roots.clear();
         const folders = workspace.workspaceFolders || [];
         if (!folders.length || folders.some(r => r.uri.scheme !== 'file') || vscode.env.remoteName) return;
-        const target = targetChoice();
-        const library = libraryChoice();
+        const choice = selection();
         for (const r of folders) roots.set(url(r.uri), { uri: url(r.uri), name: r.name, path: r.uri.fsPath,
-            target, library, docs: new Map(), shown: new Set(), revision: 0, generation: 0, status: 'RESTRICTED' });
+            ...choice, docs: new Map(), shown: new Set(), revision: 0, generation: 0, status: 'RESTRICTED' });
         render();
-        if (!trusted() || revoked || target === null) return;
+        if (!trusted() || revoked || !choice) return;
         if (!configured()) return drop('UNAVAILABLE');
         const allowed = uri => ticket === lifecycle && trusted() && !revoked && roots.has(uri);
         function failed(code) {
@@ -315,7 +309,7 @@ function activate(context) {
             if (ticket !== lifecycle || conn !== client || !trusted() || revoked) return;
             if (method === 'core/status') status(params);
             else publish(params);
-        }, failed, target, library);
+        }, failed, choice);
         client = conn;
         try { await conn.start(allowed); }
         catch (e) { failed(e.message === 'INCOMPATIBLE' ? e.message : 'UNAVAILABLE'); }

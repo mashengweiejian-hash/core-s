@@ -223,7 +223,7 @@ fn sdk_via_both_macos_directory_spellings_has_one_plan() {
         .args([
             "init",
             "--rules",
-            "v0.8",
+            "v1.0",
             "--json",
             "--sdk",
             "../core-contracts",
@@ -322,7 +322,7 @@ pub fn plain() {}
     )
     .unwrap();
     let current = r.run("doctor", &[], 0);
-    assert_eq!(current, r.run("doctor", &["--rules", "v0.8"], 0));
+    assert_eq!(current, r.run("doctor", &["--rules", "v1.0"], 0));
     assert_eq!(current["annotated"], 1);
     assert_eq!(current["candidates"], 2);
     assert_eq!(current["recommendation"]["symbol"], "sample::frozen");
@@ -440,15 +440,17 @@ fn default_inherits_the_prior_sdk_and_survey_but_not_plan_authority() {
     let r = repo();
     let before = snap(&r.1);
     let current = r.run("init", &[], 0);
-    let prior = r.run("init", &["--rules", "v1.0"], 0);
-    assert_eq!(current, r.run("init", &["--rules", "v0.8"], 0));
-    assert_eq!(prior["rules"], "v1.0");
-    assert_eq!(current["rules"], "v0.8");
-    let doctor = r.run("doctor", &["--rules", "v1.0"], 0);
-    assert_eq!(doctor["rules"], "v1.0");
+    let prior = r.run("init", &["--rules", "v0.8"], 0);
+    assert_eq!(current, r.run("init", &["--rules", "v1.0"], 0));
+    assert_eq!(prior["rules"], "v0.8");
+    assert_eq!(current["rules"], "v1.0");
+    assert_eq!(current["sdk"]["version"], "1.0.0");
+    assert_eq!(prior["sdk"], current["sdk"]);
+    let doctor = r.run("doctor", &["--rules", "v0.8"], 0);
+    assert_eq!(doctor["rules"], "v0.8");
     assert_eq!(doctor["inventory"], current["inventory"]);
-    let v8 = current["plan_sha256"].as_str().unwrap();
-    let next_plan = prior["plan_sha256"].as_str().unwrap();
+    let v8 = prior["plan_sha256"].as_str().unwrap();
+    let next_plan = current["plan_sha256"].as_str().unwrap();
 
     assert_ne!(next_plan, v8);
     for (version, token) in [("v0.8", next_plan), ("v1.0", v8)] {

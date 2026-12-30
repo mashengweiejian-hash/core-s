@@ -1,18 +1,18 @@
 # Core S
 
-**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v0.8.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.8.0)
+**English** · [简体中文](README.zh-CN.md) · [GitHub repository](https://github.com/mashengweiejian-hash/core-s) · [Stable release v1.0.0](https://github.com/mashengweiejian-hash/core-s/releases/tag/v1.0.0)
 
 Core S is a Cargo subcommand for reviewing changes to Rust contracts. It checks annotated roots in a supported subset of Rust and reports where the evidence stops.
 
 ## Check contracts as you edit
 
-This branch defaults to `v0.8`. Select `--rules v1.0` explicitly. See [contracts and migration](docs/v1.0/CONTRACT.md).
+[Core S 1.0.0](docs/v1.0/RELEASE.md) defaults to `v1.0`. Use `--rules v0.8` to check against the previous rules. See the [public contract](docs/v1.0/CONTRACT.md).
 
-- Check `no_std` libraries using `core` or restricted `core + alloc` on `aarch64-unknown-none` and `x86_64-unknown-none`. L1 covers declared library contracts. It makes no claim about boot, linking, multicore behavior or hardware correctness.
-- Fixed arrays, RingBuffer fields and read-only iteration brought the fixed kernel sample to **32/40 (80%) decided** on each target, with 27 proved, five rejected and eight unknown. See the separate [80-row OS matrix](docs/v0.8/capabilities.md).
+- Check `no_std` libraries using `core` or restricted `core + alloc` on `aarch64-unknown-none`, `aarch64-unknown-none-softfloat` or `x86_64-unknown-none`. In mixed workspaces use `--target <triple> -p <package> --lib`. L1 covers the selected library contracts. It makes no claim about boot, linking, multicore behavior or hardware correctness.
+- Put contracts on inherent methods and associated functions. Check fixed arrays, byte order conversions, slice copies and bounded writes. See the [mixed workspace](examples/event-board/).
 - CLI, diff, serve and LSP distinguish V/T/U/F. Externally reviewed `SpinLockGuard` and `IrqGuard` boundaries count as trusted (T). Only V counts towards the independent proof rate. A comparable V → T regression blocks the PR.
 
-- Install [`core-s-0.8.0.vsix`](editors/vscode/README.md) and set `coreS.executable` in **User Settings** to the absolute path of your trusted `cargo-core` 0.8.0 outside the workspace. The extension starts no tools in Restricted Mode. After you trust a local folder, save to check it. Editing withdraws the previous result immediately.
+- Install [`core-s-1.0.0.vsix`](editors/vscode/README.md) and set `coreS.executable` in **User Settings** to the absolute path of your trusted `cargo-core` 1.0.0 outside the workspace. The extension starts no tools in Restricted Mode. After you trust a local folder, save to check it. Editing withdraws the previous result immediately.
 - Follow a violation from a checked entry to the failing operation, then look up affected callers. The [language server](docs/v0.7/LSP.md) (`cargo core lsp`) uses the same checker as [`cargo core serve --stdio`](docs/v0.7/SESSION.md). [Reuse](docs/v0.7/REUSE.md) cuts repeated probes and Windows wrapper I/O while retaining a full `cargo check`.
 - Use the [PR gate](docs/v0.7/PR_GATE.md) for committed changes. The [local read-only AI interface](docs/v0.7/READONLY.md) exposes authorized results from existing receipts without building, editing files or calling a model.
 
@@ -43,7 +43,7 @@ With the locked dependencies cached, run this offline from the checkout.
 cargo test --locked -p core-engine --test contracts
 ```
 
-The frozen [v0.8 matrix](docs/v0.8/capabilities.md) contains 80 rows. Earlier matrices remain archived.
+See the [162-row v1.0 matrix](docs/v1.0/capabilities.md) and the [80-row v0.8 matrix](docs/v0.8/capabilities.md). The separate v0.8 baseline has 27 proved, five rejected and eight unknown roots, with 32/40 decided.
 
 ### Who relies on a capacity check?
 
@@ -51,15 +51,15 @@ The [guarded `enqueue`](crates/core-engine/tests/fixtures/capacity/enqueue/input
 
 - v0.6 also tracks enum fields, moves, implicit destruction, selected closures and lazy iterators. Floating-point analysis covers allocation and panic effects only. It gives no accuracy guarantee.
 - Among [97 roots in eight public libraries](docs/v0.6/tables/m5-roots.csv), the expansion group had 92 unknowns. New proofs (34) and confirmed violations (6) resolved **40/92 (43.478%)**. Excluding two witnesses that require inconsistent internal fields leaves **38/92 (41.304%)**. These rates describe this fixed sample only.
-- [RC #2](docs/v0.8/RELEASE.md) passed in one coordinated run on Linux, Windows and Apple Silicon macOS. Linux checked 3,048 historical cases, macOS sampled 24. Both ran 21 counterexamples and three binding checks. Shared Windows `reuse-concrete` P95 was 839.371 ms. The shared-host gates passed. A GitHub metadata read recovered after about 5.7 s.
-- GitHub Releases distributes the CLI, source and VSIX. All five packages remain unpublished on crates.io.
+- The [release review](docs/v1.0/RELEASE.md) reconciles three independent runs on one product commit. Linux passed RC #4, macOS RC #5 and Windows RC #6.
+- GitHub Releases distributes the CLI, source and VSIX. All 16 first-party packages keep `publish = false` and remain off crates.io.
 
 ## Three-minute quickstart
 
 Use stable Rust, Cargo and a native linker to check projects. The demos use Python 3.11+. For a prebuilt CLI on **Linux x86_64 GNU**, **Windows x86_64 MSVC** or **Apple Silicon macOS**, enter the tagged checkout and run the last command with cargo-binstall installed.
 
 ```sh
-git clone --branch v0.8.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
+git clone --branch v1.0.0 --depth 1 https://github.com/mashengweiejian-hash/core-s.git
 cd core-s
 cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
 ```
@@ -92,7 +92,7 @@ Start with a small Cargo workspace containing the library you want to check. Wit
 
 ```toml
 [dependencies]
-core-contracts = { path = "../core-s/crates/core-contracts", version = "=0.8.0" }
+core-contracts = { path = "../core-s/crates/core-contracts", version = "=1.0.0" }
 ```
 
 ```rust

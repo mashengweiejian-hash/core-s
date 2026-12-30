@@ -77,7 +77,7 @@ def main():
             save(dest / "public-experience.json", tasks)
         if not args.light:
             from published import published
-            old, prior = review(published(base), catalog, files, base / "published")
+            old, prior = review(published(base), catalog, files, base / "published", archived=True)
             result, projection = review(cli, catalog, files, base / "cohort")
             require(prior == projection and old["score"] == result["score"], "published parity")
             print("G3-RECORD", json.dumps(dict(case="public97", common=result["common96_sha256"],

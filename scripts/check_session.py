@@ -132,10 +132,10 @@ def workspaces(parent, app, sibling, env):
         denied([-32002], c.call, "open", dict(root=str(app), trusted=False))
         ws = c.open(app)
         denied([-32002], c.open, app)
-        denied([-32002], c.open, app, rules="v1.0")
-        other = c.open(sibling, rules="v1.0")
+        denied([-32002], c.open, app, rules="v0.8")
+        other = c.open(sibling, rules="v0.8")
         assert ws.scope["workspace"] != other.scope["workspace"]
-        for key, value in [("policy", "other"), ("rules", "v1.0"), ("build", "other"),
+        for key, value in [("policy", "other"), ("rules", "v0.8"), ("build", "other"),
                            ("generation", 1), ("trusted", False), ("documents", {"src/lib.rs": 1})]:
             denied([-32001, -32602, -32002], c.call, "check", dict(scope=dict(ws.scope, **{key: value})))
 

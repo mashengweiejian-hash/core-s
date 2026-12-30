@@ -14,7 +14,7 @@
 
 |方法|必填|可省及默认|处理结果|
 |---|---|---|---|
-|open|root 物理绝对工作区根、trusted=true|policy=local、build=workspace、rules=v0.8，target 缺省宿主，其余能力默认无|初始 STALE，分配完整 scope|
+|open|root 物理绝对工作区根、trusted=true|policy=local、build=workspace、rules=v1.0，target 缺省宿主，其余能力默认无|初始 STALE，分配完整 scope|
 |check|scope|无|仅已保存，先撤旧结果，终态附 scope、snapshot、exit_code、report|
 |query、impact|scope、snapshot、symbol|无|仅当前数据库，不隐式编译|
 |invalidate|scope、documents、saved|target 缺省不变|新 scope、generation 加一、STALE|
@@ -29,4 +29,4 @@ scope 原样回传 epoch、workspace、root、trusted、policy、rules、build�
 
 `cargo core lsp` 使用标准 initialize、initialized、shutdown、exit。服务端在 `capabilities.experimental.core` 宣告 revision、receipts、rules、targets、library、trust、status、witness 和 impact。客户端必须实际协商所需能力，禁止从产品版本号推断。每个根独立处理 `core/requestTrust` 一次性挑战，响应必须匹配 id 和 uri，显式 trusted=true。新选库与边界沿用上表字段。未受信、非法规则、旧客户端声称支持未协商的能力均进入 RESTRICTED，禁止检查。`core/revalidateTrust` 发起新挑战。保存前不得展示证明。`core/status`、诊断、Hover、`core/witness` 与 `core/impact` 只展示与当前修订对应的证据。沿用[LSP 位置编码及消息约束](../v0.7/LSP.md)。
 
-VS Code 仅使用可信机器配置。`coreS.executable` 指向已核验的本地 CLI。`coreS.rules` 默认 v0.8，`coreS.bareTarget`、`coreS.libraryPackage`、`coreS.features` 默认空，`coreS.displayBoundaries` 默认 false。选库时逐项设置目标、v1.0、包和所需 feature。展示授权与证明审批分开。配置变更、撤权、断流、取消、换根或编辑立即清除状态、诊断及旧等级，恢复需重新授权并在保存后复查。禁止旧客户端把 T 画成 V 或把库级清点标作全区完成。
+VS Code 仅使用可信机器配置。`coreS.executable` 指向已核验的本地 CLI。`coreS.rules` 默认 v1.0，`coreS.bareTarget`、`coreS.libraryPackage`、`coreS.features` 默认空，`coreS.displayBoundaries` 默认 false。选库时逐项设置目标、v1.0、包和所需 feature。展示授权与证明审批分开。配置变更、撤权、断流、取消、换根或编辑立即清除状态、诊断及旧等级，恢复需重新授权并在保存后复查。禁止旧客户端把 T 画成 V 或把库级清点标作全区完成。

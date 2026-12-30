@@ -238,7 +238,7 @@ def inspect(c, src, version, text, event):
         assert not diag.get("diagnostics")
         h = c.call(HOVER, lookup)
         assert h and h["range"] == name
-        assert all(term in h["contents"]["value"] for term in ("no_alloc", "no_panic", "v0.8", "Scope", "L1"))
+        assert all(term in h["contents"]["value"] for term in ("no_alloc", "no_panic", "v1.0", "Scope", "L1"))
         c.call(NAV, args, -32803)
         got = c.call("core/impact", args)
         for tier, symbol in (("direct", "direct"), ("transitive", "outer")):
@@ -555,6 +555,21 @@ def trust(base, app, env):
         probe(c, bad, src, bucket, sentinel)
     clean(bucket, bad)
     COUNTS["repo_config_denied"] += 1
+    legacy = stage(base / "legacy", "starter")
+    file = legacy / "src/lib.rs"
+    with editor(base, restricted, legacy, receipts=False) as c:
+        c.authorize(legacy, True)
+        c.open(file, 1)
+        c.expect(legacy, "STALE")
+        (legacy / "rust-toolchain.toml").write_bytes(b'[toolchain]\nchannel = "stable"\n')
+        c.save(file)
+        while c.state[legacy.as_uri()]["status"] != "RESTRICTED":
+            assert c.next() is None
+            assert c.state[legacy.as_uri()]["status"] in {"STALE", "RESTRICTED"}
+        c.expect(legacy, "RESTRICTED")
+        assert not c.visible(legacy)
+    clean(bucket, legacy)
+    COUNTS["legacy_declaration_denied"] += 1
     # A directory alias must not inherit consent or authorize a linked file.
     alias = base / "alias"
     link(alias, bad)
@@ -595,6 +610,14 @@ def trust(base, app, env):
         c.open(file, 1)
         c.save(file)
         probe(c, bad, src, bucket, sentinel)
+        failure = c.complete(app, "ERROR")
+        assert failure["rules"] == "v1.0" and not (bucket / "authorized").exists()
+        assert not c.visible(app) and not c.visible(bad)
+    with editor(base, allowed, app, bad) as c:
+        c.authorize(app, True, rules="v0.8")
+        c.open(file, 1)
+        c.save(file)
+        probe(c, bad, src, bucket, sentinel)
         c.complete(app, "PASS")
         assert c.visible(app) and not c.visible(bad)
         assert (bucket / "authorized").is_file()
@@ -605,7 +628,7 @@ def trust(base, app, env):
     gate.mkdir()
     arm = gate / "arm"
     arm.write_text("compile", encoding="ascii")
-    with editor(base, dict(allowed, CORE_SESSION_TEST_BARRIER=str(gate)), app) as c:
+    with editor(base, dict(env, CORE_SESSION_TEST_BARRIER=str(gate)), app) as c:
         old = c.authorize(app, True)
         c.open(file, 1)
         c.save(file)

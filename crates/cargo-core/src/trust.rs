@@ -45,6 +45,30 @@ struct Pair {
 }
 const PAIRS: &[Pair] = &[
     Pair {
+        version: "1.0.0",
+        packaged: false,
+        contracts: Identity {
+            manifest: "9c5e61b87f540305469682e812a34729fda6c3713d5d416b98613fd8a608cbe6",
+            source: MACRO_SRC,
+        },
+        spec: Identity {
+            manifest: "62bb3482bde2668ad5bcb4e57d4883e55ae5a9fb974e169aeb0b9a08099ddd61",
+            source: OBSERVATIONS,
+        },
+    },
+    Pair {
+        version: "1.0.0",
+        packaged: true,
+        contracts: Identity {
+            manifest: "654480ec5cd4560d660fccaba3cd147dea135ae751c5d9146db9321cceb06100",
+            source: MACRO_SRC,
+        },
+        spec: Identity {
+            manifest: "1778e65c86d3c908aeeb45a4480809672f862e7d100c08967943282dc39d8552",
+            source: OBSERVATIONS,
+        },
+    },
+    Pair {
         version: "0.8.0",
         packaged: false,
         contracts: Identity {

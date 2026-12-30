@@ -6,71 +6,71 @@
 
 [PR 门禁](v0.7/PR_GATE.md)与[本地只读助手](v0.7/READONLY.md)复用公开投影。[公开体验](v0.7/PUBLIC.md)、[合成停线演练](v0.7/RC_GUARD.md)和[隔离研究](v0.7/research/RESEARCH.md)分别记账。
 
-## Core S 0.8.0
+## Core S 1.0.0
 
-[OS library checks / 裸机库级检查](v0.8/RELEASE.md) · [Matching VSIX / 配套扩展](../editors/vscode/README.md)
+[OS library checks / 裸机库级检查](v1.0/RELEASE.md) · [Matching VSIX / 配套扩展](../editors/vscode/README.md)
 
-For this release the CLI and new service workspaces default to v0.8. Select v0.6 explicitly to reproduce the historical examples in the v0.7 guides.
+The CLI and new service workspaces default to v1.0. Select `--rules v0.8` for compatibility. For older receipts use the [offline migration guide](v1.0/MIGRATION.md).
 
 ### Install a prebuilt CLI · 安装预编译工具
 
-Choose one [release asset](https://github.com/mashengweiejian-hash/core-s/releases/tag/v0.8.0) and `SHA256SUMS`. Get the manifest digest through a trusted channel. Checksums detect substitutions only when the digest is trusted. The archives contain a CLI, licenses, notices and `BUILD.json`. Use the SDK from the same source tag. Cargo and a native Rust toolchain are still required for analyzing projects.
+Choose one [release asset](https://github.com/mashengweiejian-hash/core-s/releases/tag/v1.0.0) and `SHA256SUMS`. Get the manifest digest through a trusted channel. Checksums detect substitutions only when the digest is trusted. The archives contain a CLI, licenses, notices and `BUILD.json`. Use the SDK from the same source tag. Cargo and a native Rust toolchain are still required for analyzing projects.
 
 | Host | Archive |
 |---|---|
-| Linux x86_64 GNU | `cargo-core-v0.8.0-x86_64-unknown-linux-gnu.tar.gz` |
-| Windows x86_64 MSVC | `cargo-core-v0.8.0-x86_64-pc-windows-msvc.zip` |
-| Apple Silicon macOS | `cargo-core-v0.8.0-aarch64-apple-darwin.tar.gz` |
+| Linux x86_64 GNU | `cargo-core-v1.0.0-x86_64-unknown-linux-gnu.tar.gz` |
+| Windows x86_64 MSVC | `cargo-core-v1.0.0-x86_64-pc-windows-msvc.zip` |
+| Apple Silicon macOS | `cargo-core-v1.0.0-aarch64-apple-darwin.tar.gz` |
 
-For a one-command install, run the following from a trusted v0.8.0 checkout with cargo-binstall. The manifest supplies the asset URL. No crates.io package or source fallback is required.
+For a one-command install, run the following from a trusted v1.0.0 checkout with cargo-binstall. The manifest supplies the asset URL. No crates.io package or source fallback is required.
 
 ```sh
 cargo binstall --manifest-path crates/cargo-core/Cargo.toml --strategies crate-meta-data --no-confirm cargo-core
 ```
 
-也可把当前平台的归档与 `SHA256SUMS` 放进 `downloads`，从已核验的 v0.8.0 源码根目录运行以下命令。先把可信的清单摘要放入环境变量 `CORE_SUMS_SHA256`。安装目标为用户自有的独立目录，父目录必须存在。Windows 用 Python 3.11+，将下列命令中的解释器、变量和目标替换为第二段 PowerShell 写法。安装器不修改全局配置。
+也可把当前平台的归档与 `SHA256SUMS` 放进 `downloads`，从已核验的 v1.0.0 源码根目录运行以下命令。先把可信的清单摘要放入环境变量 `CORE_SUMS_SHA256`。安装目标为用户自有的独立目录，父目录必须存在。Windows 用 Python 3.11+，将下列命令中的解释器、变量和目标替换为第二段 PowerShell 写法。安装器不修改全局配置。
 
 ```sh
-python3 -I scripts/v04/m3/install.py install --version 0.8.0 --from-dir downloads --manifest-sha256 "$CORE_SUMS_SHA256" --dest "$HOME/core-s-bin"
+python3 -I scripts/v04/m3/install.py install --version 1.0.0 --from-dir downloads --manifest-sha256 "$CORE_SUMS_SHA256" --dest "$HOME/core-s-bin"
 export PATH="$HOME/core-s-bin:$PATH"
 cargo core --version
 ```
 
 ```powershell
-python -I scripts/v04/m3/install.py install --version 0.8.0 --from-dir downloads --manifest-sha256 $env:CORE_SUMS_SHA256 --dest "$HOME/core-s-bin"
+python -I scripts/v04/m3/install.py install --version 1.0.0 --from-dir downloads --manifest-sha256 $env:CORE_SUMS_SHA256 --dest "$HOME/core-s-bin"
 $env:Path = "$HOME/core-s-bin;" + $env:Path
 cargo core --version
 ```
 
-For the Python installer, use `--upgrade` only on its own intact installation. To uninstall, use `uninstall --dest` with the same absolute destination. The release `SHA256SUMS` covers all five files (three native archives, `core-s-0.8.0.tar.gz` and `core-s-0.8.0.vsix`). Three additional rows identify the executables inside the native archives by target. The installer verifies the current host's archive and its executable. For manual verification, compare each downloaded file to its own row. The [VS Code client](v0.7/VSCODE.md) requires the 0.8.0 CLI.
+For the Python installer, use `--upgrade` only on its own intact installation. To uninstall, use `uninstall --dest` with the same absolute destination. The release `SHA256SUMS` covers all five files (three native archives, `core-s-1.0.0.tar.gz` and `core-s-1.0.0.vsix`). Three additional rows identify the executables inside the native archives by target. The installer verifies the current host's archive and its executable. For manual verification, compare each downloaded file to its own row. The [VS Code client](v0.7/VSCODE.md) requires the 1.0.0 CLI.
 
 `cargo core --version` reports both the product version and the independent proof rules.
 
 ```text
-cargo-core 0.8.0 (rules v0.8 default, v0.1, v0.2, v0.3, v0.4, v0.5 and v0.6 opt-in)
+cargo-core 1.0.0 (rules v1.0 default, v0.8 opt-in)
 ```
 
-An unsupported `--rules v0.7` returns `BAD_RULES`. In the general CLI JSON channel an argument parsing failure precedes rule selection, so the error object omits `rules`. Runtime failures keep the selected rule for v0.6 and v0.8. The default is `"rules": "v0.8"`. The [diff protocol](v0.5/diff.md) negotiates its error response separately.
+Retired and undefined rule values return `BAD_RULES` and exit 3. Argument errors omit `rules`, including in the [diff protocol](v1.0/DIFF.md). Runtime failures after rule selection keep the selected rule.
 
 ### Reviewing a library · 首次接入与修订比较
 
-Under v0.8 (default), v0.6 or v0.5, `doctor` and `init` use `core.agent.v3` for JSON. Neither command runs project code. `init` requires `--apply` to change a manifest. `--sdk` selects a reviewed contract directory.
+Under v1.0 (default) or v0.8, `doctor` and `init` use `core.agent.v3` for JSON. Neither command runs project code. `init` requires `--apply` to change a manifest. `--sdk` selects a reviewed contract directory.
 
-`cargo core diff --base main` compares committed revisions, defaulting to `--head HEAD`. `--json` returns local `core.diff.v1` data, including private paths. `--pr` renders a local filtered summary. Without an approved policy only a minimal verdict is available. The diff broker requires `--rules v0.6` or `--rules v0.5` as the final option. L2 reports bindings and coverage declarations with `executed=false`. Exit priority is 3 (fault), 1 (confirmed loss), 2 (incomplete), 0 (complete with no regression).
+`cargo core diff --base main` compares committed revisions, defaulting to `--head HEAD`. `--json` returns local `core.diff.v1` data, including private paths. `--pr` renders a local filtered summary. Without an approved policy only a minimal verdict is available. The diff broker requires `--rules v1.0` or `--rules v0.8` as the final option. L2 reports bindings and coverage declarations with `executed=false`. Exit priority is 3 (fault), 1 (confirmed loss), 2 (incomplete), 0 (complete with no regression).
 
-The [PR template](v0.7/pr-gate.yml) pins the audited v0.6.0 Linux CLI and its SDK trust list. For projects using the 0.8.0 SDK, the workflow owner must review and pin the new Linux archive URL, archive SHA-256 and executable SHA-256 together before enabling the gate. Keep `--rules v0.6`. See the [deployment guide](v0.7/PR_GATE.md).
+When deploying the [PR gate](v0.7/PR_GATE.md), review and pin the release archive URL, its SHA-256, the executable SHA-256 and SDK identity together. Select `--rules v1.0` or `--rules v0.8` explicitly. Historical pins are for archived clients only.
 
 `doctor` 与 `init` 可输出 v3 清单。候选入口没有证明效力，`--apply` 仅写清单。`diff` 不含未提交修改，两侧调用路径各自独立。禁止转发原始 JSON，`--pr` 只在本地生成摘要。行为需另行验证。
 
 ### Rules and evidence · 规则与证据
 
-Default rules are `v0.8`. Pin `--rules v0.1`, `--rules v0.2`, `--rules v0.3`, `--rules v0.4` `--rules v0.5` or `--rules v0.6` for compatibility. Use the same rules across all commands. After switching, fetch a new snapshot. Older counterexamples remain bound to their original rules and adapter identity.
+Keep the same rule across commands. After switching, fetch a fresh snapshot. Counterexamples stay bound to their original rules and adapter identity.
 
 | View | Use |
 |---|---|
 | `core.agent.v1` | Default local JSON. Omit the schema flag. |
-| `core.agent.v2` | Explicit `check` with v0.3, v0.4, v0.5, v0.6 or v0.8 rules. Includes candidate operation details. |
-| `core.agent.v3` | All five original commands with v0.4, v0.5, v0.6 or v0.8. Required for mixed workspaces, explicit boundaries, invariant mode and advisory checks. |
+| `core.agent.v2` | Explicit `check` with v1.0 or v0.8 rules. Includes candidate operation details. |
+| `core.agent.v3` | All five original commands with v1.0 or v0.8. Required for mixed workspaces, explicit boundaries, invariant mode and advisory checks. |
 
 Use the [public broker](../skills/core-rust/SKILL.md) for isolated agents. The broker uses v0.3 for public v1/v2 and v0.4 for public v3 unless you append `--rules v0.6` to each request. For v0.6, point `CORE_PUBLIC_POLICY` to a trusted absolute path outside the workspace. The broker checks the rule identity in each response before projecting it. Keep snapshots and counterexample IDs with the trusted operator. Raw local JSON may include private paths. A successful lookup does not certify a symbol.
 

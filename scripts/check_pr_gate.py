@@ -15,7 +15,7 @@ from unittest.mock import patch
 from check_m5_diff import Suite, F, encode, files, assert_unchanged
 import pr_gate as gate
 
-RULE = "v0.8"
+RULE = "v1.0"
 POLICY = dict(symbols=["meter::enqueue"], paths=[], terminals=[], bindings=[],
               boundaries=[], numeric_actions=False)
 HOSTILE = "$(echo do-not-run) & echo ignored"
@@ -104,7 +104,7 @@ def fixture(temp):
                   GITHUB_WORKFLOW_REF="protected", CORE_REQUIRED_WORKFLOW="protected", CORE_REVIEWED_BASE=base)
     original = invoke("guard-deleted", base, after, 1, **locked)
     invoke("unaudited-base", after, restored, 3, **locked)
-    assert b"meter::enqueue" in original
+    assert b"meter::enqueue" in original and f"Committed revisions only · {RULE} · L2 not run".encode() in original
     assert original == invoke("private-replaced", base, renamed, 1)
     assert b"meter::" not in invoke("ungranted", base, after, 1, CORE_PUBLIC_POLICY=None, CORE_POLICY_SHA256=None)
     invoke("restored", base, restored, 0)

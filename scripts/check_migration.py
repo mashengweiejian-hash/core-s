@@ -1,4 +1,3 @@
-"""G3. Separate disposable stores for archive replay, comparison, opt-in and rollback."""
 from collections import Counter
 from itertools import permutations
 import json
@@ -10,6 +9,7 @@ import tempfile
 
 from check_bare import Client, denied, editor, NO, SAFE, ARM, X86
 from check_library import Gate, SOFT, STABLE, write, LIB
+from check_sdk import archived_inputs, archived_sdk
 from e2e import Trial
 from published import published, digest
 
@@ -75,6 +75,8 @@ def rejection(base, cli, old):
 def stage(folder, binary, rule):
     folder.mkdir()
     trial = Trial(folder, "starter", rule)
+    if rule != NEXT:
+        archived_inputs(trial.work)
     trial.env.update(PATH=str(binary.parent) + os.pathsep + trial.env["PATH"],
                      HOME=str(folder), USERPROFILE=str(folder),
                      CARGO_HOME=os.environ.get("CARGO_HOME", str(Path.home()/".cargo")),
@@ -115,7 +117,7 @@ def migrate(base, cli, old):
     assert bad["diagnostics"][0]["reason"] == "BAD_RULES" and "rules" not in bad
     results = []
     for tag, tool, rule in (("published", old, V8), ("candidate", cli, V8),
-                            ("opt-in", cli, NEXT), ("rollback", old, V8)):
+                            ("upgrade", cli, NEXT), ("rollback", old, V8)):
         t = stage(base / tag, tool, rule)
         d = t.core("check", "--cold", "--stats")
         assert d["status"] == "PASS" and d["rules"] == rule and d["snapshot"].startswith("s_")
@@ -149,12 +151,13 @@ def cross(g, old):
     bare, host = grid(cells), grid([(V8, None), (NEXT, None)])
     assert bare == dict(rule=8, target=16, both=16) and host == dict(rule=4)
     candidate = t.cli
-    x = t.request(SOFT, rule=V8, rc=2)
-    t.cli = old
-    try:
-        y = t.request(SOFT, rule=V8, rc=2)
-    finally:
-        t.cli = candidate
+    with archived_sdk(t.app):
+        x = t.request(SOFT, rule=V8, rc=2)
+        t.cli = old
+        try:
+            y = t.request(SOFT, rule=V8, rc=2)
+        finally:
+            t.cli = candidate
     assert x["status"] == y["status"] == "UNKNOWN" and x["diagnostics"] == y["diagnostics"]
     emit("identities", bare=bare, host=host, hits=14, soft_rejected=True)
 
@@ -233,7 +236,10 @@ def main():
         assert digest(cli.read_bytes()) != digest(old.read_bytes())
         for tool in (cli, old):
             version = subprocess.check_output([tool, "--version"], cwd=base).decode().strip()
-            assert version.startswith("cargo-core 0.8.0 (rules v0.8 default")
+            if tool == old:
+                assert version.startswith("cargo-core 0.8.0 (rules v0.8 default")
+            else:
+                assert version == "cargo-core 1.0.0 (rules v1.0 default, v0.8 opt-in)"
             emit("version", published=tool == old, version=version, binary=digest(tool.read_bytes()))
         rejection(base, cli, old)
         migrate(base, cli, old)

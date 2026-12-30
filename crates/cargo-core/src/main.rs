@@ -233,7 +233,7 @@ fn main() -> ExitCode {
     }
     if argv.len() == 1 && matches!(argv[0].as_str(), "--version" | "-V") {
         println!(
-            "cargo-core {} (rules v0.8 default, v1.0 opt-in)",
+            "cargo-core {} (rules v1.0 default, v0.8 opt-in)",
             env!("CARGO_PKG_VERSION")
         );
         return ExitCode::SUCCESS;

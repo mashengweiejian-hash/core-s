@@ -1,8 +1,8 @@
 //! One rule identity per proof, including isolated operation previews.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Rules {
-    #[default]
     V08,
+    #[default]
     V10,
 }
 
@@ -56,7 +56,7 @@ mod tests {
     }
     #[test]
     fn stable_default_and_explicit_versions() {
-        assert_eq!(Rules::default(), Rules::V08);
+        assert_eq!(Rules::default(), Rules::V10);
         for version in [Rules::V08, Rules::V10] {
             assert_eq!(Rules::parse(version.name()), Some(version));
         }
@@ -68,7 +68,7 @@ mod tests {
         ] {
             assert_eq!(Rules::parse(value), None);
         }
-        assert!(!Rules::default().bare_target("aarch64-unknown-none-softfloat"));
-        assert!(Rules::V10.bare_target("aarch64-unknown-none-softfloat"));
+        assert!(!Rules::V08.bare_target("aarch64-unknown-none-softfloat"));
+        assert!(Rules::default().bare_target("aarch64-unknown-none-softfloat"));
     }
 }

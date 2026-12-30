@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Independent consumer checks for SDK identity, rule selection and the public JSON view."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from e2e import ROOT, Trial, require
+from published import sdk_08
 
 
 def wrapper_probe(t, parent, snapshot):
@@ -32,9 +34,30 @@ def wrapper_probe(t, parent, snapshot):
             require(p.returncode == 0, "native wrapper probe failed")
 
 
+def archived_inputs(app):
+    crates = app.parents[1] / "crates"
+    paths = (app / "Cargo.toml", app / "Cargo.lock",
+             crates / "core-contracts/Cargo.toml", crates / "core-spec/Cargo.toml")
+    original = {path: path.read_bytes() for path in paths}
+    for path, raw in original.items():
+        prior = sdk_08(raw)
+        require(prior != raw, "missing current version in " + path.name)
+        path.write_bytes(prior)
+    return original
+
+
+@contextmanager
+def archived_sdk(app):
+    original = archived_inputs(app)
+    try:
+        yield
+    finally:
+        for path, raw in original.items():
+            path.write_bytes(raw)
+
+
 def previous_sdks():
-    """Exercise exact reviewed 0.2 through 0.7 manifests with the same SDK source."""
-    for version in ("0.2.0", "0.2.1", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0"):
+    for version in ("0.2.0", "0.2.1", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0"):
         with tempfile.TemporaryDirectory(prefix="paired-sdk-") as tmp:
             parent = Path(tmp).resolve()
             t = Trial(parent, "starter")
@@ -42,8 +65,8 @@ def previous_sdks():
                          parent / "crates/core-contracts/Cargo.toml",
                          parent / "crates/core-spec/Cargo.toml"):
                 raw = path.read_bytes()
-                require(b'0.8.0"' in raw, "version fixture")
-                path.write_bytes(raw.replace(b'0.8.0"', version.encode() + b'"'))
+                require(b'1.0.0"' in raw, "version fixture")
+                path.write_bytes(raw.replace(b'1.0.0"', version.encode() + b'"'))
             t.cargo("check", "--workspace", "--frozen")
             require(t.core("check", "--rules", "v0.8")["status"] == "PASS", version)
             refused = t.core("check", "--rules", "v1.0", rc=2)
@@ -74,7 +97,7 @@ def check():
             slot.rmdir()
         else:
             slot.unlink()
-        legacy = t.core("check", "--rules", "v1.0")
+        legacy = t.core("check", "--rules", "v0.8")
         require(current["snapshot"] != legacy["snapshot"], "rule versions shared a snapshot")
         stale = t.core("query", t.symbol, "--snapshot", legacy["snapshot"], rc=2)
         require(stale["status"] == "STALE" and "result" not in stale, "stale proof returned")
@@ -98,8 +121,8 @@ def check():
             t.src.write_text(common + "\n#[core_contracts::contract(no_alloc, no_panic)]\n"
                              + f"pub fn extra(n: {signature}) {{ {expression} }}\n")
             require(t.core("check")["status"] == "PASS", "default regression")
-            require(t.core("check", "--rules", "v0.8")["status"] == "PASS", "explicit regression")
-            require(t.core("check", "--rules", "v1.0")["status"] == "PASS", "explicit opt-in")
+            require(t.core("check", "--rules", "v0.8")["status"] == "PASS", "v0.8 opt-in")
+            require(t.core("check", "--rules", "v1.0")["status"] == "PASS", "explicit v1.0")
         # A changed snapshot must force native recompilation even with the same size and mtime.
         t.src.write_text(common)
         t.core("check")
@@ -117,6 +140,8 @@ def check():
             out = subprocess.check_output([sys.executable, "-I", "-B", broker, *args], cwd=t.work, env=t.env)
             doc = json.loads(out)
             require(doc["schema"] == "core.public.v1" and b"private_sentinel" not in out, "private data")
+            if args[0] == "check":
+                require(doc["snapshot"] == raw["snapshot"], "broker default rules")
             require("cache" not in doc and "stats" not in doc and str(t.work).encode() not in out, "internal fields")
         print("SDK manifests, sources, targets, rule isolation and public view passed")
 

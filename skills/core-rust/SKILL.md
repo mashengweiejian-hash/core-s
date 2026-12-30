@@ -1,13 +1,13 @@
 ---
 name: core-rust
-description: 在接入 cargo-core 0.8.0 的 Rust 工作区检查 no_alloc、no_panic 和资源履约，查询调用影响，复核 MUST_EXIT、ALLOC 和 PANIC，缩减或重放 core_verify 行为反例。适用于维护受检函数与跨 crate 合约。
+description: 在接入 cargo-core 1.0.0 的 Rust 工作区检查 no_alloc、no_panic 和资源履约，查询调用影响，复核 MUST_EXIT、ALLOC 和 PANIC，缩减或重放 core_verify 行为反例。适用于维护受检函数与跨 crate 合约。
 ---
 
 # Core S · Rust contract checks
 
-Use the default `v0.8` rules with `core.agent.v1` for routine checks. For a trusted local fast check run `cargo core check --json --no-suggestions`. Request `--schema core.agent.v2` only on a v0.8 or v1.0 check to review declared replacements. Keep raw diagnostics private. Use the public broker for isolated agents and verify the chosen edit with L1, replay and L2.
+Use the default `v1.0` rules with `core.agent.v1` for routine checks. For a trusted local fast check run `cargo core check --json --no-suggestions`. Request `--schema core.agent.v2` only on a v0.8 or v1.0 check to review declared replacements. Keep raw diagnostics private. Use the public broker for isolated agents and verify the chosen edit with L1, replay and L2.
 
-受信 CLI 0.8.0 默认使用 v0.8 规则，不接受 `--rules v0.7`。仅显式选择 v1.0 才启用新规则。历史凭据使用归档 CLI 离线回放。使用 v0.8 时，由受信执行方将 `CORE_PUBLIC_POLICY` 指向工作区外的受保护绝对路径，每次调用末尾都加 `--rules v0.8`，包括 replay。原始快照与反例编号只由受信执行方保存和传入。
+受信 CLI 1.0.0 默认使用 v1.0 规则，显式兼容 v0.8。其余规则值均拒绝。历史凭据使用归档 CLI 离线回放。使用 v0.8 时，由受信执行方将 `CORE_PUBLIC_POLICY` 指向工作区外的受保护绝对路径，每次调用末尾都加 `--rules v0.8`，包括 replay。原始快照与反例编号只由受信执行方保存和传入。
 
 ## 选择执行边界
 
@@ -60,7 +60,7 @@ CORE_AGENT_SCHEMA=core.agent.v2 python3 -I "$broker" check --rules v0.8
 
 ## Mixed workspaces and public evidence · 混合工程
 
-The CLI defaults to v0.8. Without an explicit rule selection the public broker uses v0.8 for all three schemas. Keep snapshots and counterexamples within their original
+The CLI defaults to v1.0. Without an explicit rule selection the public broker uses v1.0 for all three schemas. Keep snapshots and counterexamples within their original
 rule and protocol selection. Use `check --stats --preview-stats` locally to
 inspect reuse or `check --preview-cache off` to compare fresh builds.
 Never forward raw timings or private build records to an isolated agent.
@@ -158,6 +158,6 @@ For v0.8, use an absolute `CORE_PUBLIC_POLICY` outside the workspace and put
 `--rules v0.8` last on every call. The broker checks the private receipt
 and exposes the rule identity in the public response. The trusted operator
 keeps snapshots and counterexample IDs local. For the diff broker select
-`CORE_AGENT_SCHEMA=core.diff.v1` and specify `--rules v0.8` or `--rules v0.8`
+`CORE_AGENT_SCHEMA=core.diff.v1` and specify `--rules v1.0` or `--rules v0.8`
 last. Always check and replay with the original rules. Refresh evidence
 when switching versions.

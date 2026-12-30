@@ -28,7 +28,7 @@ WINDOWS = HOST == "win32"
 MAC = HOST == "darwin"
 SUFFIX = ".exe" if WINDOWS else ""
 EXT = "core-s.core-s"
-CANDIDATE = "core-s-0.8.0.vsix"
+CANDIDATE = "core-s-1.0.0.vsix"
 FIX = HERE.parents[1] / "crates/core-engine/tests"
 
 
@@ -170,7 +170,7 @@ def exercise(base, bundle, scenario=None):
     package.verify(product.read_bytes(), package.metadata(), reproduce=False)
     cli = Path(shutil.which("cargo-core")).resolve(strict=True)
     version = run([cli, "core", "--version"])
-    require(version.startswith("cargo-core 0.8.0 (rules v0.8 default,"), "CLI_ID")
+    require(version.startswith("cargo-core 1.0.0 (rules v1.0 default,"), "CLI_ID")
     report = dict(host=HOST, cli=version, cli_sha256=sha(cli), vsix=digest, phases=[], exits=[])
     binary, js, pin = editor(base)
     report.update(editor=pin["name"], commit=pin["version"], editor_sha256=pin["sha256hash"])
@@ -229,8 +229,8 @@ def exercise(base, bundle, scenario=None):
     print("G4 isolated install", digest, flush=True)
     code("--install-extension", product, "--force")
     code("--install-extension", driver(base), "--force")
-    require(EXT + "@0.8.0" in code("--list-extensions", "--show-versions").splitlines(), "INSTALL")
-    installed = ext / (EXT + "-0.8.0")
+    require(EXT + "@1.0.0" in code("--list-extensions", "--show-versions").splitlines(), "INSTALL")
+    installed = ext / (EXT + "-1.0.0")
     for name in ("extension.js", "client.js"):
         require(sha(installed / name) == sha(package.SOURCE / name), "INSTALL_BYTES")
     mixed = getattr(scenario, "mixed", False)
@@ -282,7 +282,9 @@ def exercise(base, bundle, scenario=None):
     if scenario:
         settings.update({"coreS.bareTarget": next(iter(TARGETS)), "coreS.displayBoundaries": True})
         if mixed:
-            settings.update({"coreS.rules":"v1.0", "coreS.libraryPackage":"logic", "coreS.features":"proof"})
+            settings.update({"coreS.libraryPackage": "logic", "coreS.features": "proof"})
+        else:
+            settings["coreS.rules"] = "v0.8"
         phases.insert(2, "mismatch")
     for phase in phases:
         print("G4 phase", phase, flush=True)

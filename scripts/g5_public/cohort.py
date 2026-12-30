@@ -233,7 +233,7 @@ def score(projects):
                                unknown_sites=len(sites), unknown_by_reason=reasons))
 
 
-def run(dest, cli, identity, catalog, archives, totals, expected, m5, first=None):
+def run(dest, cli, identity, catalog, archives, totals, expected, m5, *, archived, first=None):
     dest.mkdir()
     policy = dict(catalog["policy"], rules=replay.RULE)
     rows, projects, differences = {}, {}, []
@@ -242,17 +242,17 @@ def run(dest, cli, identity, catalog, archives, totals, expected, m5, first=None
         base = Path(tmp).resolve(strict=True)
         require(not any(base.iterdir()), "nonempty directory")
         env = {k: v for k, v in m0.prepare(base, cli).items() if not k.startswith("GIT_")}
-        replay.frozen_sdk(base)
+        replay.frozen_sdk(base, archived=archived)
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                    GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
         for name, total in totals.items():
             print(dest.name, name, flush=True)
             folder = dest / name
             if name == PKG:
-                inputs = replay.package(base, env, folder, archives[name])
+                inputs = replay.package(base, env, folder, archives[name], archived=archived)
             else:
                 inputs = replay.project(base, env, folder, archives[name], name,
-                                    catalog["projects"][name], policy)
+                                    catalog["projects"][name], policy, archived=archived)
             app, roots, tests, marked = inputs
             native = native_total(folder, name, total, tests)
             require(tests["native"] == int(native["native"]), f"{name}: native tests")
@@ -316,7 +316,7 @@ def common96_sha256(projection):
                                     allow_nan=False).encode()).hexdigest()
 
 
-def review(cli, catalog, archives, dest):
+def review(cli, catalog, archives, dest, *, archived=False):
     dest.mkdir(mode=0o700)
     identity = sha(cli)
     require(replay.DOC == ROOT / "docs/v0.6" and replay.RULE == "v0.8"
@@ -334,11 +334,11 @@ def review(cli, catalog, archives, dest):
             "public cohort")
     platform_expectations(totals, expected, m5)
     digests = {name: sha(path) for name, path in archives.items()}
-    save(dest / "identity.json", dict(binary=identity, platform=HOST, archives=digests,
+    save(dest / "identity.json", dict(binary=identity, platform=HOST, archives=digests, archived_sdk=archived,
                                        pins=PINS, pkg_tests=PKG_TESTS))
     params = (cli, identity, catalog, archives, totals, expected, m5)
-    first = run(dest / "primary", *params)
-    run(dest / "second", *params, first=first)
+    first = run(dest / "primary", *params, archived=archived)
+    run(dest / "second", *params, archived=archived, first=first)
     for filename in ("rows.json", "projection.json"):
         require((dest / "primary" / filename).read_bytes() == (dest / "second" / filename).read_bytes(),
                 f"mismatched {filename}")

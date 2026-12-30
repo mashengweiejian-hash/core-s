@@ -111,7 +111,7 @@ class Trial:
         ce = defect["l2"]["counterexample"]
         case_id = defect["l2"]["ce_id"]
         if self.name == "starter":
-            other = "v0.8" if self.rules == "v1.0" else "v1.0"
+            other = "v1.0" if self.rules == "v0.8" else "v0.8"
             cross = self.core("replay", case_id, "--rules", other, rc=2)
             require(cross["l2"]["reason"] == "REPLAY_BINDING_CHANGED", "cross-rules replay")
         minimum = ce["minimal"]

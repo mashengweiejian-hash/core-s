@@ -1,7 +1,7 @@
 """Committed-only comparisons on a host-owned fixture. No subject-supplied tools."""
 import json
-from board import SDK, BASE, FILES, PREFIX, SOURCE, SOURCES, TARGETS, encode, sha
-from trial import LOCK, MANIFEST, emit
+from board import BASE, FILES, PREFIX, SOURCE, SOURCES, TARGETS, encode, sha
+from trial import LOCK, MANIFEST, REPAIR, emit
 from g4.pr import VERDICTS, project
 from pr_gate import STATES, combine, git, require, run, verify_inputs
 
@@ -21,7 +21,7 @@ PAIRS = (
 def identity(q):
     require(all(p.is_file() and not p.is_symlink() and not p.resolve().is_relative_to(q.repo)
                 for p in (q.cli, q.lab.policy)))
-    return dict(tool=sha(q.cli.read_bytes()), sdk=sha(encode(SDK)), approval=sha(q.lab.policy.read_bytes()))
+    return dict(tool=sha(q.cli.read_bytes()), sdk=sha(encode(REPAIR["sdk"])), approval=sha(q.lab.policy.read_bytes()))
 
 
 def compare(q, pin, t, before, after):
@@ -30,12 +30,12 @@ def compare(q, pin, t, before, after):
     env = dict(q.env, GIT_NO_REPLACE_OBJECTS="1", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")
     verify_inputs(q.repo, env, ids, "examples/event-board/logic/Cargo.toml")
     for oid, key in zip(ids, (before, after)):
-        for name, tree in SDK.items():
+        for name, tree in REPAIR["sdk"].items():
             require(git(q.repo, env, "rev-parse", oid+":crates/"+name).strip().decode() == tree)
         # Compare the complete tracked input set, including toolchain, lock and provider.
         tree = git(q.repo, env, "ls-tree", "-r", "--name-only", oid+":examples/event-board").decode()
         require(sorted(tree.splitlines()) == sorted(FILES))
-        expected = dict(LOCK["inputs"])
+        expected = dict(REPAIR["inputs"])
         expected[SOURCE] = LOCK["variants"].get(key, LOCK["variants"]["saved"])
         require(all(sha(git(q.repo, env, "show", oid+":examples/event-board/"+p)) == v
                     for p, v in expected.items()))
@@ -59,7 +59,7 @@ def compare(q, pin, t, before, after):
 
 
 def check(q):
-    pin = dict(tool=q.tool, sdk=sha(encode(LOCK["sdk"])), approval=sha(q.lab.policy.read_bytes()))
+    pin = dict(tool=q.tool, sdk=sha(encode(REPAIR["sdk"])), approval=sha(q.lab.policy.read_bytes()))
     emit("pins", **pin)
     for k in pin:
         try:

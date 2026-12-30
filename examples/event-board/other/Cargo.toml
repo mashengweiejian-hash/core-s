@@ -8,4 +8,4 @@ publish = false
 proof = []
 
 [dependencies]
-core-contracts = { path = "../../../crates/core-contracts", version = "=0.8.0" }
+core-contracts = { path = "../../../crates/core-contracts", version = "=1.0.0" }

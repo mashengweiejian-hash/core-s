@@ -15,18 +15,35 @@
     "coverage",
     "omitted"
   ],
-  "json": "a72193bccceafa479534aa45b958b140c79dfa866f3dc912376a081e20730e89",
-  "markdown": "ab1c276dd42007506cab9ae9149c664d9c018e61ea2bdd1b44bd63ba6f51a610",
+  "inputs": {
+    "Cargo.lock": "37ff5e7024014108e61cc53f34a6b21be8bb21a38bdb8d970e272987dab36f92",
+    "Cargo.toml": "b85a1281a9c635c574dec14ddb44ac8e8696804bfa64627020f3c1ca950221b7",
+    "boot/Cargo.toml": "116bf78d2ef17f3a72e390cdd7b92faf509cdb6a6dc474deb28a0448874b9cb3",
+    "boot/src/main.rs": "0eb38666d04bddbabcf69e436f5eda7195eb2baaabf1b71054429a48b7e7b858",
+    "logic/Cargo.toml": "20ee5c14693223385a6408c13fe8dbe879ae455981dfa33140b87d45f9dc989a",
+    "logic/src/lib.rs": "03447346558a4982c5213574b48f1b8195725af437eedb95a586713455efe732",
+    "other/Cargo.toml": "4b0107276e807ae943845139c767d4144c666964235c26cb459f2b1fd9982cc4",
+    "other/src/lib.rs": "efcc3a1cff8ca976244308c701747d7a8b7691d6f1b71751a98c5153aa20973c",
+    "rust-toolchain.toml": "ebc5360fd3b6b35d0578ec1607d2a671e74fa5c3527a7fee576e15e57eed175d",
+    "spin/Cargo.toml": "35fd21b89211a0bccc2aec0f3bcb2b60be12d4408246756ea9b86534378900d2",
+    "spin/src/lib.rs": "afd789b4a1fc04c7d9fb56b432a9a1cfa3d38eb771be2e24ffa70c474bed77fd"
+  },
+  "json": "623ee3e56560a27ec3cf4ed8bf35cc0efb4c1ed9594a42a30778d18ecf4b3795",
+  "markdown": "f5f1bd95049a90becf0c46949d5ec7b9a6868fc8ded2b5b0c41080b6edd714b3",
   "original": "f3976f3f13717604f9cc12715bae8af123c7bb19",
   "original_tool": "fc369ca30b2b26a44b6574cd55df4a6ca63f2b70b5889c5118df39a2d2f149c3",
-  "revision": "a70eca6e32f9c0bb9dcbc6a868a2e4c972645a24",
+  "release_base": "5b2e1e7bd722d05dc987839909f4a8bdb749f81a",
   "roots": 156,
   "rows": 162,
+  "sdk": {
+    "core-contracts": "d93a1e234b51ccaee86ae123e739610aca7a3d5f",
+    "core-spec": "c1cae8f21038f939d85aba5a874281af75152d1a"
+  },
   "source_lock": "8519d5ccdea036c4876e382cbfbabca98f722364a31504d68a9bf235c3483ec3",
-  "tool": "52420fac4391d824129501155a68bdd1c3dcddf765c8b794b74800d99e093eae",
+  "tool": "f75696459bc63d3455a4a2e45917063d181be4b4b3d4f713d250da4d396474ff",
   "tools": {
-    "Cargo.lock": "3e81afb9cced803394434d496ce296a0f5e834e2",
-    "Cargo.toml": "10713cd0176acc0891d0c6d08f2c73800d548f7e",
-    "crates": "d015329466ea970a2fb5f21fb3314dd59746ee6f"
+    "Cargo.lock": "7aa36c4ee9dee72bf9e292be94ad582176e00c4f",
+    "Cargo.toml": "8020f2330dbb92bd0b8e67280ab1c06b2898bb05",
+    "crates": "8525ea53996cdf2837946f4cfbefb3e38259eeb5"
   }
 }

@@ -36,7 +36,7 @@ def read(name):
 def metadata():
     pkg = json.loads(read("package.json"))
     lock = json.loads(read("package-lock.json"))
-    require(pkg["name"] == pkg["publisher"] == "core-s" and pkg["version"] == "0.8.0",
+    require(pkg["name"] == pkg["publisher"] == "core-s" and pkg["version"] == "1.0.0",
             "Unexpected package identity")
     require(pkg["main"] == "./extension.js" and pkg["extensionKind"] == ["ui"],
             "Unexpected extension entrypoint")
@@ -44,6 +44,9 @@ def metadata():
                                        "optionalDependencies", "peerDependencies",
                                        "extensionDependencies", "extensionPack")),
             "The editor client has no scripts or dependencies")
+    rules = pkg["contributes"]["configuration"]["properties"]["coreS.rules"]
+    require(rules["default"] == "v1.0" and rules["enum"] == ["v0.8", "v1.0"]
+            and rules["scope"] == "machine", "Unexpected rules selection")
     root = {k: pkg[k] for k in ("name", "version", "license", "engines")}
     require(lock["lockfileVersion"] == 3 and lock["packages"] == {"": root}
             and lock["name"] == pkg["name"] and lock["version"] == pkg["version"],

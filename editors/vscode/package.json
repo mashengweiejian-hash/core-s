@@ -3,7 +3,7 @@
   "publisher": "core-s",
   "displayName": "Core S",
   "description": "Check Rust contracts on save and navigate current evidence with a trusted local Core S CLI.",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
@@ -25,8 +25,8 @@
       "title": "Core S",
       "properties": {
         "coreS.rules": {
-          "type": "string", "enum": ["v0.8", "v1.0"], "default": "v0.8", "scope": "machine",
-          "description": "Choose v1.0 explicitly for a selected bare-metal library."
+          "type": "string", "enum": ["v0.8", "v1.0"], "default": "v1.0", "scope": "machine",
+          "description": "Use v1.0 by default. Select v0.8 for the previous stable rules."
         },
         "coreS.libraryPackage": {
           "type": "string", "default": "", "scope": "machine",
@@ -41,7 +41,7 @@
           "enum": ["", "aarch64-unknown-none", "aarch64-unknown-none-softfloat", "x86_64-unknown-none"],
           "default": "",
           "scope": "machine",
-          "description": "Select one bare target. Softfloat requires v1.0. Empty uses v0.8 on the host."
+          "description": "Select one bare target. Softfloat requires v1.0. Leave empty for host checks."
         },
         "coreS.displayBoundaries": {
           "type": "boolean",

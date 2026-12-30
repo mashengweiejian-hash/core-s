@@ -108,21 +108,20 @@ def main(temp):
         print(invoke(["diff", "--base", before], 1).decode())
         return
 
-    dev = diff(before, after, 1, version="v0.8")
-    current = diff(before, after, 1, version="v0.8")
+    legacy = diff(before, after, 1, version="v0.8")
     default = json.loads(invoke(["diff", "--base", before, "--head", after, "--json"], 1))
-    assert default["rules"] == "v0.8" and rows(default)[S]["regressions"] == ["NO_ALLOC_REMOVED"]
+    assert default["rules"] == "v1.0" and rows(default)[S]["regressions"] == ["NO_ALLOC_REMOVED"]
     # Each invocation uses fresh paths in Cargo package IDs and snapshot hashes.
     # Compare the bound inputs and the full public result across invocations.
     for side in ("base", "head"):
         for key in ("commit", "tools", "lock", "config", "coverage", "graph_complete"):
-            assert default[side][key] == current[side][key]
+            assert default[side][key] == doc[side][key]
     project = runpy.run_path(str(BROKER))["diff_projection"]
-    assert project(default, [before, after], {"symbols": {S}}, 1, "v0.8") == project(
-        current, [before, after], {"symbols": {S}}, 1, "v0.8")
-    for raw, version in ((doc, "v0.8"), (dev, "v1.0")):
+    assert project(default, [before, after], {"symbols": {S}}, 1, "v1.0") == project(
+        doc, [before, after], {"symbols": {S}}, 1, "v1.0")
+    for raw, version in ((doc, "v0.8"), (legacy, "v1.0")):
         assert rows(raw)[S]["regressions"] == ["NO_ALLOC_REMOVED"]
-        assert all(raw[side]["snapshot"] != (doc if raw is dev else dev)[side]["snapshot"]
+        assert all(raw[side]["snapshot"] != (doc if raw is legacy else legacy)[side]["snapshot"]
                    for side in ("base", "head"))
         try:
             project(raw, [before, after], {"symbols": {S}}, 1, version)
